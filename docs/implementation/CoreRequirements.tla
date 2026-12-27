@@ -225,9 +225,13 @@ P1aStep  == \A r \in Routes :
 \* 式: おそれがなくなるのは、着点に停車したとみなせるか、着点の予約が解けたときとする。
 \*     後者は、列車等が着点を通り過ぎたときと、来なかったときに当たる。
 \*     過走余裕区間そのものに在線がある間は、解かない。
+\*     例外として、同じ向きの別の進路が、その区間を防護区間として予約し、接近鎖錠が効いていれば、
+\*     停車を待たずに解いてよい。防護は、その進路の接近鎖錠または保留鎖錠に引き継がれる。
 NoOverrunRisk(r) == Stopped(r) \/ Dest(r) \notin hold[r]
+TakenOver(r, t) == \E b \in Routes \ {r} :
+    approach[b] /\ t \in hold[b] \cap PathSet(b) /\ Dir[r] = Dir[b] /\ SameWay(r, b, t)
 P1b == \A r \in Routes : \A t \in Overrun[r] \cap (hold[r] \ hold'[r]) :
-    ~occ'[t] /\ NoOverrunRisk(r)'
+    ~occ'[t] /\ (NoOverrunRisk(r)' \/ TakenOver(r, t)')
 
 \* P-2 「進行を指示する信号の現示」がなされている区間に対して、別の信号が
 \*     「進行を指示する信号の現示」を現示してはならない。
@@ -407,7 +411,7 @@ MayRelease(r, t) ==
     /\ ~approach'[r]
     /\ t # Start[r] => ~occ'[t]
     /\ \A i, j \in DOMAIN Path[r] : Path[r][i] = t /\ j < i => Path[r][j] \notin hold'[r]
-    /\ t \in Overrun[r] => NoOverrunRisk(r)'
+    /\ t \in Overrun[r] => NoOverrunRisk(r)' \/ TakenOver(r, t)'
 S08 == \A r \in Routes : \A t \in hold[r] \ hold'[r] : MayRelease(r, t)
 
 -----------------------------------------------------------------------------
