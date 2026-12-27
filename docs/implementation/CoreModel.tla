@@ -30,9 +30,9 @@ None == ""
 (*   st.t[軌道回路] = [short, main, mOwner, mDir, mPrev,                       *)
 (*                     sub, sOwner, sDir, sPrev, timer]                      *)
 (*       main はメイン予約、sub はサブ予約、Owner は所有てこ、Dir は方向、         *)
-(*       Prev は前要素 (この要素が解けたら自分も解ける相手)                       *)
+(*       Prev は前要素 (自分の予約解除を抑えうる、一つ手前の要素)                  *)
 (*   st.g[てこ] = [input, ASR, MSlR, tick, TSSlR, HR, HyR]                    *)
-(*   st.w[転てつ器] = [K, W]    1=定位 -1=反位 0=未確定・要求なし               *)
+(*   st.w[転てつ器] = [K, W]    1=定位 -1=反位 0=不明・指令なし               *)
 
 -----------------------------------------------------------------------------
 (* 軌道回路の予約を書き換える部品 *)
@@ -43,38 +43,38 @@ ClearSub(r)  == [r EXCEPT !.sub = "NoBook", !.sOwner = None, !.sDir = 0, !.sPrev
 Dir(s) == Sg[s].dir
 
 -----------------------------------------------------------------------------
-(* TR: 軌道回路。前要素と解錠 *)
+(* TR: 軌道回路。前要素と予約解除 *)
 
-\* TR-01 [現状] サブ予約が「着点(過走防護解除)」の区間は、解けたものとして次へ伝える。
-\* TR-02 [現状] サブ予約が「着点(過走防護中)」か「過走防護」の区間は、解けていないものとして伝える。
-\* TR-03 [現状] サブ予約がない区間は、メイン予約が「なし」か「仮予約」なら、解けたものとして伝える。
+\* TR-01 [現状] サブ予約が「着点(過走防護解除)」の区間は、次の区間の予約解除を抑えない。
+\* TR-02 [現状] サブ予約が「着点(過走防護中)」か「過走防護」の区間は、次の区間の予約解除を抑える。
+\* TR-03 [現状] サブ予約がなく、メイン予約が「なし」か「仮予約」の区間は、次の区間の予約解除を抑えない。
 TrackReleased(r) ==
     CASE r.sub = "DestinationExpired" -> TRUE
       [] r.sub \in {"DestinationActive", "RouteOver"} -> FALSE
       [] OTHER -> r.main \in {"NoBook", "Temporary"}
 
-\* TR-04 [現状] 前要素が信号てこなら、ASR の扛上を「解けた」とみなす。
-\* TR-05 [現状] 前要素が開通てこなら、いつまでも解けない。
-\* TR-06 [現状] 前要素が見つからなければ、いつまでも解けない。
+\* TR-04 [現状] 前要素が信号てこなら、その ASR が扛上したら、予約解除を抑えない。
+\* TR-05 [現状] 前要素が開通てこなら、いつまでも予約解除を抑える。
+\* TR-06 [現状] 前要素が見つからなければ、いつまでも予約解除を抑える。
 PrevReleased(item, st) ==
     CASE item \in Tracks -> TrackReleased(st.t[item])
       [] item \in Signals /\ Sg[item].kind = "signal" -> st.g[item].ASR
       [] OTHER -> FALSE
 
-(* TR: 軌道回路。周期ごとの解放 *)
+(* TR: 軌道回路。周期ごとの予約解除 *)
 
-\* TR-10 [現状] 進路鎖錠は、非在線で、前要素が解けていれば消える。
-\* TR-11 [現状] 発点予約は、前要素(自てこの ASR)が解けていれば消える。在線は問わない。
-\* TR-12 [現状] 仮予約は、所有てこの入力が定位なら消える。
+\* TR-10 [現状] 進路鎖錠は、自身に在線がなく、前要素が予約解除を抑えていなければ消える。
+\* TR-11 [現状] 発点予約は、前要素である自てこが予約解除を抑えていなければ消える。発点の在線は問わない。
+\* TR-12 [現状] 仮予約は、予約したてこの入力が定位なら消える。
 ProcessMain(r, st) ==
     IF \/ r.main = "RouteLock" /\ ~r.short /\ PrevReleased(r.mPrev, st)
        \/ r.main = "Start" /\ PrevReleased(r.mPrev, st)
        \/ r.main = "Temporary" /\ ~st.g[r.mOwner].input
     THEN ClearMain(r) ELSE r
 
-\* TR-13 [現状] 過走防護のタイマーは、着点に在線している周期だけ減る。
+\* TR-13 [現状] 過走防護タイマーは、着点の軌道回路に在線している周期だけ減る。
 \* TR-14 [現状] タイマーが0を下回ると、着点予約は「過走防護中」から「過走防護解除」になる。0ちょうどでは変わらない。
-\* TR-15 [現状] 着点予約と過走防護予約は、非在線で、前要素が解けていれば消える。タイマーの満了は待たない。
+\* TR-15 [現状] 着点予約と過走防護予約は、自身に在線がなく、前要素が予約解除を抑えていなければ消える。タイマーの満了は待たない。
 ProcessSub(r, st) ==
     LET left == r.timer - Delta IN
     CASE r.sub = "DestinationActive" /\ r.short ->
@@ -91,8 +91,8 @@ ProcessTrack(t, st) ==
 -----------------------------------------------------------------------------
 (* SW: 転てつ器 *)
 
-\* SW-01 [現状] 関連区間に在線があれば、転換できない。
-\* SW-02 [現状] 関連区間にメイン予約があれば、転換できない。
+\* SW-01 [現状] てっ査鎖錠。関連区間に在線があれば、WLR は落下し、転換できない。
+\* SW-02 [現状] 関連区間にメイン予約があれば、WLR は落下し、転換できない。
 \* SW-03 [現状] 仮予約を転換不可に数えるのは、現場扱いの転てつ器と仮想方向分岐器だけである。
 \* SW-04 [疑義 Q-01] サブ予約だけの区間は、転換を妨げない。
 Movable(w, st) ==
@@ -100,14 +100,14 @@ Movable(w, st) ==
         /\ ~st.t[t].short
         /\ st.t[t].main \in (IF Sw[w].site THEN {"NoBook"} ELSE {"NoBook", "Temporary"})
 
-\* SW-05 [現状] 転換できるときだけ、要求位置 W を書き換える。できないときは何もしない。
+\* SW-05 [現状] 転換指令 W は、WLR が扛上しているときだけ書き換える。落下しているときは何もしない。
 Move(w, target, st) ==
     IF Movable(w, st) THEN [st EXCEPT !.w[w].W = target] ELSE st
 
-\* SW-06 [現状] 開通方向は、通常の転てつ器では実位置 K、仮想方向分岐器では要求位置 W で見る。
+\* SW-06 [現状] 開通方向は、通常の転てつ器では K、仮想方向分岐器では転換指令 W で見る。
 Real(w, st) == IF Sw[w].virtual THEN st.w[w].W ELSE st.w[w].K
 
-\* SW-07 [現状] 信号は、使う転てつ器がすべて転換不可になってから許可を出す。仮想方向分岐器は、いつも転換不可とみなす。
+\* SW-07 [現状] 信号は、使う転てつ器がすべて鎖錠されてから(WLR の落下)、許可を出す。仮想方向分岐器の WLR は、いつも落下とみなす。
 Unlocked(w, st) == ~Sw[w].virtual /\ Movable(w, st)
 
 SwitchesSet(s, st) == \A i \in DOMAIN Sg[s].switches :
@@ -267,8 +267,8 @@ SetInputs(cs, v, st) ==
     IF cs = <<>> THEN st ELSE SetInputs(Tail(cs), v, SetInput(Head(cs), v, st))
 
 \* SG-02 [現状] 列車の進入は、進路鎖錠区間が2つ以上なら最初の2つがともに在線、1つならその区間の在線、
-\*              なければ signal_track の最初の区間の在線で判定する。
-\* SG-03 [疑義] 進路鎖錠区間も signal_track もなければ、いつも進入したとみなす。
+\*              なければ信号制御区間(signal_track)の最初の区間の在線で判定する。
+\* SG-03 [疑義] 進路鎖錠区間も信号制御区間もなければ、いつも進入したとみなす。
 Entered(s, st) ==
     LET rt == Sg[s].route
         sg == Sg[s].signalTrack
@@ -277,7 +277,7 @@ Entered(s, st) ==
           [] Len(sg) >= 1 -> st.t[sg[1]].short
           [] OTHER -> TRUE
 
-\* SG-04 [現状] てこが反位で、使う現場扱いの転てつ器がすべて目的の向きなら、
+\* SG-04 [現状] てこが反位で、使う現場扱いの転てつ器がすべて所定の向きに開通していれば、
 \*              使う転てつ器すべてに転換を要求する。
 SiteOk(s, st) == \A i \in DOMAIN Sg[s].switches :
     LET x == Sg[s].switches[i] IN Sw[x.sw].site => st.w[x.sw].K = x.target
@@ -287,15 +287,15 @@ MoveAll(xs, st) == IF xs = <<>> THEN st
 
 ProcessSignal(s, st0) ==
     LET c == Sg[s]
-        \* SG-05 [現状] 前の周期に列車の進入を記憶していたら、てこを定位に戻す(自動復位)。
+        \* SG-05 [現状] 前の周期に進入保持リレーが扛上していたら、てこを定位に戻す(自動復位)。
         st1 == IF st0.g[s].TSSlR THEN SetInput(s, FALSE, st0) ELSE st0
         old == st1.g[s]
         st2 == IF old.input /\ SiteOk(s, st1) THEN MoveAll(c.switches, st1) ELSE st1
-        \* SG-06 [現状] てこが反位で、使う転てつ器がすべて目的の向きなら(ZR)、仮予約を試みる。
+        \* SG-06 [現状] てこが反位で、使う転てつ器がすべて所定の向きに開通していれば(ZR)、仮予約を試みる。
         ZR == old.input /\ SwitchesSet(s, st2)
         st3 == IF ZR THEN BookTemporary(s, st2) ELSE st2
         entered == Entered(s, st3)
-        \* SG-07 [現状] TSSlR(進入の記憶)は、前の HR と ASR がともに落下し、列車が進入していれば扛上する。
+        \* SG-07 [現状] 進入保持リレー(TSSlR)は、前の HR と ASR がともに落下し、列車が進入していれば扛上する。
         TSSlR == ~old.HR /\ ~old.ASR /\ entered
         timerEnd == old.MSlR /\ old.tick >= c.lockTime
         noApproach == All(c.approach, LAMBDA t : ~st3.t[t].short)
@@ -307,12 +307,12 @@ ProcessSignal(s, st0) ==
         \*              進入すれば SG-07 と SG-08 で ASR が扛上するので、「未進入」の条件は外しても動きが変わらない。
         \* SG-11 [疑義] 実装には「時素が動作中でない、またはすでに扛上」という条件もあるが、いつも真で働かない。
         MSlR == ~old.HR /\ ~ZR /\ ~ASR /\ ~entered
-        \* SG-12 [現状] 時素は、MSlR が扛上した周期から数え、落下すると0に戻る。
+        \* SG-12 [現状] MSlR は、扛上した周期から接近鎖錠の時素を進め、落下すると時素を0に戻す。
         tick == IF MSlR THEN old.tick + Delta ELSE 0
-        \* SG-13 [現状] ASR が落下していて、予約がそろっていれば、本予約を書く。てこの向きは問わない。
+        \* SG-13 [現状] ASR が落下していて、予約がそろっていれば、仮予約を本予約に格上げする。てこの向きは問わない。
         st4 == IF ~ASR /\ ReadyToCommit(s, st3) THEN Commit(s, st3) ELSE st3
-        \* SG-14 [現状] HR と HyR に共通の条件は、ZR、転てつ器がすべて転換不可、進入の記憶なし、
-        \*              ASR の落下、signal_track に在線なしである。
+        \* SG-14 [現状] HR と HyR に共通の条件は、ZR、転てつ器がすべて鎖錠(WLR の落下)、進入保持リレーの落下、
+        \*              ASR の落下、信号制御区間に在線なしである。
         base == /\ ZR
                 /\ \A i \in DOMAIN c.switches : ~Unlocked(c.switches[i].sw, st4)
                 /\ ~TSSlR /\ ~ASR
@@ -354,7 +354,7 @@ ProcessOpening(s, ts, st) ==
 -----------------------------------------------------------------------------
 (* AU: 自動信号 *)
 
-\* AU-01 [現状] 自動信号の HR は、signal_track に在線がなく、転てつ器がすべて目的の向きなら扛上する。予約はしない。
+\* AU-01 [現状] 自動信号の HR は、信号制御区間に在線がなく、転てつ器がすべて所定の向きに開通していれば扛上する。予約はしない。
 ProcessAuto(s, st) ==
     [st EXCEPT !.g[s].HR = /\ All(Sg[s].signalTrack, LAMBDA t : ~st.t[t].short)
                            /\ SwitchesSet(s, st)]
@@ -380,8 +380,8 @@ ApplyLevers(xs, st) == IF xs = <<>> THEN st
 ApplyMoves(xs, st) == IF xs = <<>> THEN st
                       ELSE ApplyMoves(Tail(xs), Move(Head(xs).id, Head(xs).target, st))
 
-\* CY-01 [現状] 演算の前に、在線と実位置を取り込む。
-\* CY-02 [現状] 通常の転てつ器の要求位置 W は、周期ごとに「要求なし」へ戻す。
+\* CY-01 [現状] 演算の前に、在線と開通方向 K を取り込む。
+\* CY-02 [現状] 通常の転てつ器の転換指令 W は、周期ごとに「指令なし」へ戻す。
 \* CY-03 [疑義] 仮想方向分岐器は W を保持する。K を W と同じにするのは、呼び出し側が before_process() を
 \*              呼んだときだけである。テスト用ハーネスは呼ぶが、本番のアドオンは呼ばないので、K は未確定のまま残る。
 \*              K は SG-04 だけが見る。
@@ -405,7 +405,7 @@ Allowed(st, in) ==
         c \in UNION {TracksDone(Tracks, ApplyMoves(in.moves, b)) :
             b \in {Before(in, ApplyLevers(in.levers, st))}}}
 
-\* CY-06 [現状] 初めは、予約がなく、信号てこの ASR だけが扛上している。
+\* CY-06 [現状] 初めは、信号てこの ASR だけが扛上し、ほかのリレーは落下している。予約と転換指令はなく、開通方向は不明である。
 InitTrack == [short |-> FALSE, main |-> "NoBook", mOwner |-> None, mDir |-> 0, mPrev |-> None,
               sub |-> "NoBook", sOwner |-> None, sDir |-> 0, sPrev |-> None, timer |-> -1]
 InitState ==

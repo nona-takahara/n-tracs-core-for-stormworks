@@ -6,20 +6,31 @@
 (* 書式: 要求1件を「番号 [状態] 日本語一文」と式の対で書く。                    *)
 (*   状態は 案 / 承認 / 要決定 のどれか。承認は設計者だけが付ける。             *)
 (* 番号: D=用語 E=前提 R=リレーの関係 G=進行性 T=時間制約 S=安全性 Q=未決事項   *)
+(*       TR=軌道回路 SW=転てつ器 BK=進路の予約 SG=信号てこ AU=自動信号           *)
+(*       CY=演算周期。この6種は CoreModel.tla と同じ番号で、あるべき動きを書く。    *)
+(*                                                                         *)
+(* 式には二つの形がある。                                                    *)
+(*   検査する式: 番号と同じ名前 (SG15 など)。周期の終わり、または前後2周期で見る。  *)
+(*   判定の式:   意味を表す名前 (Suppresses など)。演算の途中で使う条件を定める。    *)
 (*                                                                         *)
 (* 1ステップは1演算周期。変数は process() 終了時の値を表す。                    *)
 (* 現示番号 (aspect, nextAspect) と現示コールバックは、モデルの外に置く。        *)
 (***************************************************************************)
-EXTENDS Naturals
+EXTENDS Integers
 
 CONSTANTS
-    Tracks, Signals, Switches,
+    Tracks, Signals, Switches,   \* 軌道回路、信号てこ、転てつ器
     RouteTracks,     \* [Signals -> SUBSET Tracks]  進路鎖錠区間と着点
     OverrunTracks,   \* [Signals -> SUBSET Tracks]  過走防護区間
-    SignalTracks,    \* [Signals -> SUBSET Tracks]  在線があれば停止現示にする区間
+    SignalTracks,    \* [Levers -> SUBSET Tracks]   信号制御区間。在線があれば停止現示にする
+    ApproachTracks,  \* [Signals -> SUBSET Tracks]  接近鎖錠の区間
+    StickLocking,    \* [Signals -> BOOLEAN]        保留鎖錠にするか
     StartTrack,      \* [Signals -> Tracks]         発点
     Destination,     \* [Signals -> Tracks]         着点
-    Needs,           \* [Signals -> [Switches -> {"N", "R", "any"}]] 必要な開通方向
+    Dir,             \* [Signals -> 1..2]           進路の方向
+    AutoSignals,     \* 自動信号の集合。Signals (信号てこ) とは重ならない
+    Site,            \* 現場扱いの転てつ器の集合。Switches の一部
+    Needs,           \* [Levers -> [Switches -> {"N", "R", "any"}]] 必要な開通方向
     Related,         \* [Switches -> SUBSET Tracks] 転てつ器の関連軌道回路
     Fallback,        \* [Signals -> BOOLEAN]        過走防護フォールバックの有無
     LockTime,        \* [Signals -> Nat]            接近鎖錠の時素 (tick)
@@ -29,13 +40,23 @@ CONSTANTS
 
 VARIABLES
     short,           \* [Tracks -> BOOLEAN]   在線 (入力)
-    K,               \* [Switches -> {"N", "R", "none"}] 転てつ器の実位置 (入力)
+    K,               \* [Switches -> {"N", "R", "none"}] 転てつ器の開通方向 (入力)。none は不明
+    W,               \* [Switches -> {"N", "R", "none"}] 転換指令。none は指令なし
     lever,           \* [Signals -> BOOLEAN]  てこ入力 (TRUE = 反位)
-    main, mainOwner, \* メイン予約の種別と、所有するてこ
-    sub, subOwner,   \* サブ予約の種別と、所有するてこ
-    ASR, HR, HyR,    \* [Signals -> BOOLEAN]  TRUE = 扛上
+    \* 軌道回路の予約は、メインとサブの二枠ある (BK-13)。
+    \*   main: NoBook=なし Temporary=仮予約 Start=発点予約 RouteLock=進路鎖錠
+    \*   sub:  NoBook=なし DestinationActive=着点(過走防護中)
+    \*         DestinationExpired=着点(過走防護解除) RouteOver=過走防護
+    main, mainOwner, mainDir, mainPrev,  \* メイン予約の種別、所有するてこ、方向、前要素
+    sub, subOwner, subDir, subPrev,      \* サブ予約の種別、所有するてこ、方向、前要素
+    overrunTimer,    \* [Tracks -> Int]       過走防護タイマーの残り (tick)
+    ASR, HyR,        \* [Signals -> BOOLEAN]  接近鎖錠リレー、過走防護を問わない信号制御リレー。TRUE = 扛上
+    HR,              \* [Levers -> BOOLEAN]   信号制御リレー
+    TSSlR,           \* [Signals -> BOOLEAN]  進入保持リレー
+    MSlR,            \* [Signals -> BOOLEAN]  接近鎖錠の時素を動かすリレー。名称は未確定 (Q-11)
+    lockTimer,       \* [Signals -> Nat]      接近鎖錠の時素の経過 (tick)
     waited,          \* 監視用: てこ復位後、ASR が落下したまま続いた時間 (tick)
-    occupied         \* 監視用: 着点予約が防護中のまま、着点に在線した通算時間 (tick)
+    occupied         \* 監視用: 最後に着点予約を書いてから、防護中の着点に在線した通算時間 (tick)
 
 -----------------------------------------------------------------------------
 (* 用語 *)
@@ -51,6 +72,13 @@ Holds(s, t) ==
 \* D-03 [案] 空いた区間とは、メインにもサブにも予約がない区間をいう。
 Unbooked(t) == main[t] = "NoBook" /\ sub[t] = "NoBook"
 
+\* D-04 [案] 前要素とは、進路の中でその予約の一つ手前にあり、予約解除を抑えうるものをいう。
+\*          一つ手前の軌道回路か、進路の起点となるてこである。
+
+\* D-05 [案] 開通方向とは、転てつ器の K をいう (SW-06)。所定の向きとは、その進路に必要な開通方向をいう。
+Levers == Signals \cup AutoSignals
+SwitchesSet(s) == \A w \in Switches : Needs[s][w] # "any" => K[w] = Needs[s][w]
+
 -----------------------------------------------------------------------------
 (* 前提。Core の外に求めること。在線検知の途切れは安全性の検討で決める (Q-02)。   *)
 (* E-01 [案] 1演算周期の時間幅は正で、一定である。                               *)
@@ -61,7 +89,206 @@ Unbooked(t) == main[t] = "NoBook" /\ sub[t] = "NoBook"
 (* E-05 [案] 進路が使う転てつ器は、その進路の鎖錠が成立すると転換できなくなる。    *)
 (*      設定が満たすべき条件で、ビルド時の検査の候補である。                     *)
 (* E-06 [案] 演算周期は止まらずに繰り返す。進行性の前提になる。                    *)
+(* E-07 [案] 状態を取得できなかった転てつ器の K は、保持するか、不明にする。       *)
+(*      どちらにするかは、転てつ器またはプロジェクトごとに決めてよい。             *)
+(*      不明以外の値に変えてよいのは、実際に観測できたときだけである。             *)
 E01 == Delta \in Nat /\ Delta > 0
+
+-----------------------------------------------------------------------------
+(* TR: 軌道回路の予約解除 *)
+
+\* TR-01 [案] サブ予約が「着点(過走防護解除)」の区間は、次の区間の予約解除を抑えない。
+\* TR-02 [案] サブ予約が「着点(過走防護中)」か「過走防護」の区間は、次の区間の予約解除を抑える。
+\* TR-03 [案] サブ予約がなく、メイン予約が「なし」か「仮予約」の区間は、次の区間の予約解除を抑えない。
+\*           サブ予約がなく、メイン予約が「発点」か「進路鎖錠」の区間は、抑える。
+Suppresses(t) ==
+    \/ sub[t] \in {"DestinationActive", "RouteOver"}
+    \/ sub[t] = "NoBook" /\ main[t] \in {"Start", "RouteLock"}
+
+\* TR-04 [案] 前要素が信号てこなら、その ASR が落下している間は予約解除を抑え、扛上したら抑えない。
+\* TR-05 [要決定 Q-08] 前要素が開通てこの場合。
+\* TR-06 [要決定 Q-12] 前要素が見つからない場合。
+Suppressed(prev) ==
+    \/ prev \in Tracks  /\ Suppresses(prev)
+    \/ prev \in Signals /\ ~ASR[prev]
+
+\* TR-10 [案] 進路鎖錠は、自身に在線がなく、前要素が予約解除を抑えていなければ消える。
+RouteLockClears(t) == main[t] = "RouteLock" /\ ~short[t] /\ ~Suppressed(mainPrev[t])
+
+\* TR-11 [案] 発点予約は、前要素である自てこが予約解除を抑えていなければ消える。発点の軌道回路の在線は問わない。
+StartClears(t) == main[t] = "Start" /\ ~Suppressed(mainPrev[t])
+
+\* TR-12 [案] 仮予約は、予約したてこの入力が定位なら、消えていなければならない。
+\*           予約解除はてこの処理より前なので、演算の途中で定位に戻ったときは、次の周期で消えればよい。
+\*           自動復位の直前だけ反位だった周期 (進入保持リレーが扛上中) は、周期の終わりの値で見分けられないので除く。
+HasTemporary(s, t) == main[t] = "Temporary" /\ mainOwner[t] = s
+TR12 == \A s \in Signals, t \in Tracks :
+    HasTemporary(s, t) /\ ~lever[s] /\ ~TSSlR[s] /\ ~lever'[s] => ~HasTemporary(s, t)'
+
+\* TR-13 [案] 過走防護タイマーは、着点の軌道回路に在線している時間だけ減る。
+TimerRuns(t) == sub[t] = "DestinationActive" /\ short[t]
+
+\* TR-14 [案] 過走防護タイマーが0を下回ると、着点予約は「過走防護中」から「過走防護解除」になる。0ちょうどでは変わらない。
+OverrunExpires(t) == TimerRuns(t) /\ overrunTimer[t] - Delta < 0
+
+\* TR-15 [案] 着点予約と過走防護予約は、自身に在線がなく、前要素が予約解除を抑えていなければ消える。
+\*           このとき、過走防護タイマーの満了は待たない。
+SubClears(t) == sub[t] # "NoBook" /\ ~short[t] /\ ~Suppressed(subPrev[t])
+
+-----------------------------------------------------------------------------
+(* SW: 転てつ器 *)
+
+\* SW-01 [案] てっ査鎖錠。関連区間に在線があれば、WLR は落下し、転換指令を出さない。
+\* SW-02 [案] 関連区間にメイン予約があれば、WLR は落下し、転換できない。
+\* SW-03 [要決定 Q-13] 仮予約を、SW-02 のメイン予約に数えない転てつ器があるか。
+\* SW-04 [要決定 Q-01] サブ予約だけがある場合。
+WLR(w) == \A t \in Related[w] : ~short[t] /\ main[t] = "NoBook"
+
+\* SW-05 [案] 転換指令は、WLR が扛上しているときだけ出力する。落下しているときは何もしない。
+CommandAllowed(w) == WLR(w)
+
+\* SW-06 [案] 開通方向は K である。W ではない。仮想方向分岐器でも同じである。式は D-05 の SwitchesSet。
+
+-----------------------------------------------------------------------------
+(* BK: 進路の予約 *)
+
+\* BK-13 [案] 着点予約はサブに書く。自分の仮予約は消し、同方向の発点予約はメインに残す。
+\*           一つの区間が、手前の進路の着点と、次の進路の発点を兼ねるためである。
+
+\* BK-01 [要決定 Q-10] 発点以外の軌道回路は、次の A と B が同時に成り立てば予約できる。
+\*   A: メイン予約が、「なし」、自分の進路による仮予約、同方向の発点予約のどれかである。
+\*   B: サブ予約が、「なし」、同方向の「着点(過走防護中)」、同方向の「過走防護」、
+\*      方向を問わない「着点(過走防護解除)」のどれかである。
+\* BK-02, BK-03: BK-01 にまとめた。発点を予約できる条件は未記載 (Q-10)。
+CanBook(s, t) ==
+    /\ \/ main[t] = "NoBook"
+       \/ main[t] = "Temporary" /\ mainOwner[t] = s
+       \/ main[t] = "Start" /\ mainDir[t] = Dir[s]
+    /\ \/ sub[t] \in {"NoBook", "DestinationExpired"}
+       \/ sub[t] \in {"DestinationActive", "RouteOver"} /\ subDir[t] = Dir[s]
+
+\* BK-04 [案] 仮予約は、仮予約とみなせるメイン予約がない区間にだけ書く。
+\*           自分の仮予約と、同方向の発点予約は、仮予約とみなす。
+CountsAsTemporary(s, t) ==
+    \/ main[t] = "Temporary" /\ mainOwner[t] = s
+    \/ main[t] = "Start" /\ mainDir[t] = Dir[s]
+
+\* BK-05 [案] 仮予約は、発点、進路鎖錠区間、着点、過走防護区間がすべて予約できるときだけ、まとめて書く。
+\* BK-06 [案] フォールバック(警戒信号を現示する区間などで使う)が有効なら、過走防護区間が一つでも
+\*           予約できないときは、すべての過走防護区間を除いて仮予約する。
+\* startOk は、発点を予約できるかどうかを表す (Q-10)。
+TemporaryTargets(s, startOk) ==
+    LET routeOk   == startOk /\ \A t \in RouteTracks[s] : CanBook(s, t)
+        overrunOk == \A t \in OverrunTracks[s] : CanBook(s, t)
+        path      == {StartTrack[s]} \cup RouteTracks[s]
+        targets   == IF ~routeOk THEN {}
+                     ELSE IF overrunOk THEN path \cup OverrunTracks[s]
+                     ELSE IF Fallback[s] THEN path ELSE {}
+    IN  {t \in targets : ~CountsAsTemporary(s, t)}
+
+\* BK-09 [案] フォールバックが有効なら、過走防護区間が仮予約できていなくても、本予約に進む。
+\* BK-10 [案] 発点の本予約は、自分の仮予約があるときだけ書く。前要素は自てこにする。
+\* BK-11 [案] 進路鎖錠の前要素は、最初の区間では自てこ、次からは一つ手前の区間にする。
+\*           BK-09 から BK-11 の式は、BK-07 と BK-08 が決まってから書く (Q-14)。
+
+\* BK-14 [承認] 着点予約を書くたびに、過走防護タイマーは初期値に戻る。
+TimerWhenBooked(s) == OverrunTime[s]
+
+\* BK-15 [要決定 Q-14] 過走防護区間の防護が成立する条件。式は、今の実装から開通てこを除いた仮のもの。
+OverrunProtected(s) == \A t \in OverrunTracks[s] :
+    \/ sub[t] = "RouteOver" /\ subOwner[t] = s
+    \/ main[t] = "RouteLock" /\ mainDir[t] = Dir[s]
+
+\* BK-19 [要決定 Q-14] 進路の鎖錠が成立する条件。式は、今の実装による仮のもの。
+RouteLocked(s) ==
+    /\ \/ main[StartTrack[s]] = "Start" /\ mainOwner[StartTrack[s]] = s
+       \/ sub[StartTrack[s]] = "DestinationExpired"
+       \/ sub[StartTrack[s]] = "DestinationActive" /\ subDir[StartTrack[s]] = Dir[s]
+    /\ \A t \in RouteTracks[s] \ {Destination[s]} : main[t] = "RouteLock" /\ mainOwner[t] = s
+    /\ sub[Destination[s]] \in {"DestinationActive", "DestinationExpired"}
+    /\ subOwner[Destination[s]] = s
+
+\* BK-07, BK-08, BK-12, BK-16, BK-17 は検討中 (Q-14)。BK-18 は、書く順序に意味がないので削除した。
+
+-----------------------------------------------------------------------------
+(* SG: 信号てこ *)
+
+\* SG-04 [案] てこリレー回路は、てこが反位で、進路が使う現場扱いの転てつ器がすべて所定の向きに開通していれば動作する。
+\*           動作している間は、進路が使うすべての転てつ器に転換を要求する。
+LeverCircuit(s) == lever[s] /\ \A w \in Site : Needs[s][w] # "any" => K[w] = Needs[s][w]
+Requested(s) == {w \in Switches : LeverCircuit(s) /\ Needs[s][w] # "any"}
+
+\* SG-06 [案] てこリレー回路が動作し、進路が使う転てつ器がすべて所定の向きに開通していれば、
+\*           ZR が扛上し、仮予約を行う。
+ZR(s) == LeverCircuit(s) /\ SwitchesSet(s)
+
+\* SG-05 [案] 進入保持リレーが扛上した次の周期に、てこを定位に戻す(自動復位)。
+SG05 == \A s \in Signals : TSSlR[s] => ~lever'[s]
+
+\* SG-07 [案] 進入保持リレーは、前の周期の HR と ASR がともに落下し、列車が進入していれば扛上する。
+\*           進入の判定は SG-02 と SG-03 で決める (Q-15)。式は前半だけを表す。
+SG07 == \A s \in Signals : TSSlR'[s] => ~HR[s] /\ ~ASR[s]
+
+\* SG-09 [案] 保留鎖錠を設定できる。保留鎖錠のてこでは、「接近なし」を理由に ASR を扛上させない。
+NoApproach(s) == ~StickLocking[s] /\ \A t \in ApproachTracks[s] : ~short[t]
+
+\* SG-10 [案] MSlR は、前の周期の HR と、今の ZR、ASR がどれも落下している間、扛上する。
+SG10 == \A s \in Signals : MSlR'[s] <=> ~HR[s] /\ ~ASR'[s] /\ ~ZR(s)'
+
+\* SG-12 [案] MSlR は、扛上している間、接近鎖錠の時素を進める。落下すると、時素を0に戻す。
+SG12 == \A s \in Signals : lockTimer'[s] = IF MSlR'[s] THEN lockTimer[s] + Delta ELSE 0
+
+\* SG-13 [案] ASR が落下したら、仮予約を本予約に格上げする。
+\*           ASR が落下した周期のうちに行う。てこの向きは問わない。過走防護区間は BK-17 で決める。
+SG13 == \A s \in Signals : ~ASR[s] =>
+    \A t \in {StartTrack[s]} \cup RouteTracks[s] : ~(main[t] = "Temporary" /\ mainOwner[t] = s)
+
+\* SG-14 [要決定 Q-09] HyR は、次のすべてが成り立つときだけ扛上できる。ZR が扛上している。進路が使う転てつ器が
+\*           すべて鎖錠されている(WLR の落下)。進入保持リレーと ASR が落下している。信号制御区間に在線がない。
+HyRReady(s) ==
+    /\ ZR(s)
+    /\ \A w \in Switches : Needs[s][w] # "any" => ~WLR(w)
+    /\ ~TSSlR[s] /\ ~ASR[s]
+    /\ \A t \in SignalTracks[s] : ~short[t]
+SG14 == \A s \in Signals : HyR[s] => HyRReady(s)
+
+\* SG-15 [案] HR は、HyR が扛上し、進路の鎖錠が自てこから着点と過走防護区間まで成立しているときだけ扛上できる。
+SG15 == \A s \in Signals : HR[s] => HyR[s] /\ RouteLocked(s) /\ OverrunProtected(s)
+
+\* SG-16 [要決定 Q-09] フォールバックが有効で、SG-14 の条件が成り立てば、HyR は扛上する。
+\*           フォールバックが無効なら、HyR は扛上しなくてもよい。
+SG16 == \A s \in Signals : Fallback[s] /\ HyRReady(s) => HyR[s]
+
+\* SG-01, SG-02, SG-03, SG-08 は検討中 (Q-15)。SG-11 は、いつも真で働かない条件なので載せない。
+
+-----------------------------------------------------------------------------
+(* DR, OP: 運転方向てこと開通てこは、書き直すまで載せない。 *)
+
+(* AU: 自動信号 *)
+
+\* AU-01 [案] 自動信号の HR は、信号制御区間に在線がなく、転てつ器がすべて所定の向きに開通していれば扛上する。
+\*           軌道回路の予約はしない。
+AU01 == \A s \in AutoSignals :
+    HR[s] <=> SwitchesSet(s) /\ \A t \in SignalTracks[s] : ~short[t]
+
+-----------------------------------------------------------------------------
+(* CY: 演算周期。CY-01、CY-02、CY-05 は処理の順序の規則で、周期の終わりの値では表せない。式はモデルに書く。 *)
+
+\* CY-01 [案] 演算の前に、在線と開通方向を取り込む。
+\* CY-02 [案] 転換指令 W は、周期ごとに「指令なし」へ戻す。
+\* CY-04 [案] 同じ種類のものを処理する順は決めない。どの順でも要求を満たさなければならない。
+\* CY-05 [案] 転換指令のリセット、開通方向の更新、軌道回路の短絡状態の更新は、てこの処理の前に行う。
+\*           前の処理の結果は、すぐ後の処理から見える。
+\* CY-03 は、仮想方向分岐器もほかの転てつ器と同じ扱いにするので削除した。その影響は Q-13 にある。
+
+\* CY-06 [案] 初めは、信号てこの ASR だけが扛上し、ほかのリレーは落下している。予約と転換指令はなく、
+\*           開通方向は不明、てこは定位、在線はなしとする。
+CY06 ==
+    /\ \A s \in Signals : /\ ASR[s] /\ ~HyR[s] /\ ~TSSlR[s] /\ ~MSlR[s]
+                          /\ lockTimer[s] = 0 /\ ~lever[s]
+    /\ \A s \in Levers : ~HR[s]
+    /\ \A t \in Tracks : Unbooked(t) /\ ~short[t]
+    /\ \A w \in Switches : K[w] = "none" /\ W[w] = "none"
 
 -----------------------------------------------------------------------------
 (* リレーの関係。式は不変条件として検査する。 *)
@@ -74,8 +301,6 @@ R02 == \A s \in Signals : ~Fallback[s] => (HyR[s] <=> HR[s])
 
 -----------------------------------------------------------------------------
 (* 進行性 *)
-
-SwitchesSet(s) == \A w \in Switches : Needs[s][w] # "any" => K[w] = Needs[s][w]
 
 \* てこ s が進路を構成できる条件。
 Clear(s) ==
@@ -103,7 +328,7 @@ G02 == \A s \in Signals :
 (* 時間制約。ここには「遅くともいつまでに」だけを書く。                          *)
 (* 「少なくともいつまでは鎖錠を保つ」は、安全性の検討で決める。                    *)
 
-\* T-01 [要決定 Q-03] 着点に在線した通算時間が時素を超えたら、過走防護中の状態は終わる。
+\* T-01 [案] 最後に着点予約を書いてから、着点に在線した通算時間が時素を超えたら、過走防護中の状態は終わる。
 T01 == \A s \in Signals :
     LET d == Destination[s] IN
         sub[d] = "DestinationActive" /\ subOwner[d] = s
@@ -122,9 +347,7 @@ T02 == \A s \in Signals : waited[s] <= LockTime[s] + Slack
 (* Q-02 [安全性] 在線検知の途切れを前提で除くか。                               *)
 (*      レビュー意見: 初期は正常な検知を前提にしてよい。故障による誤検知と、        *)
 (*      正常な列車移動による在線の変化は区別する。                              *)
-(* Q-03 [時間制約] 着点予約の書き直しで、過走防護タイマーが初期値に戻ってよいか。   *)
-(*      実コードの小配線では、route_lock が空で、着点に同方向の発点予約があると     *)
-(*      在線中に戻る。本番の信号設定には、この形の組が8つある。本番では未再現。     *)
+(* Q-03 [決定] 着点予約を書き直すと、過走防護タイマーは初期値に戻る (BK-14)。    *)
 (* Q-04 [進行性] 進路に自分の予約が一部だけ残るとき、てこを扱い直さずに            *)
 (*      回復すべきか。実コードの小配線では、次の手順のあと、全区間が空いても        *)
 (*      300周期 HR が扛上しなかった。                                         *)
@@ -133,6 +356,25 @@ T02 == \A s \in Signals : waited[s] <= LockTime[s] + Slack
 (* Q-05 [時間制約] Slack を何周期分にするか。                                  *)
 (* Q-06 [設定] 方向てこの両端で myFrDirection は同じ値か、逆の値か。              *)
 (*      コンストラクタの注釈は同じ値、本番の res/switch.lua は逆の値である。      *)
-(* Q-07 [範囲] 閉路鎖錠と保留鎖錠は未実装である。要求に含めるか。                  *)
-(* Q-08 [範囲] 開通てこの要求は何か。決まるまで検証の対象外とする。                *)
+(* Q-07 [範囲] 保留鎖錠は要求に含める (SG-09)。閉路鎖錠を含めるか。              *)
+(* Q-08 [範囲] 開通てこの要求は何か。TR-05 も、これで決まる。                     *)
+(*      決まるまで検証の対象外とする。                                          *)
+(* Q-09 [安全性] HyR の条件に、進路の鎖錠の成立を含めるか。                       *)
+(*      SG-14 と SG-16 には、この条件がない。今の実装にはある。含めないと、        *)
+(*      自分の予約が一つもなくても、HyR が扛上する場合がある。                    *)
+(* Q-10 [予約] 発点を予約できる条件は何か。また、着点に別のてこの着点予約が         *)
+(*      残っているとき、BK-01 のとおり予約すると、着点予約の所有てこが             *)
+(*      入れ替わる。それでよいか。                                            *)
+(* Q-11 [用語] MSlR の正式な名称は何か。                                       *)
+(* Q-12 [範囲] 前要素が見つからない場合を、動作として決めるか、起きてはならない      *)
+(*      誤りとするか。今の実装で予約を書くときは、いつも前要素も書く。              *)
+(* Q-13 [安全性] SW-03 の例外と、仮想方向分岐器の WLR をどうするか。               *)
+(*      本番の NHB2L と HLT1R では、仮想方向分岐器の関連区間は着点だけである。      *)
+(*      着点予約はサブなので、SW-04 で数えなければ WLR は扛上したままになり、       *)
+(*      SG-14 によって HyR も HR も扛上しない。                               *)
+(* Q-14 [予約] BK-07、BK-08、BK-12、BK-15、BK-16、BK-17、BK-19 をどう書くか。    *)
+(*      過走防護区間が、後続の同方向進路の着点でもあるとき、後続のてこを引くと、     *)
+(*      着点予約が過走防護予約を上書きし、手前の信号の HR が落下したまま戻らない。   *)
+(*      小配線の実コードで確認した。本番の信号に、過走防護を使うものはない。         *)
+(* Q-15 [信号てこ] SG-01、SG-02、SG-03、SG-08 をどう書くか。                     *)
 =============================================================================
