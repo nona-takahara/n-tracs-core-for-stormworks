@@ -15,6 +15,8 @@ allVars == <<vars, tr, n, peak>>
 cStickLocking == [r \in Routes |-> FALSE]
 cSeparate     == [a \in Routes |-> [b \in Routes |-> {}]]
 cNoFinals     == <<>>
+\* 開通てこは本番の設定にないので、空にする。設定に加わると、記録係が止まる
+cNoOpening    == <<>>
 cMeasure      == 1000000  \* Slack を測るときの値。waited が上限に当たらないようにする
 
 -----------------------------------------------------------------------------
@@ -55,6 +57,7 @@ StateReport ==
     /\ S04      \/ Say("S-04", n, {p \in Pairs : ~Two(p[1], p[2])!S04})
     /\ S05      \/ Say("S-05", n, cmd)
     /\ S06      \/ Say("S-06", n, <<{r \in Routes : ~One(r)!S06}, cmd>>)
+    /\ S12      \/ Say("S-12", n, {})
     /\ T01      \/ Say("T-01", n, {r \in Routes : ~One(r)!T01})
     /\ T02      \/ Say("T-02", n, {r \in Routes : ~One(r)!T02})
 
@@ -65,14 +68,18 @@ StepReport ==
     /\ S07     \/ Say("S-07", n', <<{r \in Routes : ~One(r)!S07},
                         {r \in Routes : Locking(r) /\ hold[r] # {}}, {r \in Routes : Locking(r) /\ hold'[r] = {}}>>)
     /\ S08     \/ Say("S-08", n', {r \in Routes : ~One(r)!S08})
+    /\ S13     \/ Say("S-13", n', {})
+    /\ S14     \/ Say("S-14", n', {})
     /\ E04     \/ Say("E-04", n', <<pos, pos', cmd>>)
 
 -----------------------------------------------------------------------------
 Load(k) ==
     /\ occ = OccOf(k) /\ pos = PosOf(k) /\ lever = LeverOf(k) /\ hold = HoldOf(k)
+    /\ openLever = cNoOpening /\ openHold = cNoOpening
     /\ approach = ApproachOf(k) /\ go = GoOf(k) /\ autoGo = AutoOf(k) /\ cmd = CmdOf(k)
 LoadNext(k) ==
     /\ occ' = OccOf(k) /\ pos' = PosOf(k) /\ lever' = LeverOf(k) /\ hold' = HoldOf(k)
+    /\ UNCHANGED <<openLever, openHold>>
     /\ approach' = ApproachOf(k) /\ go' = GoOf(k) /\ autoGo' = AutoOf(k) /\ cmd' = CmdOf(k)
 Bigger(a, b) == IF a[1] >= b[1] THEN a ELSE b
 
