@@ -9,7 +9,7 @@
 (* 実行 (このディレクトリで。tla2tools.jar の場所は読み替える):                 *)
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -config CoreLogicSafety.cfg CoreLogicCheck  *)
 (*   (同じ形で CoreLogicFallback.cfg、CoreLogicCallOn.cfg、                 *)
-(*    CoreLogicCallOnBack.cfg も実行する)                                    *)
+(*    CoreLogicCallOnBack.cfg、CoreLogicCallOnBoth.cfg も実行する)           *)
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -lncheck final -config CoreLogicLive.cfg CoreLogicCheck  *)
 (***************************************************************************)
 EXTENDS CoreRequirements

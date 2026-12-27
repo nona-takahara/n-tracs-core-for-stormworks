@@ -62,5 +62,6 @@ NeverCaution  == \A r \in Routes : go[r] # "caution"
 NeverFollow   == ~(go["r1"] = "clear" /\ go["r2"] = "clear")
 NeverCallOn   == ~(go["r4"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"] /\ ~Stopped("r1"))
 NeverCallOnBack == ~(go["r5"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"] /\ ~Stopped("r1"))
+NeverCallOnBoth == \A r \in {"r4", "r5"} : r \in Routes => go[r] = "stop"
 NeverTurnback == ~("D" \in hold["r1"] /\ "D" \in hold["r3"])
 =============================================================================
