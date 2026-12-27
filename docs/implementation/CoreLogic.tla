@@ -10,9 +10,10 @@
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -config CoreLogicSafety.cfg CoreLogicCheck  *)
 (*   (同じ形で CoreLogicFallback.cfg、CoreLogicCallOn.cfg、                 *)
 (*    CoreLogicCallOnBack.cfg、CoreLogicCallOnBoth.cfg、                *)
-(*    CoreLogicCaution.cfg も実行する)                                       *)
+(*    CoreLogicCaution.cfg、CoreLogicOpening.cfg、                       *)
+(*    CoreLogicOpeningFollow.cfg も実行する)                                *)
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -lncheck final -config CoreLogicLive.cfg CoreLogicCheck  *)
-(*   (同じ形で CoreLogicCautionLive.cfg も実行する)                          *)
+(*   (同じ形で CoreLogicCautionLive.cfg、CoreLogicOpeningLive.cfg も実行する)  *)
 (***************************************************************************)
 EXTENDS CoreRequirements
 
@@ -36,7 +37,12 @@ KeepHold(r) ==
 CanStart(r) == /\ ~approach[r] /\ hold[r] = {} /\ Wants(r)
                /\ ControlClear(r)'
 
-CanLock(r, ts, h) == \A t \in ts : \A o \in Routes \ {r} :
+\* 開通てこの予約を、この周期も残すか。
+KeepOpen(k) == openHold[k] /\ (openLever'[k] \/ \E r \in OpenUsers(k) : lever'[r])
+
+CanLock(r, ts, h) ==
+  /\ \A k \in Openings : KeepOpen(k) => \A t \in ts \cap OpenZone[k] : OpenShare(k, r, t)
+  /\ \A t \in ts : \A o \in Routes \ {r} :
     t \in h[o] =>
         /\ ShareWhen(r, o, t, FALSE, DwellNow(o) > OverrunTime[o], TRUE, KeepApproach(o) \/ CanStart(o))
         /\ Use(o, t) = "to" /\ t = Dest(r) => occ'[t]
@@ -59,6 +65,18 @@ LockAll(can, h) ==
     IF can = {} THEN {h}
     ELSE UNION {LockAll(can \ {r}, [h EXCEPT ![r] = ToLock(r, h)]) : r \in can}
 
+\* 開通てこの予約は、進路の予約のあとに決める。別の進路が区間を予約したら、いったん解く。
+CanOpen(k, held) ==
+    /\ ~openHold[k] /\ openLever'[k] /\ OpenSet(k)'
+    /\ \A r \in Routes : \A t \in hold'[r] \cap OpenZone[k] : OpenShare(k, r, t)
+    /\ \A j \in held \ {k} : OpenZone[j] \cap OpenZone[k] # {} =>
+        /\ OpenDir[j] = OpenDir[k]
+        /\ \A w \in Switches : OpenSame(OpenNeeds[j][w], OpenNeeds[k][w])
+RECURSIVE OpenAll(_, _)
+OpenAll(can, held) ==
+    IF can = {} THEN {held}
+    ELSE UNION {OpenAll(can \ {k}, IF CanOpen(k, held) THEN held \cup {k} ELSE held) : k \in can}
+
 \* 4. 信号と転換指令を決める。
 GoNext(r) ==
     IF /\ Wants(r) /\ approach'[r] /\ PathSet(r) \subseteq hold'[r]
@@ -71,13 +89,16 @@ Targets(w) ==
     IF \/ \E t \in Related[w] : occ'[t]
        \/ Locked(w)'
     THEN {"none"}
-    ELSE LET asked == {Needs[r][w] : r \in {x \in Routes : lever'[x]}} \ {"any"}
+    ELSE LET asked == ({Needs[r][w] : r \in {x \in Routes : lever'[x]}} \cup
+                          {OpenNeeds[k][w] : k \in {x \in Openings : openLever'[x]}}) \ {"any"}
          IN  IF asked = {} THEN {"none"} ELSE asked
 
 Cycle ==
     /\ \E can \in {{r \in Routes : CanStart(r) \/ CanUpgrade(r)}} :
         /\ hold' \in LockAll(can, [r \in Routes |-> KeepHold(r)])
         /\ approach' = [r \in Routes |-> KeepApproach(r) \/ (r \in can /\ hold'[r] # {})]
+    /\ \E held \in OpenAll(Openings, {k \in Openings : KeepOpen(k) /\ ~OpenTaken(k)}) :
+        openHold' = [k \in Openings |-> k \in held]
     /\ go' = [r \in Routes |-> GoNext(r)]
     /\ autoGo' = [a \in AutoSignals |-> SwitchesSet(a)' /\ \A t \in Control[a] : ~occ'[t]]
     /\ cmd' \in {f \in [Switches -> {"N", "R", "none"}] : \A w \in Switches : f[w] \in Targets(w)}
@@ -88,10 +109,12 @@ Cycle ==
 CONSTANT OneByOne
 Inputs ==
     /\ IF OneByOne
-       THEN \/ UNCHANGED <<occ, lever>>
-            \/ \E t \in Tracks : occ' = [occ EXCEPT ![t] = ~@] /\ UNCHANGED lever
-            \/ \E r \in Routes : lever' = [lever EXCEPT ![r] = ~@] /\ UNCHANGED occ
-       ELSE occ' \in [Tracks -> BOOLEAN] /\ lever' \in [Routes -> BOOLEAN]
+       THEN \/ UNCHANGED <<occ, lever, openLever>>
+            \/ \E t \in Tracks : occ' = [occ EXCEPT ![t] = ~@] /\ UNCHANGED <<lever, openLever>>
+            \/ \E r \in Routes : lever' = [lever EXCEPT ![r] = ~@] /\ UNCHANGED <<occ, openLever>>
+            \/ \E k \in Openings : openLever' = [openLever EXCEPT ![k] = ~@] /\ UNCHANGED <<occ, lever>>
+       ELSE /\ occ' \in [Tracks -> BOOLEAN] /\ lever' \in [Routes -> BOOLEAN]
+            /\ openLever' \in [Openings -> BOOLEAN]
     /\ pos' \in [Switches -> {"N", "R", "none"}]
     /\ E04
 

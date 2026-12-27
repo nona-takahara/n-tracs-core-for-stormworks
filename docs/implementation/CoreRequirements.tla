@@ -43,6 +43,10 @@ CONSTANTS
     OverrunTime,       \* [Routes -> Nat]             過走防護の時素 (tick)
     Delta,             \* 1演算周期の時間幅 (tick)
     SiteSwitches,      \* 現場扱いの転てつ器。信号てこの指令では転換しないもの。仮想方向分岐器を含む
+    Openings,          \* [仮] 開通てこ (D-12)。次の三つは、その設定
+    OpenZone,          \* [Openings -> SUBSET Tracks] 予約する区間
+    OpenDir,           \* [Openings -> {1, 2}]        方向
+    OpenNeeds,         \* [Openings -> [Switches -> {"N", "R", "any"}]]  開通させる向き
     Slack              \* 条件が成り立ってから、N-TRACS が動くまでに許す遅れ (tick)。
                        \* 値はここでは決めない。実装が満たせる最小値を求めて報告する
 
@@ -51,19 +55,21 @@ VARIABLES
     occ,       \* [Tracks -> BOOLEAN]             在線
     pos,       \* [Switches -> {"N", "R", "none"}] 開通方向。none は不明か転換中
     lever,     \* [Routes -> BOOLEAN]             てこ (TRUE = 反位)。自動復位したあとの状態
+    openLever, \* [Openings -> BOOLEAN]           [仮] 開通てこ (TRUE = 反位)
     \* N-TRACS の状態と出力。仮予約は、ここでは予約に数えない
     hold,      \* [Routes -> SUBSET Tracks]       進路が予約している区間
     approach,  \* [Routes -> BOOLEAN]             接近鎖錠が効いているか
     go,        \* [Routes -> {"stop", "caution", "clear"}]  停止信号、警戒信号、警戒信号を除く進行を指示する信号
     autoGo,    \* [AutoSignals -> BOOLEAN]        自動信号が進行か
     cmd,       \* [Switches -> {"N", "R", "none"}] 転換指令。none は指令なし
+    openHold,  \* [Openings -> BOOLEAN]           [仮] 開通てこが OpenZone を予約しているか
     \* 監視用。条件を書くためのもので、N-TRACS がこの形で持つ必要はない
     dwell,     \* [Routes -> Nat]  予約された着点に在線した通算時間
     stopFor,   \* [Routes -> Nat]  停止を示し続けている時間
     waited     \* [Routes -> Nat]  てこが定位なのに、接近鎖錠が続いている時間
 
-inputs   == <<occ, pos, lever>>
-outputs  == <<hold, approach, go, autoGo, cmd>>
+inputs   == <<occ, pos, lever, openLever>>
+outputs  == <<hold, approach, go, autoGo, cmd, openHold>>
 monitors == <<dwell, stopFor, waited>>
 vars     == <<inputs, outputs, monitors>>
 
@@ -125,6 +131,17 @@ OverrunOnly(r, w) == Related[w] \cap Overrun[r] # {} /\ Related[w] \cap PathSet(
 SwitchesSetCaution(r) == \A w \in Switches :
     Needs[r][w] # "any" /\ ~OverrunOnly(r, w) => pos[w] = Needs[r][w]
 SwitchesSetShown(r) == IF go[r] = "clear" THEN SwitchesSet(r) ELSE SwitchesSetCaution(r)
+
+\* D-12 [仮] 開通てことは、「警戒信号を現示したくないが、過走余裕区間の開通方向を手で決めたいとき・
+\*      あらかじめ開通させたいとき」に使うてこです。反位にすると、転てつ器を転換し、区間を予約する。
+\*      OpenShare は、その予約に、進路 r の予約が重なってよいかを表す。方向と開通方向が同じならよい。
+\*      OpenUsers は、その区間を過走余裕区間に持ち、重なってよい進路である。
+OpenSame(x, y) == "any" \in {x, y} \/ x = y
+OpenShare(k, r, t) ==
+    /\ Dir[r] = OpenDir[k]
+    /\ \A w \in Switches : t \in Related[w] => OpenSame(OpenNeeds[k][w], Needs[r][w])
+OpenUsers(k) == {r \in Routes : \E t \in Overrun[r] \cap OpenZone[k] : OpenShare(k, r, t)}
+OpenSet(k) == \A w \in Switches : OpenNeeds[k][w] # "any" => pos[w] = OpenNeeds[k][w]
 
 -----------------------------------------------------------------------------
 (* 前提。守られないと、S の条件だけでは P を守れない。                           *)
@@ -321,8 +338,35 @@ S05 == \A w \in Switches :
 \*   仮想方向分岐器も同じ扱いで、例外は設けない。単線区間への進路の予約がある間は鎖錠され、
 \*   在線がある間は、てっ査鎖錠 (S-05) で転換しない。
 \*   進路外の転てつ器の鎖錠は、決まっていないので式に入れていない (Q-10)。
-Locked(w) == \E r \in Routes : (hold[r] \ {Start[r]}) \cap Related[w] # {}
+\*   開通てこの予約がある間も、鎖錠される [仮]。
+Locked(w) ==
+    \/ \E r \in Routes : (hold[r] \ {Start[r]}) \cap Related[w] # {}
+    \/ \E k \in Openings : openHold[k] /\ OpenZone[k] \cap Related[w] # {}
 S06 == \A w \in Switches : Locked(w) => cmd[w] \in {"none", pos[w]}
+
+-----------------------------------------------------------------------------
+(* 開通てこ (D-12)。Q-06 が決まるまでの仮の式 *)
+
+\* S-12 [仮] 開通てこが予約している区間を、ほかの進路や開通てこが予約できるのは、
+\*           方向と開通方向が同じときだけである。同じ向きの進路は、その区間を通れる。
+S12 == \A k \in Openings : openHold[k] =>
+    /\ \A r \in Routes : \A t \in hold[r] \cap OpenZone[k] : OpenShare(k, r, t)
+    /\ \A j \in Openings \ {k} : openHold[j] /\ OpenZone[j] \cap OpenZone[k] # {} =>
+        /\ OpenDir[j] = OpenDir[k]
+        /\ \A w \in Switches : OpenSame(OpenNeeds[j][w], OpenNeeds[k][w])
+
+\* S-13 [仮] 開通てこが予約を始めるとき、てこは反位で、必要な転てつ器がすべて開通していなければならない。
+S13 == \A k \in Openings : ~openHold[k] /\ openHold'[k] => openLever'[k] /\ OpenSet(k)'
+
+\* S-14 [仮] 開通てこの予約が解けるのは、次のどちらかのときだけである。
+\*   開通てこと、OpenUsers の信号てこが、すべて定位である。
+\*   重なってよい別の進路 (S-12) が、過走余裕としてではなく、その区間を予約した。
+\*   固有の時素は設けない。列車等の接近や停車までの防護は、信号機の接近鎖錠と過走防護が受け持つ。
+OpenTaken(k) == \E r \in Routes : \E t \in (hold'[r] \ hold[r]) \cap OpenZone[k] :
+    Use(r, t) # "over" /\ OpenShare(k, r, t)
+S14 == \A k \in Openings : openHold[k] /\ ~openHold'[k] =>
+    \/ ~openLever'[k] /\ \A r \in OpenUsers(k) : ~lever'[r]
+    \/ OpenTaken(k)
 
 -----------------------------------------------------------------------------
 (* 実現 4: 予約の始まりと終わり *)
@@ -395,11 +439,13 @@ Init ==
     /\ occ = [t \in Tracks |-> FALSE]
     /\ pos = [w \in Switches |-> "none"]
     /\ lever = [r \in Routes |-> FALSE]
+    /\ openLever = [k \in Openings |-> FALSE]
     /\ hold = [r \in Routes |-> {}]
     /\ approach = [r \in Routes |-> FALSE]
     /\ go = [r \in Routes |-> "stop"]
     /\ autoGo = [a \in AutoSignals |-> FALSE]
     /\ cmd = [w \in Switches |-> "none"]
+    /\ openHold = [k \in Openings |-> FALSE]
     /\ dwell = [r \in Routes |-> 0]
     /\ stopFor = [r \in Routes |-> 0]
     /\ waited = [r \in Routes |-> 0]
@@ -414,12 +460,17 @@ FreeOfOthers(r, ts) == \A t \in ts : \A o \in Routes \ {r} :
         /\ ShareWhen(r, o, t, FALSE, Stopped(o), TRUE, approach[o])
         /\ Use(o, t) = "to" /\ t = Dest(r) => occ[t]
 
+\* 開通てこの予約とも競合しないこと [仮]。
+FreeOfOpenings(r, ts) == \A k \in Openings : openHold[k] =>
+    \A t \in ts \cap OpenZone[k] : OpenShare(k, r, t)
+
 \* G-01 [案] てこが反位で、進路のすべての転てつ器が開通し、使う区間がすべて空き、ほかの進路と競合しない
 \*           状態が続けば、いつか進行を指示する信号を現示する。
 \*           フォールバックが有効な進路では、過走余裕区間が使えなくてもよい。
 \*           予約がすべて解けたあと、再び予約するかどうかは、自動復位による。自動復位でてこが定位に
 \*           なれば、この条件の対象にならない。
-Usable(r, ts) == (\A t \in Control[r] \cup (ts \cap Overrun[r]) : ~occ[t]) /\ FreeOfOthers(r, ts)
+Usable(r, ts) == /\ \A t \in Control[r] \cup (ts \cap Overrun[r]) : ~occ[t]
+                 /\ FreeOfOthers(r, ts) /\ FreeOfOpenings(r, ts)
 ClearFull(r) == lever[r] /\ SwitchesSet(r) /\ Usable(r, Body(r) \cup Overrun[r])
 Clear(r) == ClearFull(r) \/ (Fallback[r] /\ lever[r] /\ SwitchesSetCaution(r) /\ Usable(r, Body(r)))
 G01 == \A r \in Routes : []([]Clear(r) => <>(go[r] # "stop"))
@@ -439,12 +490,29 @@ Alone(r, w) ==
     /\ \A t \in Related[w] : ~occ[t]
     /\ ~Locked(w)
     /\ \A o \in Routes : lever[o] => Needs[o][w] \in {"any", Needs[r][w]}
+    /\ \A k \in Openings : openLever[k] => OpenNeeds[k][w] \in {"any", Needs[r][w]}
 G03 == \A r \in Routes, w \in Switches :
     []([]Alone(r, w) => <>(Needs[r][w] = pos[w]))
 
 \* G-04 [案] てこが反位で、進路のすべての転てつ器が開通し、過走余裕区間も含めて使える状態が続けば、
 \*           いつか警戒信号を除く進行を指示する信号を現示する。警戒信号を現示していた進路は、昇格する。
 G04 == \A r \in Routes : []([]ClearFull(r) => <>(go[r] = "clear"))
+
+\* G-05 [仮] 開通てこが反位で、ほかの予約と競合せず、必要な転てつ器が開通しているか、転換できて、
+\*           違う向きを求めるてこがほかにない状態が続けば、いつかその区間を予約する。
+OpenAlone(k) ==
+    /\ openLever[k]
+    /\ \A r \in Routes : \A t \in hold[r] \cap OpenZone[k] : OpenShare(k, r, t)
+    /\ \A j \in Openings \ {k} : ~openLever[j] /\ ~openHold[j]
+    /\ \A w \in Switches : OpenNeeds[k][w] # "any" =>
+        /\ \/ pos[w] = OpenNeeds[k][w]
+           \/ w \notin SiteSwitches /\ ~Locked(w) /\ \A t \in Related[w] : ~occ[t]
+        /\ \A r \in Routes : lever[r] => OpenSame(OpenNeeds[k][w], Needs[r][w])
+G05 == \A k \in Openings : []([]OpenAlone(k) => <>openHold[k])
+
+\* G-06 [仮] 開通てこと、OpenUsers の信号てこがすべて定位の状態が続けば、開通てこの予約はいつか解ける。
+G06 == \A k \in Openings :
+    []([](~openLever[k] /\ \A r \in OpenUsers(k) : ~lever[r]) => <>~openHold[k])
 
 (* 時間の上限。S は「早すぎない」こと、T は「遅すぎない」ことを決める。             *)
 (* 許す遅れ Slack の値は、事前に決めない。実装を検査するときは、T-01 と T-02 を        *)
@@ -460,8 +528,8 @@ T02 == \A r \in Routes : waited[r] <= LockTime[r] + Slack
 -----------------------------------------------------------------------------
 (* 検査のまとめ *)
 
-StateConditions == P1 /\ P1aState /\ P2 /\ P3 /\ P4State /\ S01 /\ S02 /\ S03 /\ S04 /\ S05 /\ S06 /\ T01 /\ T02
-StepConditions  == P1aStep /\ P1b /\ P4Step /\ S07 /\ S08
+StateConditions == P1 /\ P1aState /\ P2 /\ P3 /\ P4State /\ S01 /\ S02 /\ S03 /\ S04 /\ S05 /\ S06 /\ S12 /\ T01 /\ T02
+StepConditions  == P1aStep /\ P1b /\ P4Step /\ S07 /\ S08 /\ S13 /\ S14
 
 -----------------------------------------------------------------------------
 (* 要求しないこと *)
@@ -479,17 +547,8 @@ StepConditions  == P1aStep /\ P1b /\ P4Step /\ S07 /\ S08
 (*      着点の予約ではなく、てっ査鎖錠 (S-05) が受け持つことかもしれない。文献の      *)
 (*      確認が必要である。それまで S-06 は、予約が残る間はずっと禁じる式のままとする。 *)
 (* Q-05 [文献待ち] 閉路鎖錠。要求に含める。内容は、文献を確かめてから書く。         *)
-(* Q-06 [文献待ち] 開通てこの要求は何か。決まるまで対象外とする。指針は次のとおり。   *)
-(*      「警戒信号を現示したくないが、過走余裕区間の開通方向を手で決めたいとき・     *)
-(*      あらかじめ開通させたいとき」に使うてこです。                                 *)
-(*      反位にすると、転てつ器を転換し、区間を予約する。その区間を過走余裕区間に持つ    *)
-(*      信号機は、ほかの条件がそろえば、警戒信号を除く進行を指示する信号を現示できる。  *)
-(*      反位の間も、同じ向きの進路は、その区間を通れる。                             *)
-(*      一度反位にしたあとは、その区間を過走余裕区間に持つ、同じ向きの信号てこを        *)
-(*      復位しなければ、開通てこの予約は解けない。開通てこ自体は、定位に動かせる。      *)
-(*      ただし、別の進路がその区間を予約したときは、そこで解けてよい案とする。          *)
-(*      開通てこに固有の時素は設けない。列車等の接近や                                  *)
-(*      停車までの防護は、信号機の接近鎖錠と過走防護が受け持つ。                        *)
+(* Q-06 [文献待ち] 開通てこの要求。仮の式を D-12、S-12〜S-14、G-05、G-06 に置く。      *)
+(*      文献を確かめてから、式を見直して決める。                                      *)
 (* Q-10 [文献待ち] 進路外の転てつ器を、いつからいつまで鎖錠するか。                *)
 (*      文献を確かめてから決める。                                             *)
 =============================================================================
