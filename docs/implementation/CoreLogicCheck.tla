@@ -57,11 +57,14 @@ LiveG02 == <>[]calm => G02
 LiveG03 == <>[]calm => G03
 
 (* 条件が、何も起こらないことで成り立っていないかを調べる式。破れることが正しい。      *)
+(* NeverCallOnTwice だけは、いつも成り立つことが正しい。                              *)
 NeverClear    == \A r \in Routes : go[r] # "clear"
 NeverCaution  == \A r \in Routes : go[r] # "caution"
 NeverFollow   == ~(go["r1"] = "clear" /\ go["r2"] = "clear")
 NeverCallOn   == ~(go["r4"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"] /\ ~Stopped("r1"))
 NeverCallOnBack == ~(go["r5"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"] /\ ~Stopped("r1"))
-NeverCallOnBoth == \A r \in {"r4", "r5"} : r \in Routes => go[r] = "stop"
+\* 誘導が完了したあとに、反対側から次の誘導をすることがあるか。
+NeverCallOnTwice == ~(Shown("r4") /\ Shown("r5"))
+NeverCallOnAgain == ~(go["r5"] # "stop" /\ "D" \in hold["r4"] /\ "P" \notin hold["r4"])
 NeverTurnback == ~("D" \in hold["r1"] /\ "D" \in hold["r3"])
 =============================================================================
