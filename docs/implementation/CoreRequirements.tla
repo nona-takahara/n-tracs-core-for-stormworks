@@ -117,6 +117,11 @@ CallOnRoute(r) == Dest(r) \notin Control[r]
 \* D-11 警戒信号を現示する場合は、過走余裕区間が発生しない。
 \*      式の Zone は、進行を指示する信号が、現示中に守る区間である。
 Zone(r) == PathSet(r) \cup (IF go[r] = "clear" THEN Overrun[r] ELSE {})
+\*      そのため、過走余裕区間のためだけに必要な転てつ器は、警戒信号では見ない。進路外の転てつ器は見る。
+OverrunOnly(r, w) == Related[w] \cap Overrun[r] # {} /\ Related[w] \cap PathSet(r) = {}
+SwitchesSetCaution(r) == \A w \in Switches :
+    Needs[r][w] # "any" /\ ~OverrunOnly(r, w) => pos[w] = Needs[r][w]
+SwitchesSetShown(r) == IF go[r] = "clear" THEN SwitchesSet(r) ELSE SwitchesSetCaution(r)
 
 -----------------------------------------------------------------------------
 (* 前提。守られないと、S の条件だけでは P を守れない。                           *)
@@ -174,10 +179,10 @@ SwitchesStay(t) == \A w \in Switches : t \in Related[w] => cmd[w] \in {"none", p
 \* P-1 「進行を指示する信号の現示」を現示することとは、その信号を現示する信号機の防護区間内・
 \*     過走余裕区間内の、転てつ器が正しい方向に転換していて、信号制御の区間内に列車等がいない状態である。
 \* 式: 転てつ器は、進路が必要とするものをすべて見る (D-06)。進路外のものも含む。
-\*     警戒信号でも、過走余裕区間のための転てつ器を見るので、そこは原文より厳しい。
+\*     警戒信号では、過走余裕区間のためだけに必要な転てつ器を見ない (D-11)。
 ControlClear(r) == \A t \in Control[r] : ~occ[t]
 P1 ==
-    /\ \A r \in Routes : Shown(r) => SwitchesSet(r) /\ ControlClear(r)
+    /\ \A r \in Routes : Shown(r) => SwitchesSetShown(r) /\ ControlClear(r)
     /\ \A a \in AutoSignals : autoGo[a] => SwitchesSet(a) /\ ControlClear(a)
 
 \* P-1a 直前で現示を取り消した場合、列車等が誤って進入することを考慮しておかねばならない。
@@ -251,11 +256,11 @@ P4Step == \A r \in Routes : \A i, j \in DOMAIN Path[r] :
 (* 実現 1: 進行を指示する信号を現示してよいとき *)
 
 \* S-01 [案] 進行を指示する信号を現示するのは、次がすべて成り立つ間だけである。(P-1, P-1a, P-2)
-\*   てこが反位で、進路のすべての転てつ器が開通し (D-06)、信号制御区間に在線がない。
+\*   てこが反位で、進路のすべての転てつ器が開通し (D-06。警戒信号では D-11)、信号制御区間に在線がない。
 \*   防護区間を、自分で予約している。発点の予約は、条件にしない。接近鎖錠が効いている。
 S01 == \A r \in Routes : Shown(r) =>
     /\ lever[r]
-    /\ SwitchesSet(r) /\ ControlClear(r)
+    /\ SwitchesSetShown(r) /\ ControlClear(r)
     /\ PathSet(r) \subseteq hold[r]
     /\ approach[r]
 
@@ -315,7 +320,8 @@ S06 == \A w \in Switches : Locked(w) => cmd[w] \in {"none", pos[w]}
 (* 実現 4: 予約の始まりと終わり *)
 
 \* S-07 [案] 予約する区間が増えるのは、接近鎖錠の開始 (D-08) のときだけである。このとき、てこは反位で、
-\*           進路のすべての転てつ器が開通していなければならない。発点から着点までをまとめて予約する。
+\*           進路のすべての転てつ器が開通していなければならない。過走余裕区間を予約しないなら、
+\*           そのためだけに必要な転てつ器は、開通していなくてよい (D-11)。発点から着点までをまとめて予約する。
 \*           過走余裕区間は、全部か、なしのどちらかで、なしはフォールバックが有効なときに限る。
 \*           一部だけ予約した進路が、互いを塞ぎ合わないようにする。(P-4, G-01)
 \*           ほかの進路の着点に重ねて予約するのは、そこに在線があるときだけである (誘導。D-10)。
@@ -325,11 +331,11 @@ S07 == \A r \in Routes :
     /\ hold'[r] \ hold[r] # {} => Locking(r)
     /\ Locking(r) =>
         /\ hold[r] = {} /\ ControlClear(r)'
-        /\ lever'[r] /\ SwitchesSet(r)'
+        /\ lever'[r]
         /\ (\E o \in Routes \ {r} : Dest(o) = Dest(r) /\ Dest(r) \in hold'[o]) => occ'[Dest(r)]
         /\ Body(r) \subseteq hold'[r]
-        /\ \/ Overrun[r] \subseteq hold'[r]
-           \/ Fallback[r] /\ hold'[r] \cap Overrun[r] = {}
+        /\ \/ Overrun[r] \subseteq hold'[r] /\ SwitchesSet(r)'
+           \/ Fallback[r] /\ hold'[r] \cap Overrun[r] = {} /\ SwitchesSetCaution(r)'
 
 \* S-08 [案] 予約は、接近鎖錠が解けたあと、列車等が抜けた区間から順に解く。(P-1a, P-1b, P-4)
 \*   発点: 接近鎖錠が解けていれば解ける。発点の在線は問わない。

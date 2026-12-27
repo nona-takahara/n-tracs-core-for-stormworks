@@ -9,13 +9,14 @@
 (* 実行 (このディレクトリで。tla2tools.jar の場所は読み替える):                 *)
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -config CoreLogicSafety.cfg CoreLogicCheck  *)
 (*   (同じ形で CoreLogicFallback.cfg、CoreLogicCallOn.cfg、                 *)
-(*    CoreLogicCallOnBack.cfg、CoreLogicCallOnBoth.cfg も実行する)           *)
+(*    CoreLogicCallOnBack.cfg、CoreLogicCallOnBoth.cfg、                *)
+(*    CoreLogicCaution.cfg も実行する)                                       *)
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -lncheck final -config CoreLogicLive.cfg CoreLogicCheck  *)
 (***************************************************************************)
 EXTENDS CoreRequirements
 
 \* 進路を求めているか
-Wants(r) == lever'[r] /\ SwitchesSet(r)'
+Wants(r) == lever'[r] /\ (SwitchesSet(r)' \/ (Fallback[r] /\ SwitchesSetCaution(r)'))
 
 \* 1. 接近鎖錠を解く。解けるようになったら、すぐに解く。
 KeepApproach(r) == approach[r] /\ (Wants(r) \/ ~Settled(r))
@@ -41,7 +42,7 @@ CanLock(r, ts, h) == \A t \in ts : \A o \in Routes \ {r} :
 
 \* 今の周期に予約する区間。空なら、予約しない。
 ToLock(r, h) ==
-    IF CanLock(r, Body(r) \cup Overrun[r], h) THEN Body(r) \cup Overrun[r]
+    IF SwitchesSet(r)' /\ CanLock(r, Body(r) \cup Overrun[r], h) THEN Body(r) \cup Overrun[r]
     ELSE IF Fallback[r] /\ CanLock(r, Body(r), h) THEN Body(r)
     ELSE {}
 
@@ -54,7 +55,7 @@ LockAll(can, h) ==
 GoNext(r) ==
     IF /\ Wants(r) /\ approach'[r] /\ PathSet(r) \subseteq hold'[r]
        /\ \A t \in Control[r] : ~occ'[t]
-    THEN IF Overrun[r] \subseteq hold'[r] THEN "clear"
+    THEN IF Overrun[r] \subseteq hold'[r] /\ SwitchesSet(r)' THEN "clear"
          ELSE IF Fallback[r] THEN "caution" ELSE "stop"
     ELSE "stop"
 

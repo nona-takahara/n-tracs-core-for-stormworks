@@ -11,6 +11,8 @@
 (* r4 を使う配線では、w を D に移す。列車等の先に転てつ器がある形も調べるためである。    *)
 (* r5 は、Y から X を通って D へ、反対側から入る誘導の進路である。r5 を使う配線では、  *)
 (* r1 に過走余裕区間を持たせない。X が塞がると、r5 の条件を調べられないためである。    *)
+(* 転てつ器 v は X にある。r1 には定位、r2 には反位が要る。r1 の過走余裕区間だけに       *)
+(* 転てつ器があるとき、警戒信号がそれを見ないことを調べるためである。               *)
 (* r3 が反位を求めるのは、転換の競合を起こすためで、線路の形としては正しくない。      *)
 EXTENDS CoreLogic, FiniteSets
 
@@ -27,8 +29,9 @@ cApproach == [r \in Routes |-> {cStart[r]}]
 cEntry == [r \in Routes |-> IF r \in {"r2", "r5"} THEN {"X"} ELSE {"P"}]
 cDir == [r \in Routes |-> IF r \in {"r3", "r5"} \/ (r = "r2" /\ UseFallback) THEN 2 ELSE 1]
 cNeeds == [r \in Routes \cup AutoSignals |-> [w \in Switches |->
-    CASE r \in {"r2", "r5"} -> "any" [] r = "r3" -> "R" [] OTHER -> "N"]]
-cRelated == [w \in Switches |-> IF "r4" \in Routes THEN {"D"} ELSE {"P"}]
+    CASE w = "v" -> (IF r = "r1" THEN "N" ELSE IF r = "r2" THEN "R" ELSE "any")
+      [] r \in {"r2", "r5"} -> "any" [] r = "r3" -> "R" [] OTHER -> "N"]]
+cRelated == [w \in Switches |-> IF w = "v" THEN {"X"} ELSE IF "r4" \in Routes THEN {"D"} ELSE {"P"}]
 cSeparate == [a \in Routes |-> [b \in Routes |-> {}]]
 cStick == [r \in Routes |-> UseStick]
 cFallback == [r \in Routes |-> UseFallback]
@@ -60,6 +63,7 @@ LiveG03 == <>[]calm => G03
 (* NeverCallOnTwice だけは、いつも成り立つことが正しい。                              *)
 NeverClear    == \A r \in Routes : go[r] # "clear"
 NeverCaution  == \A r \in Routes : go[r] # "caution"
+NeverCautionOpen == ~(go["r1"] = "caution" /\ pos["v"] # "N")
 NeverFollow   == ~(go["r1"] = "clear" /\ go["r2"] = "clear")
 NeverCallOn   == ~(go["r4"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"] /\ ~Stopped("r1"))
 NeverCallOnBack == ~(go["r5"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"] /\ ~Stopped("r1"))
