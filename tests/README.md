@@ -98,6 +98,7 @@ pnpm test
 | 軽いテスト | `pnpm test` | ロジックとツールチェーンの誤り |
 | minify 結果の比較 | `pnpm test:minify-diff` | 名前を変える最適化が、動作を変えていないか(下の「minify 結果の比較」) |
 | Core の規則の照合 | `pnpm test:spec` | `CoreModel.tla` の規則が、Lua の実コードと一致するか([検証指針](../docs/implementation/verification-policy.md)) |
+| 要求の照合 | `pnpm test:requirements` | 本番の配線で動かした Lua が、`CoreRequirements.tla` の要求を守るか(下の「要求の照合」) |
 | フルテスト | `pnpm test:full` | 軽いテストに加えて、minify 後のスクリプト、minify 結果の比較、Core の規則の照合、ARC の総当たり |
 
 方針: 目的別に `test:何々` を作り、`test:full` はそれらを呼ぶ階層にする。今は `test:minify-diff` と `test:spec` がこの形で、他の工程(軽いテスト、ビルド、スモーク、ARC の総当たり)は、まだ `tests/heavy/run_full.js` に直接書いてある。
@@ -105,6 +106,23 @@ pnpm test
 PR では、CI(`.github/workflows/spec.yml`)が `test:spec` を実行する。結果は参考で、マージの必須条件にはしない。`res/area_track.json` はリポジトリにないので、軽いテストとビルドは CI で動かさない。
 
 時間のかかるテストは、たいてい疑い深すぎるので、`tests/heavy/` に分けて、本当に必要なときだけ実行する。外部ツールの検証を自動で実行するのは、フルテストのときと、CI の `test:spec` だけである。`tests/heavy/sim_ats.lua` と `tests/heavy/measure_start_points.lua` は合否を出さない道具で、フルテストにも含めない。
+
+## 要求の照合
+
+`pnpm test:requirements` は、本番の配線で Lua の実コードを動かし、その記録に `CoreRequirements.tla` の式をそのままかける([検証指針](../docs/implementation/verification-policy.md)の検査3)。Java、Lua 5.3、`tla2tools.jar`、`res/area_track.json` が要る。どれかがなければ SKIP になる。
+
+| ファイル | 役割 |
+|---|---|
+| `tests/spec/record_production.lua` | 記録係。場面を作って `SoyaBridge` の `before_process()` と `process()` を呼び、周期ごとの状態を書き出す。合否は判定しない |
+| `tests/spec/RequirementsLuaCheck.tla` | Lua の値を要求の変数に写し、要求の式をかける |
+| `tests/spec/run_requirements.js` | 上の2つを動かし、食い違いを条件の番号ごとに集計する |
+
+- 食い違いがあれば終了コードは1になる。今は食い違いがあるので、`test:full` と CI からは呼ばない。
+- 記録と出力は `temp/requirements/` に残る。本番の設定から作ったデータなので、リポジトリ、PR、CI に載せない。
+- `--quick` は乱数の場面を減らし、`--only=^SNH` のように書くと、場面を作る進路を絞る。`--reuse` は前の記録を使う。
+- 写し方が一つに決まらない値は、`--virtual`(仮想方向分岐器の開通方向)と `--lock`(接近鎖錠が効いている期間)で選ぶ。片方の写し方だけで破れる条件は、写し方のせいかもしれない。
+- `--slack=<tick>` を付けると、その Slack で T-01 と T-02 を判定する。付けなければ、T-02 を満たす最小値を測る。
+- 調べるのは、作った場面の中だけである。全状態の探索ではない。
 
 ## minify 結果の比較
 
