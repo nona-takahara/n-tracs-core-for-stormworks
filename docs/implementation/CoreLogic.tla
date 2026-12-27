@@ -14,7 +14,8 @@
 (*    CoreLogicOpeningFollow.cfg、CoreLogicOpeningRival.cfg、               *)
 (*    CoreLogicOpeningPair.cfg も実行する)                                  *)
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -lncheck final -config CoreLogicLive.cfg CoreLogicCheck  *)
-(*   (同じ形で CoreLogicCautionLive.cfg、CoreLogicOpeningLive.cfg も実行する)  *)
+(*   (同じ形で CoreLogicCautionLive.cfg、CoreLogicOpeningLive.cfg、          *)
+(*    CoreLogicCallOnLive.cfg、CoreLogicCautionAlone.cfg も実行する)         *)
 (***************************************************************************)
 EXTENDS CoreRequirements
 
@@ -35,8 +36,8 @@ KeepHold(r) ==
                  occ'[t] \/ (Dest(r) \in path /\ DwellNow(r) <= OverrunTime[r])})
 
 \* 3. 予約する。h は途中の予約、can は予約を始めてよい進路の集合。どの順に処理してもよい。
-CanStart(r) == /\ ~approach[r] /\ hold[r] = {} /\ Wants(r)
-               /\ ControlClear(r)'
+\* 解ける予約が残っていれば、先に解き、次の周期に始める。
+CanStart(r) == ~approach[r] /\ Wants(r) /\ hold[r] \subseteq KeepHold(r) \cup Body(r)
 
 \* 開通てこの予約を、この周期も残すか。
 KeepOpen(k) == openHold[k] /\ (openLever'[k] \/ \E r \in OpenUsers(k) : lever'[r])
@@ -45,7 +46,7 @@ CanLock(r, ts, h) ==
   /\ \A k \in Openings : KeepOpen(k) => \A t \in ts \cap OpenZone[k] : OpenShare(k, r, t)
   /\ \A t \in ts : \A o \in Routes \ {r} :
     t \in h[o] =>
-        /\ ShareWhen(r, o, t, FALSE, DwellNow(o) > OverrunTime[o], TRUE, KeepApproach(o) \/ CanStart(o))
+        /\ ShareWhen(r, o, t, FALSE, DwellNow(o) > OverrunTime[o], TRUE, KeepApproach(o) \/ h[o] \ KeepHold(o) # {})
         /\ Use(o, t) = "to" /\ t = Dest(r) => occ'[t]
 
 \* 警戒信号から、警戒信号を除く進行を指示する信号へ昇格できるか。過走余裕区間を予約に足す。
@@ -58,8 +59,8 @@ ToLock(r, h) ==
         IF CanLock(r, Overrun[r], h) THEN h[r] \cup Overrun[r] ELSE h[r]
     ELSE
     IF SwitchesSet(r)' /\ CanLock(r, Body(r) \cup Overrun[r], h) THEN Body(r) \cup Overrun[r]
-    ELSE IF Fallback[r] /\ CanLock(r, Body(r), h) THEN Body(r)
-    ELSE {}
+    ELSE IF Fallback[r] /\ CanLock(r, Body(r), h) THEN Body(r) \cup h[r]
+    ELSE h[r]
 
 RECURSIVE LockAll(_, _)
 LockAll(can, h) ==
@@ -81,7 +82,9 @@ OpenAll(can, held) ==
 \* 4. 信号と転換指令を決める。
 GoNext(r) ==
     IF /\ Wants(r) /\ approach'[r] /\ PathSet(r) \subseteq hold'[r]
-       /\ \A t \in Control[r] : ~occ'[t]
+       /\ ControlClear(r)'
+       \* 停車を判定する時間は 0 に戻るので、停車を当てにして着点を発点に使っている進路があれば待つ。
+       /\ \A o \in Routes \ {r} : Dest(r) \in hold'[o] /\ Use(o, Dest(r)) = "from" => AlwaysShare(r, o, Dest(r))
     THEN IF Overrun[r] \subseteq hold'[r] /\ SwitchesSet(r)' THEN "clear"
          ELSE IF Fallback[r] THEN "caution" ELSE "stop"
     ELSE "stop"
@@ -97,7 +100,7 @@ Targets(w) ==
 Cycle ==
     /\ \E can \in {{r \in Routes : CanStart(r) \/ CanUpgrade(r)}} :
         /\ hold' \in LockAll(can, [r \in Routes |-> KeepHold(r)])
-        /\ approach' = [r \in Routes |-> KeepApproach(r) \/ (r \in can /\ hold'[r] # {})]
+        /\ approach' = [r \in Routes |-> KeepApproach(r) \/ (r \in can /\ hold'[r] \ hold[r] # {})]
     /\ \E held \in OpenAll(Openings, {k \in Openings : KeepOpen(k) /\ ~OpenTaken(k)}) :
         openHold' = [k \in Openings |-> k \in held]
     /\ go' = [r \in Routes |-> GoNext(r)]

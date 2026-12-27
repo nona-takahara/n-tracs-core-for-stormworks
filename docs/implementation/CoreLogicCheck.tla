@@ -73,6 +73,8 @@ LiveG06 == <>[]calm => G06
 NeverClear    == \A r \in Routes : go[r] # "clear"
 NeverCaution  == \A r \in Routes : go[r] # "caution"
 NeverCautionOpen == ~(go["r1"] = "caution" /\ pos["v"] # "N")
+\* 先行の列車等が過走余裕区間にいて、その予約が残るまま、警戒信号を現示することがあるか。
+NeverCautionBehind == ~(go["r1"] = "caution" /\ "X" \in hold["r1"] /\ occ["X"])
 NeverUpgrade  == [][~(go["r1"] = "caution" /\ go'["r1"] = "clear")]_vars
 NeverOpenClear == ~(openHold["k"] /\ go["r1"] = "clear")
 NeverOpenKept  == ~(openHold["k"] /\ ~openLever["k"] /\ lever["r1"])
@@ -86,5 +88,7 @@ NeverCallOnBack == ~(go["r5"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"] /\ ~Sto
 NeverCallOnTwice == ~(Shown("r4") /\ Shown("r5"))
 \* 先の誘導の列車等が進入したあとに、反対側から次の誘導をすることがあるか。
 NeverCallOnAgain == ~(go["r5"] # "stop" /\ "D" \in hold["r4"] /\ "P" \notin hold["r4"])
+\* 同じ誘導信号を続けて使い、着点の列車等のところへ次の列車等を入れることがあるか。
+NeverCallOnSame == [][~(hold["r4"] = {"D"} /\ occ'["D"] /\ go'["r4"] # "stop")]_vars
 NeverTurnback == ~("D" \in hold["r1"] /\ "D" \in hold["r3"])
 =============================================================================
