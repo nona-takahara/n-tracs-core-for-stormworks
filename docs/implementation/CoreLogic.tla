@@ -18,20 +18,18 @@ Wants(r) == lever'[r] /\ turn[r] # "spent" /\ ~(turn[r] = "granted" /\ Entered(r
             /\ SwitchesSet(r)'
 
 \* 1. 接近鎖錠を解く。解けるようになったら、すぐに解く。
-KeepApproach(r) ==
-    /\ approach[r]
-    /\ ~ /\ go[r] = "stop" /\ ~Wants(r)
-         /\ NoApproach(r)' \/ Entered(r)' \/ stopFor[r] + Delta >= LockTime[r]
+KeepApproach(r) == approach[r] /\ (Wants(r) \/ ~Settled(r))
 
 \* 2. 鎖錠を解く。列車のいる区間と、それより先の区間は残す。
-DwellNow(r) == IF occ'[Dest(r)] THEN dwell[r] + Delta ELSE dwell[r]
+\*    DwellNow は、停止を示す場合の、今の周期の dwell である。
+DwellNow(r) ==
+    IF Dest(r) \notin (IF pending[r] /\ ~Settled(r) THEN secured[r] ELSE AheadOfTrain(r, secured[r])) THEN 0
+    ELSE IF occ'[Dest(r)] THEN dwell[r] + Delta ELSE dwell[r]
 KeepHold(r) ==
     IF KeepApproach(r) THEN hold[r]
-    ELSE LET path == {Path[r][i] : i \in {k \in DOMAIN Path[r] :
-                        \E j \in 1..k : Path[r][j] \in hold[r] /\ occ'[Path[r][j]]}}
-             over == {t \in Overrun[r] :
-                        occ'[t] \/ (Dest(r) \in path /\ DwellNow(r) <= OverrunTime[r])}
-         IN  hold[r] \cap (path \cup over)
+    ELSE LET path == AheadOfTrain(r, hold[r])
+         IN  hold[r] \cap (path \cup {t \in Overrun[r] :
+                 occ'[t] \/ (Dest(r) \in path /\ DwellNow(r) <= OverrunTime[r])})
 
 \* 3. 鎖錠する。h は途中の鎖錠、can は鎖錠を始めてよい進路の集合。どの順に処理してもよい。
 CanStart(r) == /\ ~approach[r] /\ hold[r] = {} /\ Wants(r)
