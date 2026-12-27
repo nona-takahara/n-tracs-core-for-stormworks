@@ -9,23 +9,25 @@
 (* 進路に変える。r1 の過走余裕区間が塞がり、警戒を示す場合を調べるためである。        *)
 (* r4 は、r1 と同じ所を通る誘導の進路で、信号制御区間から D を抜いてある。           *)
 (* r4 を使う配線では、w を D に移す。列車等の先に転てつ器がある形も調べるためである。    *)
+(* r5 は、Y から X を通って D へ、反対側から入る誘導の進路である。r5 を使う配線では、  *)
+(* r1 に過走余裕区間を持たせない。X が塞がると、r5 の条件を調べられないためである。    *)
 (* r3 が反位を求めるのは、転換の競合を起こすためで、線路の形としては正しくない。      *)
 EXTENDS CoreLogic, FiniteSets
 
 CONSTANT UseFallback, UseStick
 
-cTracks == {"A", "P", "D", "X"} \cup (IF UseFallback THEN {"Y"} ELSE {})
+cTracks == {"A", "P", "D", "X"} \cup (IF UseFallback \/ "r5" \in Routes THEN {"Y"} ELSE {})
 r2Start == IF UseFallback THEN "Y" ELSE "D"
-cStart == [r \in Routes |-> CASE r \in {"r1", "r4"} -> "A" [] r = "r2" -> r2Start [] OTHER -> "D"]
-cPath == [r \in Routes |-> CASE r \in {"r1", "r4"} -> <<"P", "D">> [] r = "r2" -> <<"X">> [] OTHER -> <<"P", "A">>]
-cOverrun == [r \in Routes |-> IF r = "r1" THEN {"X"} ELSE {}]
+cStart == [r \in Routes |-> CASE r \in {"r1", "r4"} -> "A" [] r = "r2" -> r2Start [] r = "r5" -> "Y" [] OTHER -> "D"]
+cPath == [r \in Routes |-> CASE r \in {"r1", "r4"} -> <<"P", "D">> [] r = "r2" -> <<"X">> [] r = "r5" -> <<"X", "D">> [] OTHER -> <<"P", "A">>]
+cOverrun == [r \in Routes |-> IF r = "r1" /\ "r5" \notin Routes THEN {"X"} ELSE {}]
 cControl == [r \in Routes \cup AutoSignals |->
-    CASE r = "r1" -> {"P", "D"} [] r = "r2" -> {"X"} [] r = "r3" -> {"P", "A"} [] r = "r4" -> {"P"} [] OTHER -> {"P"}]
+    CASE r = "r1" -> {"P", "D"} [] r \in {"r2", "r5"} -> {"X"} [] r = "r3" -> {"P", "A"} [] r = "r4" -> {"P"} [] OTHER -> {"P"}]
 cApproach == [r \in Routes |-> {cStart[r]}]
-cEntry == [r \in Routes |-> IF r = "r2" THEN {"X"} ELSE {"P"}]
-cDir == [r \in Routes |-> IF r = "r3" \/ (r = "r2" /\ UseFallback) THEN 2 ELSE 1]
+cEntry == [r \in Routes |-> IF r \in {"r2", "r5"} THEN {"X"} ELSE {"P"}]
+cDir == [r \in Routes |-> IF r \in {"r3", "r5"} \/ (r = "r2" /\ UseFallback) THEN 2 ELSE 1]
 cNeeds == [r \in Routes \cup AutoSignals |-> [w \in Switches |->
-    CASE r = "r2" -> "any" [] r = "r3" -> "R" [] OTHER -> "N"]]
+    CASE r \in {"r2", "r5"} -> "any" [] r = "r3" -> "R" [] OTHER -> "N"]]
 cRelated == [w \in Switches |-> IF "r4" \in Routes THEN {"D"} ELSE {"P"}]
 cSeparate == [a \in Routes |-> [b \in Routes |-> {}]]
 cStick == [r \in Routes |-> UseStick]
@@ -58,6 +60,7 @@ LiveG03 == <>[]calm => G03
 NeverClear    == \A r \in Routes : go[r] # "clear"
 NeverCaution  == \A r \in Routes : go[r] # "caution"
 NeverFollow   == ~(go["r1"] = "clear" /\ go["r2"] = "clear")
-NeverCallOn   == ~(go["r4"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"])
+NeverCallOn   == ~(go["r4"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"] /\ ~Stopped("r1"))
+NeverCallOnBack == ~(go["r5"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"] /\ ~Stopped("r1"))
 NeverTurnback == ~("D" \in hold["r1"] /\ "D" \in hold["r3"])
 =============================================================================

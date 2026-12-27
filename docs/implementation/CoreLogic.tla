@@ -8,7 +8,8 @@
 (*                                                                         *)
 (* 実行 (このディレクトリで。tla2tools.jar の場所は読み替える):                 *)
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -config CoreLogicSafety.cfg CoreLogicCheck  *)
-(*   (同じ形で CoreLogicFallback.cfg と CoreLogicCallOn.cfg も実行する)       *)
+(*   (同じ形で CoreLogicFallback.cfg、CoreLogicCallOn.cfg、                 *)
+(*    CoreLogicCallOnBack.cfg も実行する)                                    *)
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -lncheck final -config CoreLogicLive.cfg CoreLogicCheck  *)
 (***************************************************************************)
 EXTENDS CoreRequirements
@@ -34,7 +35,9 @@ CanStart(r) == /\ ~approach[r] /\ hold[r] = {} /\ Wants(r)
                /\ ControlClear(r)'
 
 CanLock(r, ts, h) == \A t \in ts : \A o \in Routes \ {r} :
-    t \in h[o] => ShareWhen(r, o, t, FALSE, DwellNow(o) > OverrunTime[o])
+    t \in h[o] =>
+        /\ ShareWhen(r, o, t, FALSE, DwellNow(o) > OverrunTime[o], TRUE, KeepApproach(o) \/ CanStart(o))
+        /\ Use(o, t) = "to" /\ t = Dest(r) => occ'[t]
 
 \* 今の周期に予約する区間。空なら、予約しない。
 ToLock(r, h) ==

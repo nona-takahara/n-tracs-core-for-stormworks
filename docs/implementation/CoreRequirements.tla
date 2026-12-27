@@ -149,11 +149,13 @@ OverrunShare(a, b, t) ==
     /\ \/ Dir[a] = Dir[b] /\ SameWay(a, b, t)
        \/ t \in Separate[a][b] \cup Separate[b][a]
 
-\* 誘導: 進路 a の列車等が停車したとみなせる着点へ、進路 b の列車等を入れてよいか。
-\*       方向は問わない。反対側から入る誘導信号もある。
-\*       着点を信号制御区間から外した信号で使う。stopped には、a の停車の判定を渡す。P-4 と S-05 で使う。
-CallOn(a, b, t, stopped) ==
-    stopped /\ Use(a, t) = "to" /\ Use(b, t) = "to"
+\* 誘導: 進路 a が着点として予約している区間へ、誘導信号の進路 b の列車等を入れてよいか。
+\*       誘導信号とは、着点を信号制御区間から外した信号をいう。方向は問わない。
+\*       a の接近鎖錠が解けていればよい。locking には、それが効いているかを渡す。
+\*       a の停車は条件にしない。先の列車等が、着点の軌道回路に収まっているとは限らないためである。
+\*       P-4 と S-05 で使う。
+CallOn(a, b, t, locking) ==
+    ~locking /\ Use(a, t) = "to" /\ Use(b, t) = "to" /\ t \notin Control[b]
 
 \* 進行を指示する信号が、現示中に守る区間。警戒信号では、過走余裕区間は発生しない (Q-22)。
 Zone(r) == PathSet(r) \cup (IF go[r] = "clear" THEN Overrun[r] ELSE {})
@@ -208,12 +210,12 @@ P3 == \A t \in Tracks :
 \* P-4b 過走余裕区間に関連する鎖錠は、「停止したとみなせる状態」までは 1b 及び 4 に含む。
 \* 式: 予約した区間に在線があれば、そこから着点までの予約は解かない (P4Step)。
 \*     その間、ほかの進路は進行を示さず、転てつ器に今と違う向きの指令も出ない (P4State)。過走余裕区間も、おそれがなくなるまで (P-1b) 同じである。
-\*     例外として、停車したとみなせる列車等がいる着点には、誘導信号を現示してよい (Q-29)。
+\*     例外として、列車等がいる着点には、停車したとみなせなくても、誘導信号を現示してよい (Q-29)。
 \*     警戒信号で進入した場合など、過走余裕区間を予約していなければ、対象にならない。
 KeptFor(r, t) ==
     /\ SwitchesStay(t)
     /\ \A o \in Routes \ {r} : Shown(o) /\ t \in PathSet(o) =>
-           OverrunShare(r, o, t) \/ CallOn(r, o, t, Stopped(r))
+           OverrunShare(r, o, t) \/ CallOn(r, o, t, approach[r])
 P4State == \A r \in Routes : \A i \in DOMAIN Path[r] :
     Path[r][i] \in hold[r] /\ occ[Path[r][i]] =>
         /\ \A j \in i..Len(Path[r]) : Path[r][j] \in hold[r] /\ KeptFor(r, Path[r][j])
@@ -269,17 +271,17 @@ S04 == \A a \in AutoSignals :
 \*   (2) 同じ方向で、一方が着点、他方が発点である。
 \*   (3) 一方が着点、他方が発点で、着点の進路の列車等が停車したとみなせる。方向は問わない。
 \*       着いた列車等が、折り返して出発する場合である。
-\*   (4) 着点どうしで、一方の列車等が停車したとみなせる。誘導の場合である (Q-29)。
+\*   (4) 着点どうしで、一方が誘導信号の進路であり、他方の接近鎖錠が解けている (Q-29)。
 AlwaysShare(a, b, t) ==
     \/ Dir[a] = Dir[b] /\ {Use(a, t), Use(b, t)} = {"from", "to"}
     \/ OverrunShare(a, b, t) \/ OverrunShare(b, a, t)
-\* sa と sb には、a と b の停車の判定を渡す。
-ShareWhen(a, b, t, sa, sb) ==
+\* sa と sb には a と b の停車の判定を、la と lb には接近鎖錠が効いているかを渡す。
+ShareWhen(a, b, t, sa, sb, la, lb) ==
     \/ AlwaysShare(a, b, t)
     \/ sa /\ Use(a, t) = "to" /\ Use(b, t) = "from"
     \/ sb /\ Use(b, t) = "to" /\ Use(a, t) = "from"
-    \/ CallOn(a, b, t, sa) \/ CallOn(b, a, t, sb)
-MayShare(a, b, t) == ShareWhen(a, b, t, Stopped(a), Stopped(b))
+    \/ CallOn(a, b, t, la) \/ CallOn(b, a, t, lb)
+MayShare(a, b, t) == ShareWhen(a, b, t, Stopped(a), Stopped(b), approach[a], approach[b])
 S05 == \A a, b \in Routes : a # b =>
     \A t \in hold[a] \cap hold[b] : MayShare(a, b, t)
 
@@ -304,6 +306,7 @@ S07 == \A w \in Switches : Locked(w) => cmd[w] \in {"none", pos[w]}
 \*           転てつ器がそろっていなければならない。発点から着点までをまとめて予約する。
 \*           過走余裕区間は、全部か、なしのどちらかで、なしはフォールバックが有効なときに限る。
 \*           一部だけ予約した進路が、互いを塞ぎ合わないようにする。(P-4, G-01)
+\*           ほかの進路の着点に重ねて予約するのは、そこに在線があるときだけである (誘導。Q-29)。
 \*           自分の前の予約がすべて解け、信号制御区間に列車等がいないときにだけ始める。
 \*           前の列車等が着点にいた時間を、次の列車等の停車と取り違えないためである。(P-1b。Q-29)
 S08 == \A r \in Routes :
@@ -311,6 +314,7 @@ S08 == \A r \in Routes :
     /\ Locking(r) =>
         /\ hold[r] = {} /\ ControlClear(r)'
         /\ lever'[r] /\ SwitchesSet(r)'
+        /\ (\E o \in Routes \ {r} : Dest(o) = Dest(r) /\ Dest(r) \in hold'[o]) => occ'[Dest(r)]
         /\ Body(r) \subseteq hold'[r]
         /\ \/ Overrun[r] \subseteq hold'[r]
            \/ Fallback[r] /\ hold'[r] \cap Overrun[r] = {}
@@ -376,7 +380,9 @@ Init ==
 
 \* 進路 r を予約しても、ほかの進路と競合しないこと。自分の予約の残りは問わない (Q-04)。
 FreeOfOthers(r, ts) == \A t \in ts : \A o \in Routes \ {r} :
-    t \in hold[o] => ShareWhen(r, o, t, FALSE, Stopped(o))
+    t \in hold[o] =>
+        /\ ShareWhen(r, o, t, FALSE, Stopped(o), TRUE, approach[o])
+        /\ Use(o, t) = "to" /\ t = Dest(r) => occ[t]
 
 \* G-01 [要決定 Q-04] てこが反位で、転てつ器がそろい、使う区間がすべて空き、ほかの進路と競合しない
 \*           状態が続けば、いつか停止以外を示す。
@@ -439,11 +445,11 @@ StepConditions  == P1aStep /\ P1b /\ P4Step /\ S08 /\ S10
 (*      文献を確かめてから決める。この版では扱わない。                             *)
 (* Q-29 [P-4] 着点に列車等がいるとき、誘導信号を現示できる。信号制御区間から着点を      *)
 (*      抜くことで実現する、と一般化してある。ここまでは決定済み。                   *)
-(*      残る問い: 先の列車等の着点予約が在線中も残ると、P-4 と S-05 により、         *)
-(*      そのままでは現示できない。次のどちらにするか。                             *)
-(*        (ア) 停車したとみなせたら、在線中でも着点の予約を解く。                    *)
-(*        (イ) 予約は残し、停車したとみなせる場合に限り、重ねてよい (CallOn)。        *)
-(*      今の式は (イ) の案である。(ア) なら Q-01 も一緒に決まる。                    *)
+(*      先の列車等は、停車したとみなせるとは限らない。着点の軌道回路に収まるとは     *)
+(*      限らないためである。そこで、停車は条件にせず、先の進路の接近鎖錠が解けていて、 *)
+(*      着点に在線があるときに、着点の予約を重ねる (CallOn, S-08)。この条件は案である。 *)
+(*      残る問い: 同じ着点へ、両側から続けて誘導してよいか。今の式では、先の誘導の     *)
+(*      列車等が着点に着く前でも、反対側から誘導できる。                             *)
 (*      過走余裕区間を持つ進路では使わないものとする。使うと、先の列車等の在線時間も    *)
 (*      停車の時間に数えてしまい、過走余裕区間の予約が早く解ける (D-03, P-1b)。       *)
 (* Q-30 [条文の置き場所] 警戒信号では過走余裕区間が発生しないことを、どこかに         *)
