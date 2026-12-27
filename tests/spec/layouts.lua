@@ -1,0 +1,105 @@
+-- 照合に使う小さな配線。モデル(CoreModel.tla)と Lua の実コードは、どちらもこの定義から組み立てる。
+-- 信号てこ: { id, start, dest, dir, route, overrun, signalTrack, approach, switches, fallback, controls }
+-- 時素は接近鎖錠 lock、過走防護 over (tick)
+local L, R = 1, 2
+local function sig(id, dir, start, route, dest, o)
+    o = o or {}
+    local st = {}
+    for _, t in ipairs(route) do st[#st + 1] = t end
+    st[#st + 1] = dest
+    return { id = id, kind = "signal", dir = dir, start = start, route = route, dest = dest,
+        overrun = o.overrun or {}, signalTrack = o.signalTrack or st, approach = o.approach or { start },
+        switches = o.switches or {}, fallback = o.fallback or false, controls = o.controls or {},
+        lock = o.lock or 12, over = o.over or 12 }
+end
+
+return {
+    -- 転てつ器を挟む対向2進路
+    opposing_switch = {
+        tracks = { "A", "M", "B" },
+        switches = { { id = "P", related = { "M" } } },
+        levers = {
+            sig("Rt", R, "A", { "M" }, "B", { switches = { { "P", 1 } } }),
+            sig("Lt", L, "B", { "M" }, "A", { switches = { { "P", -1 } } }),
+        },
+        moves = true,
+    },
+    -- 転てつ器がなく、予約だけで排除する対向2進路
+    opposing_plain = {
+        tracks = { "A", "M1", "M2", "B" },
+        switches = {},
+        levers = {
+            sig("Rt", R, "A", { "M1", "M2" }, "B"),
+            sig("Lt", L, "B", { "M2", "M1" }, "A"),
+        },
+    },
+    -- 同方向に続く2進路(route_lock は空)と過走防護
+    following = {
+        tracks = { "A", "B", "C" },
+        switches = {},
+        levers = {
+            sig("R1", R, "A", {}, "B", { overrun = { "C" } }),
+            sig("R2", R, "B", {}, "C"),
+        },
+    },
+    -- 同方向に続く2進路。着点が次の進路の発点になる
+    following_plain = {
+        tracks = { "A", "B", "C" },
+        switches = {},
+        levers = {
+            sig("R1", R, "A", {}, "B"),
+            sig("R2", R, "B", {}, "C"),
+        },
+    },
+    -- 過走防護区間が、次の進路の進路鎖錠区間になる。転てつ器もその区間にある
+    overrun_chain = {
+        tracks = { "A", "B", "C", "D" },
+        switches = { { id = "P", related = { "C" } } },
+        levers = {
+            sig("R1", R, "A", {}, "B", { overrun = { "C" }, fallback = true }),
+            sig("R2", R, "B", { "C" }, "D", { switches = { { "P", 1 } } }),
+        },
+        moves = true,
+    },
+    -- 進路の途中に、同方向で別の着点へ向かう発点がある。Long は signal_track に進路鎖錠区間を含めない
+    start_inside = {
+        tracks = { "A", "M", "B", "C" },
+        switches = {},
+        levers = {
+            sig("Long", R, "A", { "M" }, "B", { signalTrack = { "B" } }),
+            sig("Short", R, "M", {}, "C", { approach = {} }),
+        },
+    },
+    -- フォールバックありの過走防護と、それに競合する対向進路。現場扱いの転てつ器を含む
+    fallback = {
+        tracks = { "A", "B", "O", "D" },
+        switches = { { id = "P", site = true, related = { "O" } } },
+        levers = {
+            sig("Rt", R, "A", {}, "B", { overrun = { "O" }, fallback = true }),
+            sig("Lt", L, "D", {}, "O", { switches = { { "P", 1 } } }),
+        },
+    },
+    -- 単線の両端。仮想方向分岐器、運転方向てこ、総括制御
+    direction = {
+        tracks = { "A", "S", "B" },
+        switches = {
+            { id = "FA", virtual = true, site = true, related = { "S" } },
+            { id = "FB", virtual = true, site = true, related = { "S" } },
+        },
+        levers = {
+            sig("Rt", R, "A", {}, "S", { switches = { { "FA", 1 } }, controls = { "DA" } }),
+            { id = "DA", kind = "direction", myDir = 1, mySw = "FA", otherSw = "FB" },
+            { id = "DB", kind = "direction", myDir = -1, mySw = "FB", otherSw = "FA" },
+        },
+    },
+    -- 開通てこと自動信号
+    opening_auto = {
+        tracks = { "A", "B", "O" },
+        switches = {},
+        levers = {
+            sig("Rt", R, "A", {}, "B", { overrun = { "O" } }),
+            { id = "Op", kind = "opening", dir = R, overrun = { "O" } },
+            { id = "Au", kind = "auto", dir = R, signalTrack = { "O" }, switches = {} },
+        },
+    },
+}

@@ -12,6 +12,7 @@ Core・Soya Bridge・ARCの内部処理、ジェネレータ、実行環境と�
 |---|---|
 | [構成と分離方針](implementation/architecture.md) | Core・Soya Bridge・宗弥急行の設定データの責務と現在の結び付き |
 | [Core の要求](implementation/CoreRequirements.tla) | Core が守るべきことの唯一の正本。未決事項を含む |
+| [Core の規則の一覧](implementation/CoreModel.tla) | 今の実装の動きを写した規則。残す・削る・変えるの判断に使う |
 | [Core の検証指針](implementation/verification-policy.md) | 要求・モデル・Lua の検査方法、モデルの境界、文書の破棄 |
 | [Soya Bridge](implementation/soya-bridge.md) | ゲーム内の設備とCoreの接続、現在のアドオンの実行周期 |
 | [ARCの実装](implementation/arc.md) | 観測・候補検索、要求と採用、資源・警報・指令値の送信処理 |
