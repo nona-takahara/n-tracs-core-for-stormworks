@@ -1,6 +1,6 @@
 # signal.toml リファレンス
 
-[文書一覧](../README.md) · [コア仕様](../../SPEC_CORE.md)
+[文書一覧](../README.md) · [Core の要求](../implementation/CoreRequirements.tla)
 
 このファイル形式は、Soya Bridge が宗弥急行の信号・てこを組み立てるための設定です。Core は TOML を直接読みません。現示番号や現示コールバックはプロジェクト側の規約であり、Core の固定仕様とは区別します。 [構成と分離方針](../implementation/architecture.md) も参照してください。
 
@@ -35,7 +35,7 @@ extra_controls = ["信号ID", ...]  # 総括制御先（TOML外のてこ用。�
 
 ### 各フィールドの意味
 
-`overrun_lock`・`overrun_lock_time` は、N-TRACSで過走防護区間の予約と時間条件を設定する項目です。本書では、この設定手法を「過走防護鎖錠」と呼びます。予約状態と解放条件は [コア仕様の3.5節](../../SPEC_CORE.md#35-過走防護タイマーdestinationactive--destinationexpired) を参照してください。
+`overrun_lock`・`overrun_lock_time` は、N-TRACSで過走防護区間の予約と時間条件を設定する項目です。本書では、この設定手法を「過走防護鎖錠」と呼びます。タイマーは着点の在線中だけ減り、0を下回ると過走防護を解きます。着点が非在線で、手前の区間が解錠済みなら、満了前でも予約を解放します。
 
 | フィールド | 型 | 説明 |
 |---|---|---|
@@ -45,10 +45,10 @@ extra_controls = ["信号ID", ...]  # 総括制御先（TOML外のてこ用。�
 | `switches` | array | 開通に必要な転てつ器条件。`t` は `"normal"`（定位）または `"reverse"`（反位） |
 | `route_lock` | array | 進路鎖錠する軌道回路リスト。start〜destinationの間の軌道回路を列挙する。本システムでは自動的に1軌道回路ごとに解錠する進路区分鎖錠となる。 |
 | `overrun_lock` | array | 着点より先の過走防護区間として予約・鎖錠する軌道回路リスト |
-| `overrun_lock_time` | number | 着点の在線中に減算する過走防護タイマーの初期値（秒）。0でも解錠全体が即時完了するという意味ではない。減算・満了・予約解放の条件は [コア仕様の3.5節](../../SPEC_CORE.md#35-過走防護タイマーdestinationactive--destinationexpired) を参照 |
+| `overrun_lock_time` | number | 着点の在線中に減算する過走防護タイマーの初期値（秒）。0でも解錠全体が即時完了するという意味ではない。条件は表の前の説明を参照 |
 | `signal_track` | array | 信号制御欄。在線で停止現示を強制する軌道回路リスト。通常は route_lock + destination を含める |
 | `approach_track` | array | 接近鎖錠の区間とする軌道回路リスト |
-| `approach_lock_time` | number | 接近・保留鎖錠の時素（秒）。時素を設けない場合は0を指定する（項目省略とは異なる）。保留鎖錠は[現状バグがある](../../SPEC_CORE.md#保留鎖錠) |
+| `approach_lock_time` | number | 接近・保留鎖錠の時素（秒）。時素を設けない場合は0を指定する（項目省略とは異なる）。保留鎖錠は未実装で、`approach_track` を空にすると時素なしで解錠する |
 | `overrun_lock_fallback` | boolean | 省略時false。**trueなら過走防護区間を予約できない場合も、進路自体の鎖錠などが成立すればHyRのみが扛上する**。falseならばHyRはHRと同じ値となる。HyRを利用するには、現状では `update_callback` での定義が必須 |
 | `update_callback` | string | 信号現示を返すLua式。[コールバック一覧](#コールバック関数)を参照 |
 | `controlled_by` | array | このてこを総括制御する上位信号IDリスト（省略可）。[→総括制御](#総括制御) |
@@ -167,7 +167,7 @@ end
 
 注意信号用の信号制御リレーである HR のほかに、警戒信号用の信号制御リレー相当の HyR を定義しています。
 
-なお、現示はコールバック関数で定義することにしているため、進行信号用の DR や、減速信号用の DyR はありません。また、標準コールバックは HR のみを参照するため、HyR だけが扛上していても停止を返します。成立条件と設計目的は [コア仕様の4.7節](../../SPEC_CORE.md#47-過走防護フォールバックoverrunlockfallback--hyr) を参照してください。
+なお、現示はコールバック関数で定義することにしているため、進行信号用の DR や、減速信号用の DyR はありません。また、標準コールバックは HR のみを参照するため、HyR だけが扛上していても停止を返します。HyR の設計目的は [検証指針](../implementation/verification-policy.md#hyr-はモデルの中に置く) を参照してください。
 
 コールバックの引数は `(self: Signal|AutoSignal, nt: Ntracs, deltaTick: number)` です。`self.HR`、`self.aspect`、`nt:get_signal(id)`、`nt:get_track(id)` などを参照できます。
 
