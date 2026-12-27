@@ -222,16 +222,17 @@ P1aStep  == \A r \in Routes :
     /\ approach[r] /\ ~approach'[r] => go'[r] = "stop" /\ Settled(r)
 
 \* P-1b 過走余裕区間の防護の解除は、過走余裕区間への列車等の誤進入のおそれがなくなってからとする。
-\* 式: おそれがなくなるのは、着点に停車したとみなせるか、着点の予約が解けたときとする。
-\*     後者は、列車等が着点を通り過ぎたときと、来なかったときに当たる。
+\* 式: おそれがなくなるのは、次のどれかのときとする。
+\*       着点に着いて、停車したとみなせる (D-04)。
+\*       着点の予約が解けた。列車等が着点を通り過ぎたときと、来なかったときに当たる。
+\*       着点より先の信号機が、進行を指示する信号を現示した。防護は、その信号機の接近鎖錠または
+\*       保留鎖錠に引き継がれる。先の信号機とは、着点を発点とする、同じ方向の進路の信号機をいう。
 \*     過走余裕区間そのものに在線がある間は、解かない。
-\*     例外として、同じ向きの別の進路が、その区間を防護区間として予約し、接近鎖錠が効いていれば、
-\*     停車を待たずに解いてよい。防護は、その進路の接近鎖錠または保留鎖錠に引き継がれる。
 NoOverrunRisk(r) == Stopped(r) \/ Dest(r) \notin hold[r]
-TakenOver(r, t) == \E b \in Routes \ {r} :
-    approach[b] /\ t \in hold[b] \cap PathSet(b) /\ Dir[r] = Dir[b] /\ SameWay(r, b, t)
+AheadShown(r) == \E b \in Routes : Start[b] = Dest(r) /\ Dir[b] = Dir[r] /\ Shown(b)
+MayFreeOverrun(r) == NoOverrunRisk(r)' \/ AheadShown(r) \/ AheadShown(r)'
 P1b == \A r \in Routes : \A t \in Overrun[r] \cap (hold[r] \ hold'[r]) :
-    ~occ'[t] /\ (NoOverrunRisk(r)' \/ TakenOver(r, t)')
+    ~occ'[t] /\ MayFreeOverrun(r)
 
 \* P-2 「進行を指示する信号の現示」がなされている区間に対して、別の信号が
 \*     「進行を指示する信号の現示」を現示してはならない。
@@ -411,7 +412,7 @@ MayRelease(r, t) ==
     /\ ~approach'[r]
     /\ t # Start[r] => ~occ'[t]
     /\ \A i, j \in DOMAIN Path[r] : Path[r][i] = t /\ j < i => Path[r][j] \notin hold'[r]
-    /\ t \in Overrun[r] => NoOverrunRisk(r)' \/ TakenOver(r, t)'
+    /\ t \in Overrun[r] => MayFreeOverrun(r)
 S08 == \A r \in Routes : \A t \in hold[r] \ hold'[r] : MayRelease(r, t)
 
 -----------------------------------------------------------------------------
