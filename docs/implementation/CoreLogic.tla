@@ -3,8 +3,8 @@
 (* CoreRequirements.tla の条件どうしが矛盾しないことを確かめる、抽象モデル。     *)
 (*                                                                         *)
 (* 条件を満たす作り方の一例で、要求ではない。Lua の写しでもない。                *)
-(* 在線は、列車の動きに限らず自由に変わる。そのため、条件だけで                   *)
-(* 列車の動きの全体を守れることまでは、示していない。                          *)
+(* 在線は、列車等の動きに限らず自由に変わる。そのため、条件だけで                   *)
+(* 列車等の動きの全体を守れることまでは、示していない。                          *)
 (*                                                                         *)
 (* 実行 (このディレクトリで。tla2tools.jar の場所は読み替える):                 *)
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -config CoreLogicSafety.cfg CoreLogicCheck  *)
@@ -13,33 +13,32 @@
 (***************************************************************************)
 EXTENDS CoreRequirements
 
-\* 進路を求めているか。1回のてこ扱いで列車が入ったあとは、求めていないとみなす。
+\* 進路を求めているか。1回のてこ扱いで列車等が入ったあとは、求めていないとみなす。
 Wants(r) == lever'[r] /\ turn[r] # "spent" /\ ~(turn[r] = "granted" /\ Entered(r)')
             /\ SwitchesSet(r)'
 
 \* 1. 接近鎖錠を解く。解けるようになったら、すぐに解く。
 KeepApproach(r) == approach[r] /\ (Wants(r) \/ ~Settled(r))
 
-\* 2. 鎖錠を解く。列車のいる区間と、それより先の区間は残す。
-\*    DwellNow は、停止を示す場合の、今の周期の dwell である。
-DwellNow(r) ==
-    IF Dest(r) \notin (IF pending[r] /\ ~Settled(r) THEN secured[r] ELSE AheadOfTrain(r, secured[r])) THEN 0
-    ELSE IF occ'[Dest(r)] THEN dwell[r] + Delta ELSE dwell[r]
+\* 2. 予約を解く。列車等のいる区間と、それより先の区間は残す。
+DwellNow(r) == IF occ'[Dest(r)] THEN dwell[r] + Delta ELSE dwell[r]
+AheadOfTrain(r) == {Path[r][i] : i \in {k \in DOMAIN Path[r] :
+    \E j \in 1..k : Path[r][j] \in hold[r] /\ occ'[Path[r][j]]}}
 KeepHold(r) ==
     IF KeepApproach(r) THEN hold[r]
-    ELSE LET path == AheadOfTrain(r, hold[r])
+    ELSE LET path == AheadOfTrain(r)
          IN  hold[r] \cap (path \cup {t \in Overrun[r] :
                  occ'[t] \/ (Dest(r) \in path /\ DwellNow(r) <= OverrunTime[r])})
 
-\* 3. 鎖錠する。h は途中の鎖錠、can は鎖錠を始めてよい進路の集合。どの順に処理してもよい。
+\* 3. 予約する。h は途中の予約、can は予約を始めてよい進路の集合。どの順に処理してもよい。
 CanStart(r) == /\ ~approach[r] /\ hold[r] = {} /\ Wants(r)
-               /\ \A t \in PathSet(r) : ~occ'[t]
+               /\ ControlClear(r)'
 
 CanLock(r, ts, h) == \A t \in ts : \A o \in Routes \ {r} : t \in h[o] =>
     \/ AlwaysShare(r, o, t)
     \/ Use(o, t) = "to" /\ Use(r, t) = "from" /\ DwellNow(o) > OverrunTime[o]
 
-\* 今の周期に鎖錠する区間。空なら、鎖錠しない。
+\* 今の周期に予約する区間。空なら、予約しない。
 ToLock(r, h) ==
     IF CanLock(r, Body(r) \cup Overrun[r], h) THEN Body(r) \cup Overrun[r]
     ELSE IF Fallback[r] /\ CanLock(r, Body(r), h) THEN Body(r)
@@ -60,7 +59,7 @@ GoNext(r) ==
 
 Targets(w) ==
     IF \/ \E t \in Related[w] : occ'[t]
-       \/ \E r \in Routes : hold'[r] \cap Related[w] # {}
+       \/ Locked(w)'
     THEN {"none"}
     ELSE LET asked == {Needs[r][w] : r \in {x \in Routes : lever'[x]}} \ {"any"}
          IN  IF asked = {} THEN {"none"} ELSE asked
