@@ -25,6 +25,7 @@ cDir == [r \in Routes |-> IF r = "r3" \/ (r = "r2" /\ UseFallback) THEN 2 ELSE 1
 cNeeds == [r \in Routes \cup AutoSignals |-> [w \in Switches |->
     CASE r = "r2" -> "any" [] r = "r3" -> "R" [] OTHER -> "N"]]
 cRelated == [w \in Switches |-> {"P"}]
+cSeparate == [a \in Routes |-> [b \in Routes |-> {}]]
 cStick == [r \in Routes |-> UseStick]
 cFallback == [r \in Routes |-> UseFallback]
 cLockTime == [r \in Routes |-> 2]  \* 1 だと、停止の次の周期にいつも満了してしまう
