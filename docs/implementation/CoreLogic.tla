@@ -12,6 +12,7 @@
 (*    CoreLogicCallOnBack.cfg、CoreLogicCallOnBoth.cfg、                *)
 (*    CoreLogicCaution.cfg も実行する)                                       *)
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -lncheck final -config CoreLogicLive.cfg CoreLogicCheck  *)
+(*   (同じ形で CoreLogicCautionLive.cfg も実行する)                          *)
 (***************************************************************************)
 EXTENDS CoreRequirements
 
