@@ -155,17 +155,28 @@ CommandAllowed(w) == WLR(w)
 \* BK-13 [案] 着点予約はサブに書く。自分の仮予約は消し、同方向の発点予約はメインに残す。
 \*           一つの区間が、手前の進路の着点と、次の進路の発点を兼ねるためである。
 
-\* BK-01 [要決定 Q-10] 発点以外の軌道回路は、次の A と B が同時に成り立てば予約できる。
+\* BK-01 [案] 発点以外の軌道回路は、次の A と B が同時に成り立てば予約できる。
 \*   A: メイン予約が、「なし」、自分の進路による仮予約、同方向の発点予約のどれかである。
-\*   B: サブ予約が、「なし」、同方向の「着点(過走防護中)」、同方向の「過走防護」、
-\*      方向を問わない「着点(過走防護解除)」のどれかである。
-\* BK-02, BK-03: BK-01 にまとめた。発点を予約できる条件は未記載 (Q-10)。
+\*   B: サブ予約が、「なし」か、同方向の「過走防護」である。
 CanBook(s, t) ==
     /\ \/ main[t] = "NoBook"
        \/ main[t] = "Temporary" /\ mainOwner[t] = s
        \/ main[t] = "Start" /\ mainDir[t] = Dir[s]
-    /\ \/ sub[t] \in {"NoBook", "DestinationExpired"}
-       \/ sub[t] \in {"DestinationActive", "RouteOver"} /\ subDir[t] = Dir[s]
+    /\ \/ sub[t] = "NoBook"
+       \/ sub[t] = "RouteOver" /\ subDir[t] = Dir[s]
+
+\* BK-02 [案] 発点の軌道回路は、次の A と B が同時に成り立てば予約できる。
+\*   A: メイン予約が、「なし」、自分の進路による仮予約、自分の発点予約のどれかである。
+\*   B: サブ予約が、BK-03 を満たす。
+\* BK-03 [案] 発点に使えるサブ予約は、「なし」、同方向の「着点(過走防護中)」、
+\*           方向を問わない「着点(過走防護解除)」のどれかである。
+StartSubOk(s, t) ==
+    \/ sub[t] \in {"NoBook", "DestinationExpired"}
+    \/ sub[t] = "DestinationActive" /\ subDir[t] = Dir[s]
+CanBookStart(s, t) ==
+    /\ \/ main[t] = "NoBook"
+       \/ main[t] \in {"Temporary", "Start"} /\ mainOwner[t] = s
+    /\ StartSubOk(s, t)
 
 \* BK-04 [案] 仮予約は、仮予約とみなせるメイン予約がない区間にだけ書く。
 \*           自分の仮予約と、同方向の発点予約は、仮予約とみなす。
@@ -176,9 +187,8 @@ CountsAsTemporary(s, t) ==
 \* BK-05 [案] 仮予約は、発点、進路鎖錠区間、着点、過走防護区間がすべて予約できるときだけ、まとめて書く。
 \* BK-06 [案] フォールバック(警戒信号を現示する区間などで使う)が有効なら、過走防護区間が一つでも
 \*           予約できないときは、すべての過走防護区間を除いて仮予約する。
-\* startOk は、発点を予約できるかどうかを表す (Q-10)。
-TemporaryTargets(s, startOk) ==
-    LET routeOk   == startOk /\ \A t \in RouteTracks[s] : CanBook(s, t)
+TemporaryTargets(s) ==
+    LET routeOk   == CanBookStart(s, StartTrack[s]) /\ \A t \in RouteTracks[s] : CanBook(s, t)
         overrunOk == \A t \in OverrunTracks[s] : CanBook(s, t)
         path      == {StartTrack[s]} \cup RouteTracks[s]
         targets   == IF ~routeOk THEN {}
@@ -243,19 +253,22 @@ SG12 == \A s \in Signals : lockTimer'[s] = IF MSlR'[s] THEN lockTimer[s] + Delta
 SG13 == \A s \in Signals : ~ASR[s] =>
     \A t \in {StartTrack[s]} \cup RouteTracks[s] : ~(main[t] = "Temporary" /\ mainOwner[t] = s)
 
-\* SG-14 [要決定 Q-09] HyR は、次のすべてが成り立つときだけ扛上できる。ZR が扛上している。進路が使う転てつ器が
+\* SG-14 [案] HyR は、次のすべてが成り立つときだけ扛上できる。ZR が扛上している。進路が使う転てつ器が
 \*           すべて鎖錠されている(WLR の落下)。接近解錠軌道保持リレーと ASR が落下している。信号制御区間に在線がない。
+\*           進路の鎖錠が、自てこから着点まで成立している。
 HyRReady(s) ==
     /\ ZR(s)
     /\ \A w \in Switches : Needs[s][w] # "any" => ~WLR(w)
     /\ ~TSSlR[s] /\ ~ASR[s]
     /\ \A t \in SignalTracks[s] : ~short[t]
+    /\ RouteLocked(s)
 SG14 == \A s \in Signals : HyR[s] => HyRReady(s)
 
 \* SG-15 [案] HR は、HyR が扛上し、進路の鎖錠が自てこから着点と過走防護区間まで成立しているときだけ扛上できる。
-SG15 == \A s \in Signals : HR[s] => HyR[s] /\ RouteLocked(s) /\ OverrunProtected(s)
+\*           着点までの鎖錠は SG-14 に含まれるので、式で足すのは過走防護だけである。
+SG15 == \A s \in Signals : HR[s] => HyR[s] /\ OverrunProtected(s)
 
-\* SG-16 [要決定 Q-09] フォールバックが有効で、SG-14 の条件が成り立てば、HyR は扛上する。
+\* SG-16 [案] フォールバックが有効で、SG-14 の条件が成り立てば、HyR は扛上する。
 \*           フォールバックが無効なら、HyR は扛上しなくてもよい。
 SG16 == \A s \in Signals : Fallback[s] /\ HyRReady(s) => HyR[s]
 
@@ -359,12 +372,8 @@ T02 == \A s \in Signals : waited[s] <= LockTime[s] + Slack
 (* Q-07 [範囲] 保留鎖錠は要求に含める (SG-09)。閉路鎖錠を含めるか。              *)
 (* Q-08 [範囲] 開通てこの要求は何か。TR-05 も、これで決まる。                     *)
 (*      決まるまで検証の対象外とする。                                          *)
-(* Q-09 [安全性] HyR の条件に、進路の鎖錠の成立を含めるか。                       *)
-(*      SG-14 と SG-16 には、この条件がない。今の実装にはある。含めないと、        *)
-(*      自分の予約が一つもなくても、HyR が扛上する場合がある。                    *)
-(* Q-10 [予約] 発点を予約できる条件は何か。また、着点に別のてこの着点予約が         *)
-(*      残っているとき、BK-01 のとおり予約すると、着点予約の所有てこが             *)
-(*      入れ替わる。それでよいか。                                            *)
+(* Q-09 [決定] HyR の条件に、進路の鎖錠の成立を含める (SG-14)。                 *)
+(* Q-10 [決定] 予約できる条件は、BK-01 から BK-03 に分けたままにする。           *)
 (* Q-11 [用語] MSlR の正式な名称は何か。                                       *)
 (* Q-12 [範囲] 前要素が見つからない場合を、動作として決めるか、起きてはならない      *)
 (*      誤りとするか。今の実装で予約を書くときは、いつも前要素も書く。              *)
