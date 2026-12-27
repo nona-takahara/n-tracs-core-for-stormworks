@@ -12,10 +12,11 @@
 (*    CoreLogicCallOnBack.cfg、CoreLogicCallOnBoth.cfg、                *)
 (*    CoreLogicCaution.cfg、CoreLogicOpening.cfg、                       *)
 (*    CoreLogicOpeningFollow.cfg、CoreLogicOpeningRival.cfg、               *)
-(*    CoreLogicOpeningPair.cfg も実行する)                                  *)
+(*    CoreLogicOpeningPair.cfg、CoreLogicOutside.cfg も実行する)              *)
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -lncheck final -config CoreLogicLive.cfg CoreLogicCheck  *)
 (*   (同じ形で CoreLogicCautionLive.cfg、CoreLogicOpeningLive.cfg、          *)
-(*    CoreLogicCallOnLive.cfg、CoreLogicCautionAlone.cfg も実行する)         *)
+(*    CoreLogicCallOnLive.cfg、CoreLogicCautionAlone.cfg、               *)
+(*    CoreLogicOutsideLive.cfg も実行する)                                 *)
 (***************************************************************************)
 EXTENDS CoreRequirements
 
@@ -38,6 +39,7 @@ KeepHold(r) ==
 \* 3. 予約する。h は途中の予約、can は予約を始めてよい進路の集合。どの順に処理してもよい。
 \* 解ける予約が残っていれば、先に解き、次の周期に始める。
 CanStart(r) == ~approach[r] /\ Wants(r) /\ hold[r] \subseteq KeepHold(r) \cup Body(r)
+               /\ \A t \in Closing[r] : ~occ'[t]
 
 \* 開通てこの予約を、この周期も残すか。
 KeepOpen(k) == openHold[k] /\ (openLever'[k] \/ \E r \in OpenUsers(k) : lever'[r])
@@ -105,8 +107,8 @@ Cycle ==
         openHold' = [k \in Openings |-> k \in held]
     /\ go' = [r \in Routes |-> GoNext(r)]
     /\ autoGo' = [a \in AutoSignals |-> SwitchesSet(a)' /\ \A t \in Control[a] : ~occ'[t]]
-    /\ cmd' \in {f \in [Switches -> {"N", "R", "none"}] : \A w \in Switches : f[w] \in Targets(w)}
     /\ Monitors
+    /\ cmd' \in {f \in [Switches -> {"N", "R", "none"}] : \A w \in Switches : f[w] \in Targets(w)}
 
 \* 入力。E-04 のほかは、毎周期、自由に変わる。
 \* OneByOne が真なら、在線とてこは、1周期に合わせて一つだけ変わる。配線が大きいときに使う。

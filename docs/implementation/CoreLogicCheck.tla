@@ -13,6 +13,8 @@
 (* r1 に過走余裕区間を持たせない。X が塞がると、r5 の条件を調べられないためである。    *)
 (* 転てつ器 v は X にある。r1 には定位、r2 には反位が要る。r1 の過走余裕区間だけに       *)
 (* 転てつ器があるとき、警戒信号がそれを見ないことを調べるためである。               *)
+(* 転てつ器 u は、どの進路の区間にもない。r1 には定位、r3 には反位が要る。進路外の転てつ器の *)
+(* 鎖錠を調べるためである。u を使う配線では、X を r1 の閉路鎖錠の区間にする。          *)
 (* 開通てこ k は、X を r1 と同じ向きに予約し、v を定位にする。                    *)
 (* 開通てこ j は、X を逆向きに予約し、v を反位にする。k と競合する。                *)
 (* 開通てこ m は、X と Y を k と同じ向きに予約し、v を定位にする。k と両立する。     *)
@@ -32,12 +34,14 @@ cApproach == [r \in Routes |-> {cStart[r]}]
 cEntry == [r \in Routes |-> IF r \in {"r2", "r5"} THEN {"X"} ELSE {"P"}]
 cDir == [r \in Routes |-> IF r \in {"r3", "r5"} \/ (r = "r2" /\ UseFallback) THEN 2 ELSE 1]
 cNeeds == [r \in Routes \cup AutoSignals |-> [w \in Switches |->
-    CASE w = "v" -> (IF r = "r1" THEN "N" ELSE IF r = "r2" THEN "R" ELSE "any")
+    CASE w = "u" -> (IF r = "r1" THEN "N" ELSE IF r = "r3" THEN "R" ELSE "any")
+      [] w = "v" -> (IF r = "r1" THEN "N" ELSE IF r = "r2" THEN "R" ELSE "any")
       [] r \in {"r2", "r5"} -> "any" [] r = "r3" -> "R" [] OTHER -> "N"]]
-cRelated == [w \in Switches |-> IF w = "v" THEN {"X"} ELSE IF "r4" \in Routes THEN {"D"} ELSE {"P"}]
+cRelated == [w \in Switches |-> IF w = "u" THEN {} ELSE IF w = "v" THEN {"X"} ELSE IF "r4" \in Routes THEN {"D"} ELSE {"P"}]
 cSeparate == [a \in Routes |-> [b \in Routes |-> {}]]
 cStick == [r \in Routes |-> UseStick]
 cFallback == [r \in Routes |-> UseFallback]
+cClosing == [r \in Routes |-> IF r = "r1" /\ "u" \in Switches THEN {"X"} ELSE {}]
 cLockTime == [r \in Routes |-> 2]  \* 1 だと、停止の次の周期にいつも満了してしまう
 cOverrunTime == [r \in Routes |-> 1]
 cOpenZone == [k \in Openings |-> IF k = "m" THEN {"X", "Y"} ELSE {"X"}]
@@ -90,5 +94,9 @@ NeverCallOnTwice == ~(Shown("r4") /\ Shown("r5"))
 NeverCallOnAgain == ~(go["r5"] # "stop" /\ "D" \in hold["r4"] /\ "P" \notin hold["r4"])
 \* 同じ誘導信号を続けて使い、着点の列車等のところへ次の列車等を入れることがあるか。
 NeverCallOnSame == [][~(hold["r4"] = {"D"} /\ occ'["D"] /\ go'["r4"] # "stop")]_vars
+\* 閉路鎖錠の区間に在線があるまま、現示を続けることがあるか。
+NeverClosedShown == ~(go["r1"] # "stop" /\ "u" \in Switches /\ occ["X"])
+\* 接近鎖錠が解けたあとも、進路外の転てつ器の鎖錠が続くことがあるか。
+NeverOutsideHeld == ~(~approach["r1"] /\ OutsideHeld("r1") /\ occ["D"])
 NeverTurnback == ~("D" \in hold["r1"] /\ "D" \in hold["r3"])
 =============================================================================
