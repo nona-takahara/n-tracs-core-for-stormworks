@@ -27,8 +27,8 @@ Windows 側の `pnpm` を使います。npm は使いません。
 - ビルド内チェック（`pnpm build`）は、手作業で作って渡すデータの誤りを検出します。
 - `pnpm test` は、ロジックとツールチェーンの誤りを見る軽いテスト（`tests/repro_*.lua`）を実行します。
 - `pnpm test:minify-diff` は、名前を変える最適化が動作を変えていないかを、2つの minify 結果を同じ場面で動かして比べます。方針として、目的別に `test:何々` を作り、`pnpm test:full` はそれらを呼ぶ階層にします（今はこのテストと `test:spec` がその形です）。
-- `pnpm test:spec` は、`CoreModel.tla` の規則が Lua の実コードと一致するかを、TLA+ の検査器で調べます（Java と `tla2tools.jar` が要ります）。
-- `pnpm test:full` は、軽いテストに加えて、`tests/heavy/` の重いテストと外部ツールの検証を実行します。外部ツールの検証を自動で実行するのは、このときだけです。重いテストは、本当に必要な箇所以外では実行しません。
+- `pnpm test:spec` は、`CoreModel.tla` の規則が Lua の実コードと一致するかを、TLA+ の検査器で調べます（Java と `tla2tools.jar` が要ります）。PR では CI（`.github/workflows/spec.yml`）が自動で実行します。マージの必須条件にはしません。
+- `pnpm test:full` は、軽いテストに加えて、`tests/heavy/` の重いテストと外部ツールの検証を実行します。外部ツールの検証を自動で実行するのは、このときと、CI の `test:spec` だけです。重いテストは、本当に必要な箇所以外では実行しません。
 
 詳しくは `tests/README.md` を参照してください。
 

@@ -1,6 +1,6 @@
 // CoreModel.tla の規則が Lua の実コードと一致するかを、小さな配線ごとに TLC で調べる(pnpm test:spec)。
 // Java と tla2tools.jar(v1.7.4)が要る。場所は環境変数 TLA2TOOLS_JAR、なければ temp/tla2tools.jar。
-// jar がなければ SKIP と表示して成功で終わる。
+// jar がなければ SKIP と表示して成功で終わる。CI では、何も調べずに合格にしないよう、失敗にする。
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -44,6 +44,11 @@ async function check([layout, sync, limit = LIMIT], work) {
 
 async function main() {
     if (!fs.existsSync(jar)) {
+        if (process.env.CI === "true") {
+            console.log(`FAIL: ${jar} がない。CI では省略しない`);
+            process.exitCode = 1;
+            return;
+        }
         console.log(`SKIP: ${jar} がないので、TLA+ との照合をしていない`);
         return;
     }

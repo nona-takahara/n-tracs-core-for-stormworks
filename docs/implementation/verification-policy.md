@@ -112,6 +112,8 @@ flowchart TB
 
 検査2は `pnpm test:spec` で実行する。`pnpm test:full` からも呼ぶ。Java、Lua 5.3、[tla2tools.jar（v1.7.4）](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4) が要る。jar は `temp/tla2tools.jar` に置くか、環境変数 `TLA2TOOLS_JAR` で場所を示す。ないときは SKIP になる。
 
+PR では、CI が検査2を自動で実行する。CI では、jar がないときに SKIP とせず、失敗にする。結果はマージの必須条件にはしない。
+
 調べる配線は `tests/spec/layouts.lua` にある。入力は種を固定した乱数で選ぶので、全状態の探索ではない。
 
 モデルの規則を47か所で一つずつ壊すと、46か所で不一致になった。残る1か所（SG-10）は、壊しても動きが変わらない規則だった。
