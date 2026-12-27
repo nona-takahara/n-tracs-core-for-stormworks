@@ -8,14 +8,13 @@
 (*                                                                         *)
 (* 実行 (このディレクトリで。tla2tools.jar の場所は読み替える):                 *)
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -config CoreLogicSafety.cfg CoreLogicCheck  *)
-(*   (同じ形で CoreLogicFallback.cfg も実行する)                              *)
+(*   (同じ形で CoreLogicFallback.cfg と CoreLogicCallOn.cfg も実行する)       *)
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -lncheck final -config CoreLogicLive.cfg CoreLogicCheck  *)
 (***************************************************************************)
 EXTENDS CoreRequirements
 
-\* 進路を求めているか。1回のてこ扱いで列車等が入ったあとは、求めていないとみなす。
-Wants(r) == lever'[r] /\ turn[r] # "spent" /\ ~(turn[r] = "granted" /\ Entered(r)')
-            /\ SwitchesSet(r)'
+\* 進路を求めているか
+Wants(r) == lever'[r] /\ SwitchesSet(r)'
 
 \* 1. 接近鎖錠を解く。解けるようになったら、すぐに解く。
 KeepApproach(r) == approach[r] /\ (Wants(r) \/ ~Settled(r))
@@ -34,9 +33,8 @@ KeepHold(r) ==
 CanStart(r) == /\ ~approach[r] /\ hold[r] = {} /\ Wants(r)
                /\ ControlClear(r)'
 
-CanLock(r, ts, h) == \A t \in ts : \A o \in Routes \ {r} : t \in h[o] =>
-    \/ AlwaysShare(r, o, t)
-    \/ Use(o, t) = "to" /\ Use(r, t) = "from" /\ DwellNow(o) > OverrunTime[o]
+CanLock(r, ts, h) == \A t \in ts : \A o \in Routes \ {r} :
+    t \in h[o] => ShareWhen(r, o, t, FALSE, DwellNow(o) > OverrunTime[o])
 
 \* 今の周期に予約する区間。空なら、予約しない。
 ToLock(r, h) ==
@@ -51,7 +49,7 @@ LockAll(can, h) ==
 
 \* 4. 信号と転換指令を決める。
 GoNext(r) ==
-    IF /\ Wants(r) /\ approach'[r] /\ Body(r) \subseteq hold'[r]
+    IF /\ Wants(r) /\ approach'[r] /\ PathSet(r) \subseteq hold'[r]
        /\ \A t \in Control[r] : ~occ'[t]
     THEN IF Overrun[r] \subseteq hold'[r] THEN "clear"
          ELSE IF Fallback[r] THEN "caution" ELSE "stop"
@@ -64,7 +62,7 @@ Targets(w) ==
     ELSE LET asked == {Needs[r][w] : r \in {x \in Routes : lever'[x]}} \ {"any"}
          IN  IF asked = {} THEN {"none"} ELSE asked
 
-Core ==
+Cycle ==
     /\ \E can \in {{r \in Routes : CanStart(r)}} :
         /\ hold' \in LockAll(can, [r \in Routes |-> KeepHold(r)])
         /\ approach' = [r \in Routes |-> KeepApproach(r) \/ (r \in can /\ hold'[r] # {})]
@@ -85,6 +83,6 @@ Inputs ==
     /\ pos' \in [Switches -> {"N", "R", "none"}]
     /\ E04
 
-Next == Inputs /\ Core
+Next == Inputs /\ Cycle
 Spec == Init /\ [][Next]_vars
 =============================================================================

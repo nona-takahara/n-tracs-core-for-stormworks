@@ -7,6 +7,8 @@
 (*   r3: D から A へ。着いた列車等が折り返す、逆方向の進路。w は反位                 *)
 (* UseFallback が真の配線では、X の先に Y を足し、r2 を Y から X へ向かう逆方向の    *)
 (* 進路に変える。r1 の過走余裕区間が塞がり、警戒を示す場合を調べるためである。        *)
+(* r4 は、r1 と同じ所を通る誘導の進路で、信号制御区間から D を抜いてある。           *)
+(* r4 を使う配線では、w を D に移す。列車等の先に転てつ器がある形も調べるためである。    *)
 (* r3 が反位を求めるのは、転換の競合を起こすためで、線路の形としては正しくない。      *)
 EXTENDS CoreLogic, FiniteSets
 
@@ -14,17 +16,17 @@ CONSTANT UseFallback, UseStick
 
 cTracks == {"A", "P", "D", "X"} \cup (IF UseFallback THEN {"Y"} ELSE {})
 r2Start == IF UseFallback THEN "Y" ELSE "D"
-cStart == [r \in Routes |-> CASE r = "r1" -> "A" [] r = "r2" -> r2Start [] OTHER -> "D"]
-cPath == [r \in Routes |-> CASE r = "r1" -> <<"P", "D">> [] r = "r2" -> <<"X">> [] OTHER -> <<"P", "A">>]
+cStart == [r \in Routes |-> CASE r \in {"r1", "r4"} -> "A" [] r = "r2" -> r2Start [] OTHER -> "D"]
+cPath == [r \in Routes |-> CASE r \in {"r1", "r4"} -> <<"P", "D">> [] r = "r2" -> <<"X">> [] OTHER -> <<"P", "A">>]
 cOverrun == [r \in Routes |-> IF r = "r1" THEN {"X"} ELSE {}]
 cControl == [r \in Routes \cup AutoSignals |->
-    CASE r = "r1" -> {"P", "D"} [] r = "r2" -> {"X"} [] r = "r3" -> {"P", "A"} [] OTHER -> {"P"}]
+    CASE r = "r1" -> {"P", "D"} [] r = "r2" -> {"X"} [] r = "r3" -> {"P", "A"} [] r = "r4" -> {"P"} [] OTHER -> {"P"}]
 cApproach == [r \in Routes |-> {cStart[r]}]
 cEntry == [r \in Routes |-> IF r = "r2" THEN {"X"} ELSE {"P"}]
 cDir == [r \in Routes |-> IF r = "r3" \/ (r = "r2" /\ UseFallback) THEN 2 ELSE 1]
 cNeeds == [r \in Routes \cup AutoSignals |-> [w \in Switches |->
     CASE r = "r2" -> "any" [] r = "r3" -> "R" [] OTHER -> "N"]]
-cRelated == [w \in Switches |-> {"P"}]
+cRelated == [w \in Switches |-> IF "r4" \in Routes THEN {"D"} ELSE {"P"}]
 cSeparate == [a \in Routes |-> [b \in Routes |-> {}]]
 cStick == [r \in Routes |-> UseStick]
 cFallback == [r \in Routes |-> UseFallback]
@@ -46,7 +48,7 @@ LiveInputs ==
             /\ pos' = [w \in Switches |-> IF cmd[w] = "none" THEN pos[w] ELSE cmd[w]]
        ELSE Inputs
 SafeSpec == LiveInit /\ [][Next /\ UNCHANGED calm]_<<vars, calm>>
-LiveNext == LiveInputs /\ Core
+LiveNext == LiveInputs /\ Cycle
 LiveSpec == LiveInit /\ [][LiveNext]_<<vars, calm>> /\ WF_<<vars, calm>>(LiveNext)
 LiveG01 == <>[]calm => G01
 LiveG02 == <>[]calm => G02
@@ -56,5 +58,6 @@ LiveG03 == <>[]calm => G03
 NeverClear    == \A r \in Routes : go[r] # "clear"
 NeverCaution  == \A r \in Routes : go[r] # "caution"
 NeverFollow   == ~(go["r1"] = "clear" /\ go["r2"] = "clear")
+NeverCallOn   == ~(go["r4"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"])
 NeverTurnback == ~("D" \in hold["r1"] /\ "D" \in hold["r3"])
 =============================================================================

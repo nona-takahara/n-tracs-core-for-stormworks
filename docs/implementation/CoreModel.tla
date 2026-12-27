@@ -372,7 +372,7 @@ ProcessLever(s, st) ==
 \*   in.levers = <<[id, v], ...>>       周期の間に来た、てこの操作
 \*   in.short  = [Tracks -> BOOLEAN]    在線
 \*   in.K      = [Switches -> -1..1]    転てつ器の実位置。仮想方向分岐器の値は使わない
-\*   in.moves  = <<[id, target], ...>>  Core の外からの転換要求
+\*   in.moves  = <<[id, target], ...>>  N-TRACS の外からの転換要求
 
 RECURSIVE ApplyLevers(_, _), ApplyMoves(_, _)
 ApplyLevers(xs, st) == IF xs = <<>> THEN st
