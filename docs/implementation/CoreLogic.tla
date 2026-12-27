@@ -1,0 +1,94 @@
+----------------------------- MODULE CoreLogic -----------------------------
+(***************************************************************************)
+(* CoreRequirements.tla の条件どうしが矛盾しないことを確かめる、抽象モデル。     *)
+(*                                                                         *)
+(* 条件を満たす作り方の一例で、要求ではない。Lua の写しでもない。                *)
+(* 在線は、列車の動きに限らず自由に変わる。そのため、条件だけで                   *)
+(* 列車の動きの全体を守れることまでは、示していない。                          *)
+(*                                                                         *)
+(* 実行 (このディレクトリで。tla2tools.jar の場所は読み替える):                 *)
+(*   java -cp tla2tools.jar tlc2.TLC -deadlock -config CoreLogicSafety.cfg CoreLogicCheck  *)
+(*   (同じ形で CoreLogicFallback.cfg も実行する)                              *)
+(*   java -cp tla2tools.jar tlc2.TLC -deadlock -lncheck final -config CoreLogicLive.cfg CoreLogicCheck  *)
+(***************************************************************************)
+EXTENDS CoreRequirements
+
+\* 進路を求めているか。1回のてこ扱いで列車が入ったあとは、求めていないとみなす。
+Wants(r) == lever'[r] /\ turn[r] # "spent" /\ ~(turn[r] = "granted" /\ Entered(r)')
+            /\ SwitchesSet(r)'
+
+\* 1. 接近鎖錠を解く。解けるようになったら、すぐに解く。
+KeepApproach(r) ==
+    /\ approach[r]
+    /\ ~ /\ go[r] = "stop" /\ ~Wants(r)
+         /\ NoApproach(r)' \/ Entered(r)' \/ stopFor[r] + Delta >= LockTime[r]
+
+\* 2. 鎖錠を解く。列車のいる区間と、それより先の区間は残す。
+DwellNow(r) == IF occ'[Dest(r)] THEN dwell[r] + Delta ELSE dwell[r]
+KeepHold(r) ==
+    IF KeepApproach(r) THEN hold[r]
+    ELSE LET path == {Path[r][i] : i \in {k \in DOMAIN Path[r] :
+                        \E j \in 1..k : Path[r][j] \in hold[r] /\ occ'[Path[r][j]]}}
+             over == {t \in Overrun[r] :
+                        occ'[t] \/ (Dest(r) \in path /\ DwellNow(r) <= OverrunTime[r])}
+         IN  hold[r] \cap (path \cup over)
+
+\* 3. 鎖錠する。h は途中の鎖錠、can は鎖錠を始めてよい進路の集合。どの順に処理してもよい。
+CanStart(r) == /\ ~approach[r] /\ hold[r] = {} /\ Wants(r)
+               /\ \A t \in PathSet(r) : ~occ'[t]
+
+CanLock(r, ts, h) == \A t \in ts : \A o \in Routes \ {r} : t \in h[o] =>
+    \/ /\ Dir[r] = Dir[o]
+       /\ "over" \in {Use(r, t), Use(o, t)} \/ {Use(r, t), Use(o, t)} = {"from", "to"}
+    \/ Use(o, t) = "to" /\ Use(r, t) = "from" /\ DwellNow(o) > OverrunTime[o]
+
+\* 今の周期に鎖錠する区間。空なら、鎖錠しない。
+ToLock(r, h) ==
+    IF CanLock(r, Body(r) \cup Overrun[r], h) THEN Body(r) \cup Overrun[r]
+    ELSE IF Fallback[r] /\ CanLock(r, Body(r), h) THEN Body(r)
+    ELSE {}
+
+RECURSIVE LockAll(_, _)
+LockAll(can, h) ==
+    IF can = {} THEN {h}
+    ELSE UNION {LockAll(can \ {r}, [h EXCEPT ![r] = ToLock(r, h)]) : r \in can}
+
+\* 4. 信号と転換指令を決める。
+GoNext(r) ==
+    IF /\ Wants(r) /\ approach'[r] /\ Body(r) \subseteq hold'[r]
+       /\ \A t \in Control[r] : ~occ'[t]
+    THEN IF Overrun[r] \subseteq hold'[r] THEN "clear"
+         ELSE IF Fallback[r] THEN "caution" ELSE "stop"
+    ELSE "stop"
+
+Targets(w) ==
+    IF \/ \E t \in Related[w] : occ'[t]
+       \/ \E r \in Routes : hold'[r] \cap Related[w] # {}
+    THEN {"none"}
+    ELSE LET asked == {Needs[r][w] : r \in {x \in Routes : lever'[x]}} \ {"any"}
+         IN  IF asked = {} THEN {"none"} ELSE asked
+
+Core ==
+    /\ \E can \in {{r \in Routes : CanStart(r)}} :
+        /\ hold' \in LockAll(can, [r \in Routes |-> KeepHold(r)])
+        /\ approach' = [r \in Routes |-> KeepApproach(r) \/ (r \in can /\ hold'[r] # {})]
+    /\ go' = [r \in Routes |-> GoNext(r)]
+    /\ autoGo' = [a \in AutoSignals |-> SwitchesSet(a)' /\ \A t \in Control[a] : ~occ'[t]]
+    /\ cmd' \in {f \in [Switches -> {"N", "R", "none"}] : \A w \in Switches : f[w] \in Targets(w)}
+    /\ Monitors
+
+\* 入力。E-04 のほかは、毎周期、自由に変わる。
+\* OneByOne が真なら、在線とてこは、1周期に合わせて一つだけ変わる。配線が大きいときに使う。
+CONSTANT OneByOne
+Inputs ==
+    /\ IF OneByOne
+       THEN \/ UNCHANGED <<occ, lever>>
+            \/ \E t \in Tracks : occ' = [occ EXCEPT ![t] = ~@] /\ UNCHANGED lever
+            \/ \E r \in Routes : lever' = [lever EXCEPT ![r] = ~@] /\ UNCHANGED occ
+       ELSE occ' \in [Tracks -> BOOLEAN] /\ lever' \in [Routes -> BOOLEAN]
+    /\ pos' \in [Switches -> {"N", "R", "none"}]
+    /\ E04
+
+Next == Inputs /\ Core
+Spec == Init /\ [][Next]_vars
+=============================================================================
