@@ -52,7 +52,7 @@ VARIABLES
     \* N-TRACS の状態と出力。仮予約は、ここでは予約に数えない
     hold,      \* [Routes -> SUBSET Tracks]       進路が予約している区間
     approach,  \* [Routes -> BOOLEAN]             接近鎖錠が効いているか
-    go,        \* [Routes -> {"stop", "caution", "clear"}]  停止、警戒 (過走防護なし)、進行
+    go,        \* [Routes -> {"stop", "caution", "clear"}]  停止信号、警戒信号、警戒信号を除く進行を指示する信号
     autoGo,    \* [AutoSignals -> BOOLEAN]        自動信号が進行か
     cmd,       \* [Switches -> {"N", "R", "none"}] 転換指令。none は指令なし
     \* 監視用。条件を書くためのもので、N-TRACS がこの形で持つ必要はない
@@ -118,6 +118,7 @@ CallOnRoute(r) == Dest(r) \notin Control[r]
 \*      式の Zone は、進行を指示する信号が、現示中に守る区間である。
 Zone(r) == PathSet(r) \cup (IF go[r] = "clear" THEN Overrun[r] ELSE {})
 \*      そのため、過走余裕区間のためだけに必要な転てつ器は、警戒信号では見ない。進路外の転てつ器は見る。
+\*      過走余裕区間も含めてすべて開通し、過走余裕区間を予約できたら、警戒信号を除く進行を指示する信号に昇格する (S-07)。
 OverrunOnly(r, w) == Related[w] \cap Overrun[r] # {} /\ Related[w] \cap PathSet(r) = {}
 SwitchesSetCaution(r) == \A w \in Switches :
     Needs[r][w] # "any" /\ ~OverrunOnly(r, w) => pos[w] = Needs[r][w]
@@ -264,8 +265,8 @@ S01 == \A r \in Routes : Shown(r) =>
     /\ PathSet(r) \subseteq hold[r]
     /\ approach[r]
 
-\* S-02 [案] 進行信号は、過走余裕区間もすべて自分で予約している間だけ示す。(P-2, P-3)
-\*           それができないときに警戒信号を示せるのは、フォールバックが有効な進路だけである。
+\* S-02 [案] 警戒信号を除く進行を指示する信号は、過走余裕区間もすべて自分で予約している間だけ現示する。(P-2, P-3)
+\*           それができないときに警戒信号を現示できるのは、フォールバックが有効な進路だけである。
 S02 == \A r \in Routes :
     /\ go[r] = "clear"   => Overrun[r] \subseteq hold[r]
     /\ go[r] = "caution" => Fallback[r]
@@ -319,16 +320,21 @@ S06 == \A w \in Switches : Locked(w) => cmd[w] \in {"none", pos[w]}
 -----------------------------------------------------------------------------
 (* 実現 4: 予約の始まりと終わり *)
 
-\* S-07 [案] 予約する区間が増えるのは、接近鎖錠の開始 (D-08) のときだけである。このとき、てこは反位で、
-\*           進路のすべての転てつ器が開通していなければならない。過走余裕区間を予約しないなら、
-\*           そのためだけに必要な転てつ器は、開通していなくてよい (D-11)。発点から着点までをまとめて予約する。
+\* S-07 [案] 予約する区間が増えるのは、接近鎖錠の開始 (D-08) のときと、警戒信号からの昇格のときだけである。
+\*           接近鎖錠を開始するとき、てこは反位で、進路のすべての転てつ器が開通していなければならない。
+\*           過走余裕区間を予約しないなら、そのためだけに必要な転てつ器の開通は待たない (D-11)。
+\*           発点から着点までをまとめて予約する。
 \*           過走余裕区間は、全部か、なしのどちらかで、なしはフォールバックが有効なときに限る。
 \*           一部だけ予約した進路が、互いを塞ぎ合わないようにする。(P-4, G-01)
 \*           ほかの進路の着点に重ねて予約するのは、そこに在線があるときだけである (誘導。D-10)。
 \*           自分の前の予約がすべて解け、信号制御区間に列車等がいないときにだけ始める。
 \*           前の列車等が着点にいた時間を、次の列車等の停車と取り違えないためである。(P-1b)
+\*           昇格では、接近鎖錠が効いたまま、過走余裕区間をすべて予約に足し、警戒信号を除く進行を指示する信号を現示する。
 S07 == \A r \in Routes :
-    /\ hold'[r] \ hold[r] # {} => Locking(r)
+    /\ hold'[r] \ hold[r] # {} =>
+        \/ Locking(r)
+        \/ /\ approach[r] /\ approach'[r] /\ go'[r] = "clear"
+           /\ hold'[r] = hold[r] \cup Overrun[r]
     /\ Locking(r) =>
         /\ hold[r] = {} /\ ControlClear(r)'
         /\ lever'[r]
@@ -402,10 +408,10 @@ FreeOfOthers(r, ts) == \A t \in ts : \A o \in Routes \ {r} :
 
 \* G-01 [要決定 Q-03] てこが反位で、進路のすべての転てつ器が開通し、使う区間がすべて空き、ほかの進路と競合しない
 \*           状態が続けば、いつか進行を指示する信号を現示する。
-Clear(r) ==
-    /\ lever[r] /\ SwitchesSet(r)
-    /\ \A t \in Control[r] \cup Overrun[r] : ~occ[t]
-    /\ FreeOfOthers(r, Body(r) \cup Overrun[r])
+\*           フォールバックが有効な進路では、過走余裕区間が使えなくてもよい。
+Usable(r, ts) == (\A t \in Control[r] \cup (ts \cap Overrun[r]) : ~occ[t]) /\ FreeOfOthers(r, ts)
+ClearFull(r) == lever[r] /\ SwitchesSet(r) /\ Usable(r, Body(r) \cup Overrun[r])
+Clear(r) == ClearFull(r) \/ (Fallback[r] /\ lever[r] /\ SwitchesSetCaution(r) /\ Usable(r, Body(r)))
 G01 == \A r \in Routes : []([]Clear(r) => <>(go[r] # "stop"))
 
 \* G-02 [案] てこが定位で、進路と過走余裕区間が空いた状態が続けば、その進路の予約はいつかすべて解ける。
@@ -422,6 +428,10 @@ Alone(r, w) ==
     /\ \A o \in Routes : lever[o] => Needs[o][w] \in {"any", Needs[r][w]}
 G03 == \A r \in Routes, w \in Switches :
     []([]Alone(r, w) => <>(Needs[r][w] = pos[w]))
+
+\* G-04 [案] てこが反位で、進路のすべての転てつ器が開通し、過走余裕区間も含めて使える状態が続けば、
+\*           いつか警戒信号を除く進行を指示する信号を現示する。警戒信号を現示していた進路は、昇格する。
+G04 == \A r \in Routes : []([]ClearFull(r) => <>(go[r] = "clear"))
 
 (* 時間の上限。S は「早すぎない」こと、T は「遅すぎない」ことを決める。             *)
 

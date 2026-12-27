@@ -58,12 +58,14 @@ LiveSpec == LiveInit /\ [][LiveNext]_<<vars, calm>> /\ WF_<<vars, calm>>(LiveNex
 LiveG01 == <>[]calm => G01
 LiveG02 == <>[]calm => G02
 LiveG03 == <>[]calm => G03
+LiveG04 == <>[]calm => G04
 
 (* 条件が、何も起こらないことで成り立っていないかを調べる式。破れることが正しい。      *)
 (* NeverCallOnTwice だけは、いつも成り立つことが正しい。                              *)
 NeverClear    == \A r \in Routes : go[r] # "clear"
 NeverCaution  == \A r \in Routes : go[r] # "caution"
 NeverCautionOpen == ~(go["r1"] = "caution" /\ pos["v"] # "N")
+NeverUpgrade  == [][~(go["r1"] = "caution" /\ go'["r1"] = "clear")]_vars
 NeverFollow   == ~(go["r1"] = "clear" /\ go["r2"] = "clear")
 NeverCallOn   == ~(go["r4"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"] /\ ~Stopped("r1"))
 NeverCallOnBack == ~(go["r5"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"] /\ ~Stopped("r1"))

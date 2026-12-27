@@ -40,8 +40,15 @@ CanLock(r, ts, h) == \A t \in ts : \A o \in Routes \ {r} :
         /\ ShareWhen(r, o, t, FALSE, DwellNow(o) > OverrunTime[o], TRUE, KeepApproach(o) \/ CanStart(o))
         /\ Use(o, t) = "to" /\ t = Dest(r) => occ'[t]
 
+\* 警戒信号から、警戒信号を除く進行を指示する信号へ昇格できるか。過走余裕区間を予約に足す。
+CanUpgrade(r) == /\ KeepApproach(r) /\ lever'[r] /\ SwitchesSet(r)' /\ ControlClear(r)'
+                 /\ ~(Overrun[r] \subseteq hold[r])
+
 \* 今の周期に予約する区間。空なら、予約しない。
 ToLock(r, h) ==
+    IF ~CanStart(r) THEN  \* 警戒信号からの昇格
+        IF CanLock(r, Overrun[r], h) THEN h[r] \cup Overrun[r] ELSE h[r]
+    ELSE
     IF SwitchesSet(r)' /\ CanLock(r, Body(r) \cup Overrun[r], h) THEN Body(r) \cup Overrun[r]
     ELSE IF Fallback[r] /\ CanLock(r, Body(r), h) THEN Body(r)
     ELSE {}
@@ -67,7 +74,7 @@ Targets(w) ==
          IN  IF asked = {} THEN {"none"} ELSE asked
 
 Cycle ==
-    /\ \E can \in {{r \in Routes : CanStart(r)}} :
+    /\ \E can \in {{r \in Routes : CanStart(r) \/ CanUpgrade(r)}} :
         /\ hold' \in LockAll(can, [r \in Routes |-> KeepHold(r)])
         /\ approach' = [r \in Routes |-> KeepApproach(r) \/ (r \in can /\ hold'[r] # {})]
     /\ go' = [r \in Routes |-> GoNext(r)]
