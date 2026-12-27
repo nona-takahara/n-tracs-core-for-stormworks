@@ -287,7 +287,7 @@ MoveAll(xs, st) == IF xs = <<>> THEN st
 
 ProcessSignal(s, st0) ==
     LET c == Sg[s]
-        \* SG-05 [現状] 前の周期に進入保持リレーが扛上していたら、てこを定位に戻す(自動復位)。
+        \* SG-05 [現状] 前の周期に接近解錠軌道保持リレーが扛上していたら、てこを定位に戻す(自動復位)。
         st1 == IF st0.g[s].TSSlR THEN SetInput(s, FALSE, st0) ELSE st0
         old == st1.g[s]
         st2 == IF old.input /\ SiteOk(s, st1) THEN MoveAll(c.switches, st1) ELSE st1
@@ -295,7 +295,7 @@ ProcessSignal(s, st0) ==
         ZR == old.input /\ SwitchesSet(s, st2)
         st3 == IF ZR THEN BookTemporary(s, st2) ELSE st2
         entered == Entered(s, st3)
-        \* SG-07 [現状] 進入保持リレー(TSSlR)は、前の HR と ASR がともに落下し、列車が進入していれば扛上する。
+        \* SG-07 [現状] 接近解錠軌道保持リレー(TSSlR)は、前の HR と ASR がともに落下し、列車が進入していれば扛上する。
         TSSlR == ~old.HR /\ ~old.ASR /\ entered
         timerEnd == old.MSlR /\ old.tick >= c.lockTime
         noApproach == All(c.approach, LAMBDA t : ~st3.t[t].short)
@@ -311,7 +311,7 @@ ProcessSignal(s, st0) ==
         tick == IF MSlR THEN old.tick + Delta ELSE 0
         \* SG-13 [現状] ASR が落下していて、予約がそろっていれば、仮予約を本予約に格上げする。てこの向きは問わない。
         st4 == IF ~ASR /\ ReadyToCommit(s, st3) THEN Commit(s, st3) ELSE st3
-        \* SG-14 [現状] HR と HyR に共通の条件は、ZR、転てつ器がすべて鎖錠(WLR の落下)、進入保持リレーの落下、
+        \* SG-14 [現状] HR と HyR に共通の条件は、ZR、転てつ器がすべて鎖錠(WLR の落下)、接近解錠軌道保持リレーの落下、
         \*              ASR の落下、信号制御区間に在線なしである。
         base == /\ ZR
                 /\ \A i \in DOMAIN c.switches : ~Unlocked(c.switches[i].sw, st4)

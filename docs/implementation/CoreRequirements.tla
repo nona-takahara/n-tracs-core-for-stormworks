@@ -52,7 +52,7 @@ VARIABLES
     overrunTimer,    \* [Tracks -> Int]       過走防護タイマーの残り (tick)
     ASR, HyR,        \* [Signals -> BOOLEAN]  接近鎖錠リレー、過走防護を問わない信号制御リレー。TRUE = 扛上
     HR,              \* [Levers -> BOOLEAN]   信号制御リレー
-    TSSlR,           \* [Signals -> BOOLEAN]  進入保持リレー
+    TSSlR,           \* [Signals -> BOOLEAN]  接近解錠軌道保持リレー
     MSlR,            \* [Signals -> BOOLEAN]  接近鎖錠の時素を動かすリレー。名称は未確定 (Q-11)
     lockTimer,       \* [Signals -> Nat]      接近鎖錠の時素の経過 (tick)
     waited,          \* 監視用: てこ復位後、ASR が落下したまま続いた時間 (tick)
@@ -120,7 +120,7 @@ StartClears(t) == main[t] = "Start" /\ ~Suppressed(mainPrev[t])
 
 \* TR-12 [案] 仮予約は、予約したてこの入力が定位なら、消えていなければならない。
 \*           予約解除はてこの処理より前なので、演算の途中で定位に戻ったときは、次の周期で消えればよい。
-\*           自動復位の直前だけ反位だった周期 (進入保持リレーが扛上中) は、周期の終わりの値で見分けられないので除く。
+\*           自動復位の直前だけ反位だった周期 (接近解錠軌道保持リレーが扛上中) は、周期の終わりの値で見分けられないので除く。
 HasTemporary(s, t) == main[t] = "Temporary" /\ mainOwner[t] = s
 TR12 == \A s \in Signals, t \in Tracks :
     HasTemporary(s, t) /\ ~lever[s] /\ ~TSSlR[s] /\ ~lever'[s] => ~HasTemporary(s, t)'
@@ -222,10 +222,10 @@ Requested(s) == {w \in Switches : LeverCircuit(s) /\ Needs[s][w] # "any"}
 \*           ZR が扛上し、仮予約を行う。
 ZR(s) == LeverCircuit(s) /\ SwitchesSet(s)
 
-\* SG-05 [案] 進入保持リレーが扛上した次の周期に、てこを定位に戻す(自動復位)。
+\* SG-05 [案] 接近解錠軌道保持リレーが扛上した次の周期に、てこを定位に戻す(自動復位)。
 SG05 == \A s \in Signals : TSSlR[s] => ~lever'[s]
 
-\* SG-07 [案] 進入保持リレーは、前の周期の HR と ASR がともに落下し、列車が進入していれば扛上する。
+\* SG-07 [案] 接近解錠軌道保持リレーは、前の周期の HR と ASR がともに落下し、列車が進入していれば扛上する。
 \*           進入の判定は SG-02 と SG-03 で決める (Q-15)。式は前半だけを表す。
 SG07 == \A s \in Signals : TSSlR'[s] => ~HR[s] /\ ~ASR[s]
 
@@ -244,7 +244,7 @@ SG13 == \A s \in Signals : ~ASR[s] =>
     \A t \in {StartTrack[s]} \cup RouteTracks[s] : ~(main[t] = "Temporary" /\ mainOwner[t] = s)
 
 \* SG-14 [要決定 Q-09] HyR は、次のすべてが成り立つときだけ扛上できる。ZR が扛上している。進路が使う転てつ器が
-\*           すべて鎖錠されている(WLR の落下)。進入保持リレーと ASR が落下している。信号制御区間に在線がない。
+\*           すべて鎖錠されている(WLR の落下)。接近解錠軌道保持リレーと ASR が落下している。信号制御区間に在線がない。
 HyRReady(s) ==
     /\ ZR(s)
     /\ \A w \in Switches : Needs[s][w] # "any" => ~WLR(w)
