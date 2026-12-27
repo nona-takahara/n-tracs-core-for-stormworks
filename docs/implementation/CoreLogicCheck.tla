@@ -52,11 +52,6 @@ LiveG02 == <>[]calm => G02
 LiveG03 == <>[]calm => G03
 
 (* 条件が、何も起こらないことで成り立っていないかを調べる式。破れることが正しい。      *)
-\* 自動信号に原文 2 と 3 を当てはめた式。今の条件では破れる (Q-24)。
-Auto2 == \A a \in AutoSignals, r \in Routes : autoGo[a] /\ Shown(r) => Control[a] \cap PathSet(r) = {}
-Auto3 == \A a \in AutoSignals, w \in Switches :
-    autoGo[a] /\ Needs[a][w] # "any" => cmd[w] \in {"none", pos[w]}
-
 NeverClear    == \A r \in Routes : go[r] # "clear"
 NeverCaution  == \A r \in Routes : go[r] # "caution"
 NeverFollow   == ~(go["r1"] = "clear" /\ go["r2"] = "clear")

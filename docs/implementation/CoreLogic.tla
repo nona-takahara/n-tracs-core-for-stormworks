@@ -38,8 +38,7 @@ CanStart(r) == /\ ~approach[r] /\ hold[r] = {} /\ Wants(r)
                /\ \A t \in PathSet(r) : ~occ'[t]
 
 CanLock(r, ts, h) == \A t \in ts : \A o \in Routes \ {r} : t \in h[o] =>
-    \/ /\ Dir[r] = Dir[o]
-       /\ "over" \in {Use(r, t), Use(o, t)} \/ {Use(r, t), Use(o, t)} = {"from", "to"}
+    \/ AlwaysShare(r, o, t)
     \/ Use(o, t) = "to" /\ Use(r, t) = "from" /\ DwellNow(o) > OverrunTime[o]
 
 \* 今の周期に鎖錠する区間。空なら、鎖錠しない。
