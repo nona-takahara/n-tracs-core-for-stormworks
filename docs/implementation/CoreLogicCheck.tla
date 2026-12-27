@@ -14,6 +14,8 @@
 (* 転てつ器 v は X にある。r1 には定位、r2 には反位が要る。r1 の過走余裕区間だけに       *)
 (* 転てつ器があるとき、警戒信号がそれを見ないことを調べるためである。               *)
 (* 開通てこ k は、X を r1 と同じ向きに予約し、v を定位にする。                    *)
+(* 開通てこ j は、X を逆向きに予約し、v を反位にする。k と競合する。                *)
+(* 開通てこ m は、X と Y を k と同じ向きに予約し、v を定位にする。k と両立する。     *)
 (* r3 が反位を求めるのは、転換の競合を起こすためで、線路の形としては正しくない。      *)
 EXTENDS CoreLogic, FiniteSets
 
@@ -38,9 +40,9 @@ cStick == [r \in Routes |-> UseStick]
 cFallback == [r \in Routes |-> UseFallback]
 cLockTime == [r \in Routes |-> 2]  \* 1 だと、停止の次の周期にいつも満了してしまう
 cOverrunTime == [r \in Routes |-> 1]
-cOpenZone == [k \in Openings |-> {"X"}]
-cOpenDir == [k \in Openings |-> 1]
-cOpenNeeds == [k \in Openings |-> [w \in Switches |-> IF w = "v" THEN "N" ELSE "any"]]
+cOpenZone == [k \in Openings |-> IF k = "m" THEN {"X", "Y"} ELSE {"X"}]
+cOpenDir == [k \in Openings |-> IF k = "j" THEN 2 ELSE 1]
+cOpenNeeds == [k \in Openings |-> [w \in Switches |-> IF w # "v" THEN "any" ELSE IF k = "j" THEN "R" ELSE "N"]]
 
 ASSUME E05
 
@@ -75,6 +77,8 @@ NeverUpgrade  == [][~(go["r1"] = "caution" /\ go'["r1"] = "clear")]_vars
 NeverOpenClear == ~(openHold["k"] /\ go["r1"] = "clear")
 NeverOpenKept  == ~(openHold["k"] /\ ~openLever["k"] /\ lever["r1"])
 NeverOpenUpgrade == [][~(openHold["k"] /\ go["r1"] = "caution" /\ go'["r1"] = "clear")]_vars
+\* k と m なら破れ、k と j ならいつも成り立つことが正しい。
+NeverOpenBoth  == ~\A k \in Openings : openHold[k]
 NeverOpenTaken == [][~(openHold["k"] /\ openLever'["k"] /\ ~openHold'["k"])]_vars
 NeverFollow   == ~(go["r1"] = "clear" /\ go["r2"] = "clear")
 NeverCallOn   == ~(go["r4"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"] /\ ~Stopped("r1"))
