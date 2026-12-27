@@ -1,0 +1,5 @@
+# 実行のたびに作るもの
+LuaTransitions.tla
+states/
+*_TTrace_*
+tla2tools.jar

@@ -1,0 +1,43 @@
+# TLA+ の規則と Lua の実コードの照合 (pnpm test:spec) を、PR ごとに動かす。
+# マージの必須条件にはしない。ブランチ保護の必須チェックに登録しないこと。
+# res/area_track.json はリポジトリにないので、それを使うテストとビルドは動かさない。
+name: 規則と Lua の照合
+
+on:
+  # マージ先を限定しない。ほかの PR に重ねた PR でも動かすため
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spec-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spec:
+    name: test:spec
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TLA2TOOLS_JAR: ${{ github.workspace }}/temp/tla2tools.jar
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # Node.js と Java は、実行環境に最初から入っているものを使う
+      - name: Lua 5.3 を入れる
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lua5.3
+          lua -v
+          java -version
+          node --version
+      - name: tla2tools.jar (v1.7.4) を取得し、ハッシュ値を確かめる
+        run: |
+          mkdir -p temp
+          curl -fsSL --retry 3 -o "$TLA2TOOLS_JAR" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $TLA2TOOLS_JAR" | sha256sum --check
+      - name: 照合する
+        run: node tests/spec/run.js

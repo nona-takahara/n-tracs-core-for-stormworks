@@ -1,6 +1,6 @@
 # Area の送信ルールと空 Area の処理
 
-[文書一覧](../README.md) · [コア仕様](../../SPEC_CORE.md)
+[文書一覧](../README.md) · [Core の要求](CoreRequirements.tla)
 
 ## 生成と実行の接続
 

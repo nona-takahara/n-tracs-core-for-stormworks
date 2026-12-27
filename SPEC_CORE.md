@@ -1,4 +1,8 @@
-# N-TRACS 仕様詳解
+# N-TRACS 仕様詳解（参照停止）
+
+> **この文書は参照を停止しました。** Core が守るべきことの正本は [Core の要求](docs/implementation/CoreRequirements.tla) だけです。
+> 以下は、ある時点の実装の動きを記録した資料です。要求の根拠にせず、更新もしません。要求への移行が終わったら削除します。
+> 経緯と削除の条件は [検証指針](docs/implementation/verification-policy.md#重複する文書の破棄) にあります。
 
 このドキュメントは、[src/n_tracs_core/](src/n_tracs_core) の現在の実装を説明します。実装の変更案ではなく、状態の読み書きと判定条件を確かめるための参照資料です。
 
@@ -7,7 +11,6 @@ N-TRACS は、宗弥急行の路線設定も Stormworks の入出力も、固定
 | 関連文書 | 内容 |
 |---|---|
 | [ドキュメント一覧](docs/README.md) | 設定・実装・検証の文書への入口 |
-| [軌道回路予約方式と本実装](docs/implementation/track-reservation.md) | 予約による競合判定、状態管理、N-TRACS と Soya Bridge の分担 |
 | [構成と分離方針](docs/implementation/architecture.md) | N-TRACS・Soya Bridge・res の責務と現在の結び付き |
 | [Soya Bridge](docs/implementation/soya-bridge.md) | 宗弥急行固有の設定処理と Stormworks 連携 |
 | [信号・てこの設定](docs/usage/signal-toml.md) | TOML の項目と総括制御の設定 |
@@ -34,7 +37,7 @@ N-TRACS は、継電連動装置の一部を軌道回路予約方式のアイデ
 
 `Track` は区間ごとの予約を持ち、`Signal` と `Switch` が、その予約を参照して進路の設定、現示、転換の可否を判断します。予約は使用中か空きかの区別だけではありません。用途と方向によっては、共用できる場合があります。
 
-予約の競合チェックは、本実装で扱う状態と用途に合わせて単純化しています。予約状態と方向などに応じた適合判定を関数に分け、仮予約から本予約への移行と、前要素を参照した予約の解放を行います。概要は [軌道回路予約方式と本実装](docs/implementation/track-reservation.md)、具体的な条件は3.6節と4.7節にあります。
+予約の競合チェックは、本実装で扱う状態と用途に合わせて単純化しています。予約状態と方向などに応じた適合判定を関数に分け、仮予約から本予約への移行と、前要素を参照した予約の解放を行います。具体的な条件は3.6節と4.7節にあります。
 
 ---
 
