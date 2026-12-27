@@ -63,8 +63,8 @@ NeverCaution  == \A r \in Routes : go[r] # "caution"
 NeverFollow   == ~(go["r1"] = "clear" /\ go["r2"] = "clear")
 NeverCallOn   == ~(go["r4"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"] /\ ~Stopped("r1"))
 NeverCallOnBack == ~(go["r5"] # "stop" /\ occ["D"] /\ "D" \in hold["r1"] /\ ~Stopped("r1"))
-\* 誘導が完了したあとに、反対側から次の誘導をすることがあるか。
 NeverCallOnTwice == ~(Shown("r4") /\ Shown("r5"))
+\* 先の誘導の列車等が進入したあとに、反対側から次の誘導をすることがあるか。
 NeverCallOnAgain == ~(go["r5"] # "stop" /\ "D" \in hold["r4"] /\ "P" \notin hold["r4"])
 NeverTurnback == ~("D" \in hold["r1"] /\ "D" \in hold["r3"])
 =============================================================================
