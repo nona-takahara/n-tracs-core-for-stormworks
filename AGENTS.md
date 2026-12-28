@@ -28,7 +28,8 @@ Windows 側の `pnpm` を使います。npm は使いません。
 - `pnpm test` は、ロジックとツールチェーンの誤りを見る軽いテスト（`tests/repro_*.lua`）を実行します。
 - `pnpm test:minify-diff` は、名前を変える最適化が動作を変えていないかを、2つの minify 結果を同じ場面で動かして比べます。方針として、目的別に `test:何々` を作り、`pnpm test:full` はそれらを呼ぶ階層にします（今はこのテストと `test:spec` がその形です）。
 - `pnpm test:spec` は、`CoreModel.tla` の規則が Lua の実コードと一致するかを、TLA+ の検査器で調べます（Java と `tla2tools.jar` が要ります）。PR では CI（`.github/workflows/spec.yml`）が自動で実行します。マージの必須条件にはしません。
-- `pnpm test:full` は、軽いテストに加えて、`tests/heavy/` の重いテストと外部ツールの検証を実行します。外部ツールの検証を自動で実行するのは、このときと、CI の `test:spec` だけです。重いテストは、本当に必要な箇所以外では実行しません。
+- `pnpm test:requirements` は、本番の配線で動かした Lua の実コードに、`CoreRequirements.tla` の要求をかけます。全部で10分ほどかかり、食い違いがあれば失敗します。`--layouts` を付けると、小さな配線で動かします（1分ほど）。`res/area_track.json` は要りません。PR では CI が、マージ先の Lua と比べて新しく出た食い違いだけを失敗にします。マージの必須条件にはしません。食い違いが片づくまで、`test:full` からは呼びません。
+- `pnpm test:full` は、軽いテストに加えて、`tests/heavy/` の重いテストと外部ツールの検証を実行します。外部ツールの検証を自動で実行するのは、このときと、CI だけです。重いテストは、本当に必要な箇所以外では実行しません。
 
 詳しくは `tests/README.md` を参照してください。
 
@@ -48,7 +49,7 @@ Windows 側の `pnpm` を使います。npm は使いません。
 
 Core が守るべきことの正本は `docs/requirements/CoreRequirements.tla` だけです。未決事項も同じファイルにあります。今の実装の規則は `docs/implementation/CoreModel.tla` に写してあります（正しさの根拠ではありません）。検証の進め方は `docs/implementation/verification-policy.md` にあります。`SPEC_CORE.md` は参照を停止した過去の資料なので、仕様の根拠にしません。
 
-`CoreRequirements.tla` の `Slack`（T-01〜T-03 で許す遅れ）の値は、TLA+ では事前に決めません。実装を T-01〜T-03 と照合したときは、今の実装が満たせる `Slack` の最小値（tick）を求めて報告します。
+`CoreRequirements.tla` の `Slack`（T-01〜T-03 で許す遅れ）の値は、TLA+ では事前に決めません。普段の照合と CI では測らず、以前に測った最小値 + 10 tick を上限として判定します（値は `tests/spec/run_requirements.js` の `SLACK_LIMIT`）。重いテストも回す段階では、`--slack=measure` で測り直してもかまいません。測り直したら、上限の値も直します。
 
 ### 第 2 層: Soya Bridge（`src/n_tracs_soyabridge/`）
 
