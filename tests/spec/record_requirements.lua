@@ -1,13 +1,24 @@
--- 本番の配線で Lua の実コードを動かし、周期ごとの状態を CoreRequirements.tla の変数の形で書き出す(検査3)。
--- 使い方: lua tests/spec/record_production.lua <出力先> [quick|full] [進路名の Lua パターン] (普段は tests/spec/run_requirements.js が呼ぶ)
+-- 本番の配線か、layouts.lua の小さな配線で Lua の実コードを動かし、周期ごとの状態を CoreRequirements.tla の変数の形で書き出す(検査3)。
+-- 使い方: lua tests/spec/record_requirements.lua out=<出力先> [quick=1] [only=<進路名の Lua パターン>] [scene=<場面名の一部>] [layout=<配線名>]
+-- (普段は tests/spec/run_requirements.js が呼ぶ)
 --
 -- 合否は判定しない。要求の式は CoreRequirements.tla にだけあり、RequirementsLuaCheck.tla が TLC でかける。
--- 出力は本番の設定から作ったデータなので、リポジトリ、PR、CI に載せない。
+-- 在線は場面の表から与えるので、軌道回路は名前だけあればよい。名前は信号機と転てつ器の設定から拾う。
+-- エリアの座標(res/area_track.json)は使わないので、CI でも動く。
+package.path = (arg[0]:match("^(.*)/[^/]*$") or ".") .. "/?.lua;" .. package.path
 local SoyaBridge = require("src.n_tracs_soyabridge.soya_bridge")
 local BookType = require("src.n_tracs_core.track.book_type")
-local OUT, QUICK = assert(arg[1], "出力先がない"), arg[2] == "quick"
-local ONLY = arg[3] or "" -- 場面を作る進路を絞る。要求は、いつも全部の進路にかける
-local DELTA, CHUNK = 6, 2500 -- 1周期の tick 数、1モジュールに入れる状態の数の目安
+local SwitchRoute = require("src.n_tracs_core.signal.switch_route")
+local opts = {}
+for _, a in ipairs(arg) do
+    local k, v = a:match("^(%w+)=(.*)$")
+    opts[assert(k, "読めない引数: " .. a)] = v
+end
+local OUT, QUICK = assert(opts.out, "出力先がない"), opts.quick == "1"
+local ONLY = opts.only or "" -- 場面を作る進路を絞る。要求は、いつも全部の進路にかける
+local SCENE = opts.scene ~= "" and opts.scene or nil -- 名前にこの文字を含む場面だけを動かす
+local LAYOUT = opts.layout and assert(require("layouts")[opts.layout], "配線がない: " .. opts.layout)
+local DELTA, CHUNK = 6, tonumber(opts.chunk or "1200") -- 1周期の tick 数、1モジュールに入れる状態の数の目安
 local P = { [1] = "N", [-1] = "R", [0] = "none" }
 
 local function sorted_keys(t)
@@ -18,15 +29,50 @@ local function sorted_keys(t)
 end
 local function set(xs) local s = {} for _, x in ipairs(xs) do s[x] = true end return s end
 
+-- 小さな配線も、本番と同じ SoyaBridge に載せる。車軸と転てつ器の看板の代わりだけを置く
+local function load_layout(sw)
+    local nt = sw.nt
+    local function needs(xs)
+        local out = {}
+        for i, x in ipairs(xs) do out[i] = SwitchRoute.new(x[1], x[2]) end
+        return out
+    end
+    for _, t in ipairs(LAYOUT.tracks) do nt:create_track(t); sw.track_bridge[t] = {} end
+    for _, w in ipairs(LAYOUT.switches) do
+        if w.virtual then nt:create_traffic_direction_switch(w.id, w.related)
+        else nt:create_switch(w.id, w.site or false, w.related); sw.switch_bridge[w.id] = { points = {} } end
+    end
+    local stop = function() return 0 end
+    -- 過走防護の時素は、着点に着いてから過走し、後退するまでを時素のうちに試せるように延ばす
+    for _, g in ipairs(LAYOUT.levers) do
+        if g.kind == "signal" then
+            nt:create_signal(g.id, g.start, g.dest, needs(g.switches), g.route, g.overrun, g.signalTrack, g.dir,
+                g.approach, g.lock, g.over * 3, g.fallback, g.controls, stop)
+        elseif g.kind == "direction" then nt:create_traffic_direction_lever(g.id, g.myDir, g.mySw, g.otherSw)
+        elseif g.kind == "opening" then nt:create_opening_lever(g.id, g.dir, g.overrun)
+        else nt:create_auto_signal(g.id, g.signalTrack, g.dir, needs(g.switches), stop) end
+    end
+    return sw
+end
 local function load_config(sw)
-    for _, name in ipairs({ "area_track", "signal", "switch", "signal_alias" }) do require("res." .. name)(sw) end
+    if LAYOUT then return load_layout(sw) end
+    for _, name in ipairs({ "signal", "switch", "signal_alias" }) do require("res." .. name)(sw) end
+    local function need(ts)
+        for _, t in pairs(ts or {}) do
+            if not sw.nt.track[t] then sw.nt:create_track(t); sw.track_bridge[t] = {} end
+        end
+    end
+    for _, s in pairs(sw.nt.signal) do
+        need({ s.startTrack, s.destination }); need(s.routeLock); need(s.overrunLock); need(s.signalTrack); need(s.approachTrack)
+    end
+    for _, w in pairs(sw.nt.switch) do need(w.relatedTracks) end
     return sw
 end
 
 -- 設定 --------------------------------------------------------------------
 local base = load_config(SoyaBridge.new()).nt
 local tracks, switches, levers = sorted_keys(base.track), sorted_keys(base.switch), sorted_keys(base.signal)
-local routes, autos, directions, R = {}, {}, {}, {}
+local routes, autos, directions, openings, R = {}, {}, {}, {}, {}
 for _, id in ipairs(levers) do
     local s = base.signal[id]
     if s.name == "Lever" then
@@ -38,10 +84,14 @@ for _, id in ipairs(levers) do
         R[id] = { s = s, start = s.startTrack, path = path, entry = entry }
     elseif s.name == "AutoSignal" then autos[#autos + 1] = id
     elseif s.name == "TrafficDirectionLever" then directions[#directions + 1] = id
+    elseif s.name == "OpeningLever" then openings[#openings + 1] = id
     else error("要求に写し方のないてこ: " .. id .. " " .. tostring(s.name)) end
 end
-local virtual = {}
-for _, w in ipairs(switches) do virtual[w] = base.switch[w].name == "TrafficDirectionSwitch" or nil end
+local virtual, site = {}, {} -- 仮想方向分岐器、現場で扱う実物の転てつ器
+for _, w in ipairs(switches) do
+    virtual[w] = base.switch[w].name == "TrafficDirectionSwitch" or nil
+    site[w] = not virtual[w] and base.switch[w].isSite or nil
+end
 
 -- TLA+ の値の書き方
 local function q(s) return '"' .. s .. '"' end
@@ -65,6 +115,7 @@ for _, xs in ipairs({ routes, autos }) do for _, x in ipairs(xs) do signals[#sig
 local config = table.concat({
     "cTracks == " .. tset(tracks), "cSwitches == " .. tset(switches), "cRoutes == " .. tset(routes),
     "cAutoSignals == " .. tset(autos), "cVirtual == " .. tset(sorted_keys(virtual)),
+    "cManual == " .. tset(sorted_keys(site)),
     "cStart == " .. rec(routes, function(r) return q(R[r].start) end),
     "cPath == " .. rec(routes, function(r) return tseq(R[r].path) end),
     "cOverrun == " .. rec(routes, function(r) return tset(R[r].s.overrunLock) end),
@@ -86,15 +137,19 @@ local config = table.concat({
         for _, w in ipairs(switches) do if base.switch[w].isSite then out[#out + 1] = w end end
         return out
     end)()),
-    "cDelta == " .. DELTA,
+    "cDelta == " .. DELTA, "cOpenings == " .. tset(openings),
+    "cOpenZone == " .. rec(openings, function(k) return tset(base.signal[k].overrunLock) end),
+    "cOpenDir == " .. rec(openings, function(k) return string.format("%d", base.signal[k].direction) end),
+    -- 今の開通てこは、転てつ器の向きを持たない
+    "cOpenNeeds == " .. rec(openings, function() return rec(switches, function() return q("any") end) end),
 }, "\n")
 
 -- 記録の置き場 --------------------------------------------------------------
-local chunk, states, index, traces, names, total = 0, {}, {}, {}, {}, 0
+local chunk, states, index, traces, names, total, scenes = 0, {}, {}, {}, {}, 0, 0
 local function flush()
     if #traces == 0 then return end
     chunk = chunk + 1
-    local dir = string.format("%s/%03d", OUT, chunk)
+    local dir = string.format("%s/%s%03d", OUT, LAYOUT and opts.layout .. "-" or "", chunk)
     assert(os.execute("mkdir -p '" .. dir .. "'"))
     local f = assert(io.open(dir .. "/LuaRun.tla", "w"))
     f:write("---- MODULE LuaRun ----\nEXTENDS Integers, Sequences\n", config, "\nStates == <<\n",
@@ -131,6 +186,7 @@ local function new_sim(order, delay)
     end
     -- 在線は、車軸ではなく場面の表から与える
     for id, b in pairs(sim.sw.track_bridge) do b.is_in_axle = function() return sim.occ[id] or false end end
+    if LAYOUT then for w, b in pairs(sim.sw.switch_bridge) do b.get_state = function() return sim.K[w] end end end
     -- 仮想方向分岐器の W は周期をまたいで残る。この周期に指令が通ったかどうかは、書き込みを見て調べる
     for w in pairs(virtual) do
         local x = sim.nt.switch[w]
@@ -152,7 +208,7 @@ end
 function Sim:record()
     local nt, hold = self.nt, {}
     local function add(owner, t)
-        assert(R[owner], "予約の持ち主が進路ではない: " .. tostring(owner))
+        assert(R[owner] or set(openings)[owner], "予約の持ち主が進路ではない: " .. tostring(owner))
         hold[owner] = hold[owner] or {}
         if not set(hold[owner])[t] then table.insert(hold[owner], t) end
     end
@@ -192,6 +248,15 @@ function Sim:record()
             return c ~= 0 and q(P[c])
         end),
         tset(sorted_keys(self.locked)),
+        tset((function()
+            local out = {}
+            for _, k in ipairs(openings) do
+                local mine, all = set(hold[k] or {}), true
+                for _, t in ipairs(nt.signal[k].overrunLock) do all = all and mine[t] end
+                if all then out[#out + 1] = k end
+            end
+            return out
+        end)()),
     }, ",") .. ">>"
     if not index[text] then states[#states + 1] = text; index[text] = #states end
     self.seq[#self.seq + 1] = index[text]
@@ -219,7 +284,19 @@ function Sim:run(n)
         self:record()
     end
 end
-function Sim:lever(id, v) self.nt.signal[id]:setInput(v, self.nt) end
+function Sim:lever(id, v)
+    self.nt.signal[id]:setInput(v, self.nt)
+    -- 現場で扱う転てつ器は、てこを反位にするときに、人が先に合わせておくものとする
+    for _, x in ipairs(v and R[id] and R[id].s.switches or {}) do
+        if site[x.switch] then self:hand(x.switch, x.target) end
+    end
+end
+function Sim:hand(w, to)
+    -- N-TRACS の鎖錠情報で鎖錠されていれば、転換できない。不明を経ずに直接切り替わることもある(転換=0)
+    if self.K[w] == to or not self.nt.switch[w]:getWLR(self.nt) then return end
+    if self.delay == 0 then self.K[w] = to; self.moving[w] = nil
+    else self.K[w] = 0; self.moving[w] = { to = to, left = self.delay } end
+end
 function Sim:hr(r) return self.nt.signal[r].HR end
 function Sim:until_hr(r, max)
     for _ = 1, max or 12 do if self:hr(r) then return true end self:run() end
@@ -259,7 +336,7 @@ function Sim:settle(max)
     end
 end
 function Sim:done(name)
-    total = total + #self.seq - 1
+    total, scenes = total + #self.seq - 1, scenes + 1
     traces[#traces + 1] = string.format("<<%s,<<%s>>>>", self.settled and "TRUE" or "FALSE", table.concat(self.seq, ","))
     names[#names + 1] = name
     if #states >= CHUNK then flush() end
@@ -269,9 +346,13 @@ end
 -- 場面の名前は「種類 進路 条件」。同じ版の道具と設定なら、同じ記録になる
 local function each_mode(name, modes, f)
     for _, m in ipairs(modes) do
-        math.randomseed(20261227)
-        local sim = new_sim(m[1], m[2])
-        if f(sim, m) ~= false then sim:done(string.format("%s 順=%s 転換=%d", name, m[1], m[2])) end
+        local full = string.format("%s 順=%s 転換=%d", name, m[1], m[2])
+        if not SCENE or full:find(SCENE, 1, true) then
+            math.randomseed(20261227)
+            local sim = new_sim(m[1], m[2])
+            f(sim, m)
+            sim:done(full)
+        end
     end
 end
 local ALL = { { "name", 2 }, { "rev", 2 }, { "rand", 0 } }
@@ -355,6 +436,21 @@ for _, r in ipairs(targets) do
         for _, t in ipairs(x.path) do s.occ[t] = true; s:run() end
         s:run(10); s:settle(20)
     end)
+    if #x.s.overrunLock > 0 then
+        for _, wait in ipairs({ 1, x.s.overrunTime // DELTA + 2 }) do -- 時素が残るうちと、切れたあと
+            each_mode(string.format("過走して%d周期後に着点へ後退 %s", wait, r), ALL, function(s)
+                local dest, over = x.path[#x.path], x.s.overrunLock[1]
+                s.occ[x.start] = true
+                s:lever(r, true); s:until_hr(r)
+                for _, t in ipairs(x.path) do s.occ[t] = true; s:run() end
+                s.occ[x.start] = nil
+                for i = 1, #x.path - 1 do s.occ[x.path[i]] = nil end
+                s:run(); s.occ[over] = true; s:run(); s.occ[dest] = nil; s:run(wait)
+                s.occ[dest] = true; s:run(); s.occ[over] = nil; s:run(6)
+                s.occ[dest] = nil; s:settle()
+            end)
+        end
+    end
     if not set(x.s.signalTrack)[x.path[#x.path]] then -- 誘導
         local dest = x.path[#x.path]
         for _, first in ipairs(routes) do
@@ -457,6 +553,8 @@ end
 
 -- 乱数。sane は、列車が現示に従って1区間ずつ動く。free は、在線が脈絡なく変わる(要求は在線の動き方を限っていない)
 local function random_scene(kind, seed, cycles)
+    local only = SCENE and SCENE:match("種=(%d+)")
+    if SCENE and tostring(seed) ~= only then return end
     math.randomseed(seed)
     local function any(xs) return xs[math.random(#xs)] end
     local s = new_sim("rand", math.random(0, 3))
@@ -474,10 +572,11 @@ local function random_scene(kind, seed, cycles)
         local dice = math.random(12)
         if dice <= 3 then s:lever(any(near), true)
         elseif dice == 4 then s:lever(any(near), false)
-        elseif dice == 5 and math.random(3) == 1 then s:lever(any(directions), math.random(2) == 1)
+        elseif dice == 5 and math.random(3) == 1 then if #directions > 0 then s:lever(any(directions), math.random(2) == 1) end
         elseif dice == 6 and math.random(4) == 1 then
-            local w = any(switches)
-            if not virtual[w] then s.K[w] = 0; s.moving[w] = nil end
+            local w = #switches > 0 and any(switches)
+            if site[w] and math.random(2) == 1 then s:hand(w, math.random(2) * 2 - 3)
+            elseif w and not virtual[w] then s.K[w] = 0; s.moving[w] = nil end
         elseif kind == "free" and dice <= 9 then
             local t = any(area)
             s.occ[t] = (not s.occ[t] and math.random(2) == 1) or nil
@@ -505,14 +604,16 @@ local function random_scene(kind, seed, cycles)
         end
         s:run()
     end
-    s:done(string.format("乱数(%s) 種=%d 中心=%s", kind == "sane" and "現示に従う列車" or "在線も自由", seed, center))
+    local full = string.format("乱数(%s) 種=%d 中心=%s", kind == "sane" and "現示に従う列車" or "在線も自由", seed, center)
+    if not SCENE or full:find(SCENE, 1, true) then s:done(full) end
 end
-local N = QUICK and 4 or 120
+local N = SCENE and 120 or QUICK and 4 or LAYOUT and 30 or 120
 for i = 1, N do random_scene("sane", 1000 + i, 300) end
 for i = 1, N do random_scene("free", 5000 + i, 300) end
 flush()
 
 for _, r in ipairs(targets) do if not reached[r] then unreached[#unreached + 1] = r end end
-print(string.format("進路 %d、自動信号 %d、軌道回路 %d、転てつ器 %d(うち仮想方向分岐器 %d)", #routes, #autos, #tracks,
+print(string.format("%s: 進路 %d、自動信号 %d、軌道回路 %d、転てつ器 %d(うち仮想方向分岐器 %d)", LAYOUT and opts.layout or "本番", #routes, #autos, #tracks,
     #switches, #sorted_keys(virtual)))
-print(string.format("周期 %d、関係のある進路の組 %d、単独で進行を現示しなかった進路 {%s}", total, pairs_n, table.concat(unreached, ",")))
+print(string.format("  場面 %d、周期 %d、関係のある進路の組 %d", scenes, total, pairs_n))
+if not SCENE and #unreached > 0 then print("  単独で進行を現示しなかった進路: " .. table.concat(unreached, ",")) end

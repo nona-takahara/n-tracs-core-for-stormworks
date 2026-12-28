@@ -98,30 +98,65 @@ pnpm test
 | 軽いテスト | `pnpm test` | ロジックとツールチェーンの誤り |
 | minify 結果の比較 | `pnpm test:minify-diff` | 名前を変える最適化が、動作を変えていないか(下の「minify 結果の比較」) |
 | Core の規則の照合 | `pnpm test:spec` | `CoreModel.tla` の規則が、Lua の実コードと一致するか([検証指針](../docs/implementation/verification-policy.md)) |
-| 要求の照合 | `pnpm test:requirements` | 本番の配線で動かした Lua が、`CoreRequirements.tla` の要求を守るか(下の「要求の照合」) |
+| 要求の照合 | `pnpm test:requirements` | 動かした Lua が、`CoreRequirements.tla` の要求を守るか(下の「要求の照合」) |
 | フルテスト | `pnpm test:full` | 軽いテストに加えて、minify 後のスクリプト、minify 結果の比較、Core の規則の照合、ARC の総当たり |
 
 方針: 目的別に `test:何々` を作り、`test:full` はそれらを呼ぶ階層にする。今は `test:minify-diff` と `test:spec` がこの形で、他の工程(軽いテスト、ビルド、スモーク、ARC の総当たり)は、まだ `tests/heavy/run_full.js` に直接書いてある。
 
-PR では、CI(`.github/workflows/spec.yml`)が `test:spec` を実行する。結果は参考で、マージの必須条件にはしない。`res/area_track.json` はリポジトリにないので、軽いテストとビルドは CI で動かさない。
+PR では、CI(`.github/workflows/spec.yml`)が `test:spec` と `test:requirements` を実行する。結果は参考で、マージの必須条件にはしない。`res/area_track.json` はリポジトリにないので、軽いテストとビルドは CI で動かさない。
 
-時間のかかるテストは、たいてい疑い深すぎるので、`tests/heavy/` に分けて、本当に必要なときだけ実行する。外部ツールの検証を自動で実行するのは、フルテストのときと、CI の `test:spec` だけである。`tests/heavy/sim_ats.lua` と `tests/heavy/measure_start_points.lua` は合否を出さない道具で、フルテストにも含めない。
+時間のかかるテストは、たいてい疑い深すぎるので、`tests/heavy/` に分けて、本当に必要なときだけ実行する。外部ツールの検証を自動で実行するのは、フルテストのときと、CI だけである。`tests/heavy/sim_ats.lua` と `tests/heavy/measure_start_points.lua` は合否を出さない道具で、フルテストにも含めない。
 
 ## 要求の照合
 
-`pnpm test:requirements` は、本番の配線で Lua の実コードを動かし、その記録に `CoreRequirements.tla` の式をそのままかける([検証指針](../docs/implementation/verification-policy.md)の検査3)。Java、Lua 5.3、`tla2tools.jar`、`res/area_track.json` が要る。どれかがなければ SKIP になる。
+`pnpm test:requirements` は、Lua の実コードを動かし、その記録に `CoreRequirements.tla` の式をそのままかける([検証指針](../docs/implementation/verification-policy.md)の検査3)。Java、Lua 5.3、`tla2tools.jar` が要る。jar がなければ SKIP になる。
+
+配線は2種類ある。Lua を直したら、両方で確かめる。
+
+| 配線 | 実行 | 向いていること |
+|---|---|---|
+| 本番の配線 | `pnpm test:requirements` (10分ほど) | 実際の進路の組合せと、誘導、仮想方向分岐器 |
+| 小さな配線 | `pnpm test:requirements --layouts` (1分ほど) | 本番の設定にない、過走余裕区間、フォールバック、開通てこ、手で扱う転てつ器 |
+
+エリアの座標(`res/area_track.json`)は要らない。在線は場面の表から与え、軌道回路の名前は、信号機と転てつ器の設定から拾う。そのため、車軸からの在線の検知は調べていない。
+
+### 直したことを確かめる
+
+1. 直す前に、比べる相手を残しておく。
+
+   ```sh
+   pnpm test:requirements --work=temp/before
+   ```
+
+2. 直しながら、関係のある場面だけを動かす。場面の名前は、食い違いの一覧に出る。`--show` は、場面の経過を周期の順に表示する。
+
+   ```sh
+   pnpm test:requirements --scene='誘導 SNH12L のあと SNH13RZ' --show
+   ```
+
+3. 全部の場面で比べる。「消えた」「残った」「新しく出た」に分かれ、必要な Slack の増減も出る。
+
+   ```sh
+   pnpm test:requirements --base=temp/before
+   ```
+
+乱数の場面では、Lua を直すと、その先の列車の動きも変わる。直した食い違いの代わりに、もとからあった別の食い違いが「新しく出た」に入ることがある。`--show` で経過を見て、直したことが原因かどうかを確かめる。
+
+PR では CI が、マージ先の Lua と PR の Lua に同じ検査をかけて比べ、新しく出た食い違いだけを失敗にする。本番の配線は `--quick` で動かす。結果は参考で、マージの必須条件にはしない。
+
+### 作り
 
 | ファイル | 役割 |
 |---|---|
-| `tests/spec/record_production.lua` | 記録係。場面を作って `SoyaBridge` の `before_process()` と `process()` を呼び、周期ごとの状態を書き出す。合否は判定しない |
+| `tests/spec/record_requirements.lua` | 記録係。場面を作って `SoyaBridge` の `before_process()` と `process()` を呼び、周期ごとの状態を書き出す。合否は判定しない |
 | `tests/spec/RequirementsLuaCheck.tla` | Lua の値を要求の変数に写し、要求の式をかける |
-| `tests/spec/run_requirements.js` | 上の2つを動かし、食い違いを条件の番号ごとに集計する |
+| `tests/spec/run_requirements.js` | 上の2つを動かし、食い違いを条件の番号ごとに集計する。オプションの一覧は、ファイルの先頭にある |
 
-- 食い違いがあれば終了コードは1になる。今は食い違いがあるので、`test:full` と CI からは呼ばない。
-- 記録と出力は `temp/requirements/` に残る。本番の設定から作ったデータなので、リポジトリ、PR、CI に載せない。
-- `--quick` は乱数の場面を減らし、`--only=^SNH` のように書くと、場面を作る進路を絞る。`--reuse` は前の記録を使う。
 - 写し方が一つに決まらない値は、`--virtual`(仮想方向分岐器の開通方向)と `--lock`(接近鎖錠が効いている期間)で選ぶ。片方の写し方だけで破れる条件は、写し方のせいかもしれない。
-- `--slack=<tick>` を付けると、その Slack で T-01 と T-02 を判定する。付けなければ、T-02 を満たす最小値を測る。
+- `--slack` を付けなければ、T-01〜T-03 を満たす最小の Slack を測る。`--slack=<tick>` を付けると、その値で判定する。
+- 手で扱う実物の転てつ器は、N-TRACS の鎖錠情報で鎖錠されていれば転換できないものとして動かす。指令では動かないので、E-04 はかけない。
+- 小さな配線の過走防護の時素は、`layouts.lua` の3倍にする。着点に着いてから過走し、後退するまでを、時素のうちに試すためである。
+- 閉路鎖錠(S-15)は、設定にも Lua にもまだないので、区間を空として扱う。
 - 調べるのは、作った場面の中だけである。全状態の探索ではない。
 
 ## minify 結果の比較

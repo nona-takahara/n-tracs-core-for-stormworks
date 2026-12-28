@@ -9,17 +9,17 @@ CONSTANTS
     LockMeaning   \* 接近鎖錠が効いている: "asr"=ASR が落下、"booked"=ASR が落下し、
                   \* その落下の間に、防護区間の予約が一度は全部そろった
 
-VARIABLES tr, n, peak, peak3
-allVars == <<vars, tr, n, peak, peak3>>
+VARIABLES tr, n,
+    peak  \* <<T-01, T-02, T-03>>。それぞれ <<必要な Slack, その進路>>
+allVars == <<vars, tr, n, peak>>
 
 cStickLocking == [r \in Routes |-> FALSE]
 \* 閉路鎖錠は、本番の設定にも Lua にもまだない
 cClosing      == [r \in Routes |-> {}]
 cSeparate     == [a \in Routes |-> [b \in Routes |-> {}]]
 cNoFinals     == <<>>
-\* 開通てこは本番の設定にないので、空にする。設定に加わると、記録係が止まる
-cNoOpening    == <<>>
-cMeasure      == 1000000  \* Slack を測るときの値。waited と passed が上限に当たらないようにする
+cNoPeak       == [i \in 1..3 |-> <<0, "">>]
+cMeasure      == 1000000  \* Slack を測るときの値。dwell、waited、passed が上限に当たらないようにする
 
 -----------------------------------------------------------------------------
 (* 写し方。S(i) は記録の i 番目の状態 *)
@@ -32,6 +32,9 @@ HoldOf(i)  == [r \in Routes |-> Get(S(i)[5], r, {})]
 ApproachOf(i) == [r \in Routes |-> r \in S(i)[IF LockMeaning = "asr" THEN 6 ELSE 11]]
 GoOf(i)    == [r \in Routes |-> IF r \in S(i)[7] THEN "clear" ELSE IF r \in S(i)[8] THEN "caution" ELSE "stop"]
 AutoOf(i)  == [a \in AutoSignals |-> a \in S(i)[9]]
+\* 今の開通てこは、入力を持たず、いつも開通を求める。初めの状態 (S-11) だけ定位とみなす
+OpenLeverOf(k) == [o \in Openings |-> k > 1]
+OpenHoldOf(i)  == [o \in Openings |-> o \in S(i)[12]]
 CmdOf(i)   == [w \in Switches |-> Get(S(i)[10], w, "none")]
 
 Settles(k) == Traces[k][1]
@@ -41,6 +44,9 @@ Rows(k)    == Traces[k][2]
 (* 破れたときに、どの進路で破れたかを調べる。要求の式を、進路を絞ってもう一度かけるだけである *)
 One(r)    == INSTANCE CoreRequirements WITH Routes <- {r}, AutoSignals <- {}
 Two(a, b) == INSTANCE CoreRequirements WITH Routes <- {a, b}, AutoSignals <- {}
+\* 手で扱う実物の転てつ器は、指令では動かないので、E-04 (指令の方向にだけ転換する) をかけない。
+\* 代わりに、N-TRACS の鎖錠情報で鎖錠されていれば転換できないものとして、記録係が動かす
+Moved     == INSTANCE CoreRequirements WITH Switches <- Switches \ cManual
 None      == INSTANCE CoreRequirements WITH Routes <- {}
 Live      == {r \in Routes : hold[r] # {} \/ approach[r] \/ Shown(r) \/ lever[r]}
 
@@ -74,16 +80,16 @@ StepReport ==
     /\ S13     \/ Say("S-13", n', {})
     /\ S14     \/ Say("S-14", n', {})
     /\ S15     \/ Say("S-15", n', {r \in Routes : ~One(r)!S15})
-    /\ E04     \/ Say("E-04", n', <<pos, pos', cmd>>)
+    /\ Moved!E04 \/ Say("E-04", n', <<pos, pos', cmd>>)
 
 -----------------------------------------------------------------------------
 Load(k) ==
     /\ occ = OccOf(k) /\ pos = PosOf(k) /\ lever = LeverOf(k) /\ hold = HoldOf(k)
-    /\ openLever = cNoOpening /\ openHold = cNoOpening
+    /\ openLever = OpenLeverOf(n) /\ openHold = OpenHoldOf(k)
     /\ approach = ApproachOf(k) /\ go = GoOf(k) /\ autoGo = AutoOf(k) /\ cmd = CmdOf(k)
 LoadNext(k) ==
     /\ occ' = OccOf(k) /\ pos' = PosOf(k) /\ lever' = LeverOf(k) /\ hold' = HoldOf(k)
-    /\ UNCHANGED <<openLever, openHold>>
+    /\ openLever' = OpenLeverOf(n') /\ openHold' = OpenHoldOf(k)
     /\ approach' = ApproachOf(k) /\ go' = GoOf(k) /\ autoGo' = AutoOf(k) /\ cmd' = CmdOf(k)
 MonitorsZero ==
     /\ dwell = [r \in Routes |-> 0] /\ overran = [r \in Routes |-> FALSE] /\ stopFor = [r \in Routes |-> 0]
@@ -95,16 +101,19 @@ Higher(old, f) == LET over == {r \in Routes : f[r] > old[1]}
 
 LuaInit ==
     /\ tr \in DOMAIN Traces /\ n = 1 /\ Load(Rows(tr)[1]) /\ MonitorsZero
-    /\ peak = <<0, "">> /\ peak3 = <<0, "">>
+    /\ peak = cNoPeak
 LuaNext ==
     /\ n < Len(Rows(tr)) /\ n' = n + 1 /\ tr' = tr
     /\ LoadNext(Rows(tr)[n + 1])
     /\ Monitors
-    \* Slack を測る。T-02 は、てこが定位のまま続いた時間の、時素からのはみ出し。T-03 は、進入のあとに続いた時間
-    /\ peak'  = Higher(peak, [r \in Routes |-> waited'[r] - LockTime[r]])
-    /\ peak3' = Higher(peak3, passed')
+    \* Slack を測る。判定は T の式で行う (--slack)。T-01 は、過走余裕の予約が残っているのに時素を過ぎた時間、
+    \* T-02 は、てこが定位のまま続いた時間の、時素からのはみ出し、T-03 は、進入のあとに接近鎖錠が続いた時間
+    /\ peak' = << Higher(peak[1], [r \in Routes |->
+                      IF ~approach'[r] /\ \E t \in hold'[r] \cap Overrun[r] : ~occ'[t] THEN dwell'[r] - OverrunTime[r] ELSE 0]),
+                  Higher(peak[2], [r \in Routes |-> waited'[r] - LockTime[r]]),
+                  Higher(peak[3], passed') >>
     /\ StepReport
-    /\ n' < Len(Rows(tr)) \/ PrintT(<<"END", tr, peak', peak3', Settles(tr), dwell'>>)
+    /\ n' < Len(Rows(tr)) \/ PrintT(<<"END", tr, peak', Settles(tr), dwell'>>)
 
 LuaSpec == LuaInit /\ [][LuaNext]_allVars
 Checked == StateReport /\ (n > 1 \/ Init \/ Say("S-11", n, {}))
@@ -124,7 +133,7 @@ ConfigInit ==
     /\ Ask("overrun", {r \in Routes : Overrun[r] # {}})
     /\ Ask("fallback", {r \in Routes : Fallback[r]})
     /\ Ask("callon", {r \in Routes : CallOnRoute(r)})
-    /\ tr = 1 /\ n = 1 /\ peak = <<0, "">> /\ peak3 = <<0, "">> /\ Load(Rows(1)[1]) /\ MonitorsZero
+    /\ tr = 1 /\ n = 1 /\ peak = cNoPeak /\ Load(Rows(1)[1]) /\ MonitorsZero
 Stay       == UNCHANGED allVars
 ConfigSpec == ConfigInit /\ [][Stay]_allVars
 
@@ -133,7 +142,7 @@ ConfigSpec == ConfigInit /\ [][Stay]_allVars
 (* 最後の状態が続くだけの動きなので、WhereG は違反した進路を探す手掛かりで、判定は G の式で行う。      *)
 CONSTANT Finals  \* << <<記録の番号, そのときの dwell>>, ... >>
 FinalInit == \E i \in DOMAIN Finals :
-    /\ tr = Finals[i][1] /\ n = Len(Rows(tr)) /\ peak = <<0, "">> /\ peak3 = <<0, "">> /\ Load(Rows(tr)[n])
+    /\ tr = Finals[i][1] /\ n = Len(Rows(tr)) /\ peak = cNoPeak /\ Load(Rows(tr)[n])
     /\ dwell = Finals[i][2] /\ stopFor = LockTime /\ waited = [r \in Routes |-> 0]
     \* G の式は、次の二つを使わない
     /\ overran = [r \in Routes |-> FALSE] /\ passed = [r \in Routes |-> 0]
