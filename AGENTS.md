@@ -28,7 +28,7 @@ Windows 側の `pnpm` を使います。npm は使いません。
 - `pnpm test` は、適合検査では見つけられない誤りを見る軽いテスト（`tests/repro_*.lua`）を実行します。適合検査で足りるテストは `tests/covered/` に分けてあり、普段は実行しません（`pnpm test:covered` で動きます）。
 - `pnpm test:minify-diff` は、名前を変える最適化が動作を変えていないかを、2つの minify 結果を同じ場面で動かして比べます。方針として、目的別に `test:何々` を作り、`pnpm test:full` はそれらを呼ぶ階層にします（今はこのテストと `test:spec` がその形です）。
 - `pnpm test:spec` は、`CoreModel.tla` の規則が Lua の実コードと一致するかを、TLA+ の検査器で調べます（Java と `tla2tools.jar` が要ります）。PR では CI（`.github/workflows/spec.yml`）が自動で実行します。マージの必須条件にはしません。
-- `pnpm test:requirements` は、本番の配線で動かした Lua の実コードに、`CoreRequirements.tla` の要求をかけます。全部で10分ほどかかり、食い違いがあれば失敗します。`--layouts` を付けると、小さな配線で動かします（1分ほど）。`res/area_track.json` は要りません。PR では CI が、マージ先の Lua と比べて新しく出た食い違いだけを失敗にします。マージの必須条件にはしません。食い違いが片づくまで、`test:full` からは呼びません。
+- `pnpm test:requirements` は、本番の配線で動かした Lua の実コードに、`CoreRequirements.tla` の要求をかけます。全部で10分ほどかかり、食い違いが1件でもあれば失敗します。`--layouts` を付けると、小さな配線で動かします（1分ほど）。`res/area_track.json` は要りません。PR では CI が、乱数の場面を減らして自動で実行します。マージの必須条件にはしません。`test:full` からも呼びます。
 - `pnpm test:full` は、軽いテストに加えて、`tests/heavy/` の重いテストと外部ツールの検証を実行します。外部ツールの検証を自動で実行するのは、このときと、CI だけです。重いテストは、本当に必要な箇所以外では実行しません。
 
 `test:spec` と `test:requirements` は、Lua を選んだ場面で動かす適合検査で、証明ではありません。検証は形式検証と適合検査を中心に回し、回帰テストは、適合検査で見つけられないエッジにだけ足します。分担と、N-TRACS の Lua を直す手順は、`docs/implementation/verification-policy.md` の「形式検証とテストの関係」に従ってください。
@@ -46,8 +46,9 @@ Windows 側の `pnpm` を使います。npm は使いません。
 - **Track**（`track/track.lua`）: 論理的な軌道回路。予約の状態は `book_type.lua` にある
 - **Signal**（`signal/signal.lua`）: てこで操作する信号機。進路鎖錠、ASR（接近鎖錠リレー）、過走防護を持つ。`controls[]` で親てこの操作を波及させる（多段可。循環はビルド時に検査する）
 - **Switch**（`switch/switch.lua`）: 転てつ機。W（要求）と K（実際）の位置を持つ
-- **TrafficDirectionSwitch**（`switch/traffic_direction_switch.lua`）: 単線の双方向制御に使う、ソフトウェア上の仮想レジスタ。W は tick をまたいで保持し、K は W に従う（物理的な応答はない）
+- **TrafficDirectionSwitch**（`switch/traffic_direction_switch.lua`）: 単線の双方向制御に使う、ソフトウェア上の仮想レジスタ。W は周期をまたいで保持し、K は次の周期に W に従う（物理的な応答はない）。鎖錠の条件は Switch と同じ
 - **TrafficDirectionLever**（`signal/traffic_direction_lever.lua`）: 単線の運転方向を決めるてこ。反位が出し側、定位が受け側
+- **OpeningLever**（`signal/opening_lever.lua`）: 開通てこ。反位で転てつ器を転換し、過走余裕区間を予約する。`setInput()` で扱う
 
 Core が守るべきことの正本は `docs/requirements/CoreRequirements.tla` だけです。未決事項も同じファイルにあります。今の実装の規則は `docs/implementation/CoreModel.tla` に写してあります（正しさの根拠ではありません）。検証の進め方は `docs/implementation/verification-policy.md` にあります。`SPEC_CORE.md` は参照を停止した過去の資料なので、仕様の根拠にしません。
 
