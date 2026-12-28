@@ -12,13 +12,14 @@
 // その dist/cli.js のパスを指定する。
 //
 // 記録を取る場面は tests/heavy/trace_minified.lua にある。路線の看板名、信号名、エリアの重心は、
-// res/area_track.json と res/signal.toml から作る。
+// res/area_track.json(なければ代理の res/proxy/area_track.json)と res/signal.toml から作る。
 // ?nt debug の出力は、オブジェクトのキーそのものを文字列にするため、短縮すれば変わる。この比較の対象にしない。
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const toml = require("toml");
+const { readAreaTrack } = require("../../build/area_track_source");
 const { MINIFY_FLAGS, REFERENCE_FLAGS } = require("../../minify_flags");
 
 process.chdir(path.join(__dirname, "..", ".."));
@@ -85,7 +86,7 @@ function luaString(s) {
 }
 
 function buildScenario() {
-    const areaTrack = JSON.parse(fs.readFileSync("res/area_track.json", "utf8"));
+    const areaTrack = readAreaTrack().data;
     const signals = toml.parse(fs.readFileSync("res/signal.toml", "utf8"));
     const vertexByName = new Map(areaTrack.vertexes.map((v) => [v.name, v]));
 

@@ -92,11 +92,19 @@ local a, b = new_stage(), new_stage()
 compact(a)
 plain(b)
 
--- 軸は1回だけ振り、両方の舞台へ同じ値で置く。照査点(x 1345〜1368、z -3751 付近)のまわりに置く
+-- 照査点の座標を、元の Lua から読み取る。配線データを代理に替えても、照査点のまわりに軸を置けるようにする
+local check_points = {}
+for x, z in plain_text:gmatch("p%.x %- d%.x %* q %- (%-?[%d%.]+), p%.z %- d%.z %* q %- (%-?[%d%.]+)") do
+    check_points[#check_points + 1] = { x = tonumber(x), z = tonumber(z) }
+end
+c:check("照査点を読み取れた", #check_points > 0, true)
+
+-- 軸は1回だけ振り、両方の舞台へ同じ値で置く。どれか1つの照査点のまわりに置く
 local function make_axles(count)
     local axles = {}
     for i = 1, count do
-        local axle = { real_pos = { x = 1344 + math.random() * 26, z = -3751 + (math.random() - 0.5) * 10 } }
+        local at = pick(check_points)
+        local axle = { real_pos = { x = at.x + (math.random() - 0.5) * 26, z = at.z + (math.random() - 0.5) * 10 } }
         if math.random() < 0.9 then
             local speed = math.random() * 20 -- 1周期(0.1 秒)に動く距離が、照査点をまたげる幅になるように速くする
             axle.delta_pos = { x = -speed * (0.5 + math.random()), z = (math.random() - 0.5) * 0.3 }

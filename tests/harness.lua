@@ -1,6 +1,6 @@
 -- N-TRACS テスト用ハーネス
 --
--- Stormworks実機を介さずに、本番の路線構成(res/area_track.json, res/signal.toml)を
+-- Stormworks実機を介さずに、本番の路線構成(res/area_track.json、なければ代理。res/signal.toml)を
 -- そのままロードしてロジックを検証するためのヘルパーです。
 --
 -- 事前準備: リポジトリルートで `node tests/gen_res.js` を実行し、res/area_track.lua と
