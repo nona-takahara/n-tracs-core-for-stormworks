@@ -1,6 +1,6 @@
 # 適合検査を PR ごとに動かす。動かした Lua を、TLA+ の式に照らす検査で、2種類ある。
 #   test:spec          Lua の写し(CoreModel.tla)と、Lua が一致するか
-#   test:requirements  守るべき要求(CoreRequirements.tla)を、Lua が守るか。マージ先より悪くなったときだけ失敗にする
+#   test:requirements  守るべき要求(CoreRequirements.tla)を、Lua が守るか
 # マージの必須条件にはしない。ブランチ保護の必須チェックに登録しないこと(関係のない PR では動かないので、登録すると待ち続ける)。
 # 軽いテストとビルドは test.yml が動かす。
 name: 適合検査
@@ -55,8 +55,7 @@ jobs:
       - name: Lua の写しと照合する
         run: node tests/spec/run.js
 
-  # マージ先の Lua と PR の Lua に同じ検査をかけて比べ、新しく出た食い違いだけを失敗にする。
-  # 食い違いが全部なくなったら、比べるのをやめて、1件でもあれば失敗にする。
+  # PR の Lua に要求をかけ、食い違いが1件でもあれば失敗にする。
   # Slack は測らない。run_requirements.js の SLACK_LIMIT を超えたら、T-01〜T-03 の食い違いにする。
   # 本番の配線は時間がかかるので、場面を4組に分け、並べて動かす。4組を合わせると、分けないときと同じ場面になる。
   requirements:
@@ -78,11 +77,10 @@ jobs:
       run:
         shell: bash # パイプの途中の失敗も、失敗にする
     steps:
-      # 取り出すのは、PR をマージ先に取り込んだ結果。その一つ目の親がマージ先
+      # 取り出すのは、PR をマージ先に取り込んだ結果
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-          fetch-depth: 2
       - name: Lua 5.3 と toml を入れる
         run: |
           sudo apt-get update
@@ -93,40 +91,14 @@ jobs:
           mkdir -p temp
           curl -fsSL --retry 3 -o "$TLA2TOOLS_JAR" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
           echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $TLA2TOOLS_JAR" | sha256sum --check
-      - name: マージ先の Lua を調べる
-        run: |
-          if git diff --quiet HEAD^1 HEAD -- src res; then
-            echo "src と res が同じなので、マージ先は調べない"
-            exit 0
-          fi
-          git worktree add temp/base HEAD^1
-          code=0
-          node tests/spec/run_requirements.js ${{ matrix.args }} --src=temp/base --work=temp/before || code=$?
-          # 食い違いがあると終了コードは1になる。検査が最後まで進んだことは、結果のファイルで確かめる
-          test -f temp/before/events_start_asr.json || exit "$code"
-      - name: PR の Lua を調べ、マージ先と比べる
-        run: |
-          if [ -d temp/before ]; then
-            node tests/spec/run_requirements.js ${{ matrix.args }} --work=temp/after --base=temp/before --new-only | tee temp/result.txt
-          else
-            # 比べる相手がないので、検査が最後まで進むことだけを確かめる
-            node tests/spec/run_requirements.js ${{ matrix.args }} --work=temp/after | tee temp/result.txt || test -f temp/after/events_start_asr.json
-          fi
+      - name: 要求と照合する
+        run: node tests/spec/run_requirements.js ${{ matrix.args }} | tee temp/result.txt
       - name: 結果をまとめる
         if: ${{ !cancelled() && hashFiles('temp/result.txt') != '' }}
         run: |
           {
             echo '### ${{ matrix.name }}'
-            if grep -q '^以前の結果との比較' temp/result.txt; then
-              echo 'マージ先と PR の比較です。「新しく出た」があると、この検査は失敗します。'
-              echo
-              echo '乱数の場面では、直したことで列車の動きが変わり、もとからある別の食い違いが「新しく出た」に入ることがあります。`tests/README.md` の「直したことを確かめる」の手順で、原因を確かめてください。'
-              echo '```'
-              sed -n '/^以前の結果との比較/,$p' temp/result.txt
-            else
-              echo 'マージ先とは比べていません。今の食い違いの一覧か、検査の失敗の内容です。'
-              echo '```'
-              sed -n '/^食い違い/,$p;/^検査の失敗/p' temp/result.txt
-            fi
+            echo '```'
+            sed -n '/^食い違い/,$p;/^検査の失敗/p' temp/result.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

@@ -1,12 +1,12 @@
 -- Lua の実コード(src/n_tracs_core)を小さな配線で動かし、遷移を TLA+ のモジュールにして標準出力へ書く。
--- 使い方: lua tests/spec/record_core.lua <配線名> <sync|nosync> [遷移数の上限]
+-- 使い方: lua tests/spec/record_core.lua <配線名> [遷移数の上限]
 -- 1件は「前の状態、入力、すべての処理順で得た次の状態の集合」。合否は CoreLuaCheck.tla が TLC で判定する。
 local Ntracs = require("src.n_tracs_core.ntracs")
 local BookType = require("src.n_tracs_core.track.book_type")
 local SwitchRoute = require("src.n_tracs_core.signal.switch_route")
 
 local DELTA = 6
-local name, sync, limit = arg[1], arg[2] == "sync", tonumber(arg[3] or "1500")
+local name, limit = arg[1], tonumber(arg[2] or "1500")
 local layout = assert(require("tests.spec.layouts")[name], "配線がない: " .. tostring(name))
 local bookName = {}
 for k, v in pairs(BookType) do bookName[v] = k end
@@ -28,9 +28,9 @@ local function build()
     for _, g in ipairs(layout.levers) do
         if g.kind == "signal" then
             nt:create_signal(g.id, g.start, g.dest, routes(g.switches), g.route, g.overrun, g.signalTrack, g.dir,
-                g.approach, g.lock, g.over, g.fallback, g.controls, cb)
+                g.approach, g.lock, g.over, g.fallback, g.controls, cb, g.stick, g.closing)
         elseif g.kind == "direction" then nt:create_traffic_direction_lever(g.id, g.myDir, g.mySw, g.otherSw)
-        elseif g.kind == "opening" then nt:create_opening_lever(g.id, g.dir, g.overrun)
+        elseif g.kind == "opening" then nt:create_opening_lever(g.id, g.dir, g.overrun, routes(g.switches))
         else nt:create_auto_signal(g.id, g.signalTrack, g.dir, routes(g.switches), cb) end
     end
     return nt
@@ -41,15 +41,16 @@ local function read(nt)
     local st = { t = {}, g = {}, w = {} }
     for i, id in ipairs(layout.tracks) do
         local t = nt:get_track(id)
-        local m, s = assert(bookName[t.book]), assert(bookName[t.bookDest])
+        local m = assert(bookName[t.book])
         local none, hasPrev = m == "NoBook", m == "RouteLock" or m == "Start"
-        local snone = s == "NoBook"
-        local over = {} -- 過走余裕の予約の持ち主。順序はてこの定義の順にそろえる
-        for _, g in ipairs(layout.levers) do if t.overRuns[g.id] then over[#over + 1] = g.id end end
+        local over, dests = {}, {} -- 過走余裕と着点の予約の持ち主。順序はてこの定義の順にそろえる
+        for _, g in ipairs(layout.levers) do
+            if t.overRuns[g.id] then over[#over + 1] = g.id end
+            local d = t.dests[g.id]
+            if d then dests[#dests + 1] = { g.id, d.state == BookType.DestinationActive, d.before, d.state == BookType.DestinationActive and d.timer or -1, d.overran } end
+        end
         st.t[i] = { t.short or false, m, none and "" or t.relatedLever, none and 0 or t.direction,
-            hasPrev and t.beforeRouteLockItem or "", s, snone and "" or t.destRelatedLever,
-            snone and 0 or t.destDirection, snone and "" or t.destBeforeRouteLockItem,
-            s == "DestinationActive" and t.destTimer or -1, over, t.wasShort or false, t.destOverran or false }
+            hasPrev and t.beforeRouteLockItem or "", dests, over, t.wasShort or false }
     end
     for i, g in ipairs(layout.levers) do
         local x = nt:get_signal(g.id)
@@ -67,10 +68,13 @@ local function write(nt, st)
     for i, id in ipairs(layout.tracks) do
         local t, v = nt:get_track(id), st.t[i]
         t.short, t.book, t.relatedLever, t.direction, t.beforeRouteLockItem = v[1], BookType[v[2]], v[3], v[4], v[5]
-        t.bookDest, t.destRelatedLever, t.destDirection, t.destBeforeRouteLockItem, t.destTimer =
-            BookType[v[6]], v[7], v[8], v[9], v[10]
-        t.overRuns, t.wasShort, t.destOverran = {}, v[12], v[13]
-        for _, id2 in ipairs(v[11]) do
+        t.dests, t.overRuns, t.overRunsFreed, t.wasShort = {}, {}, {}, v[8]
+        for _, d in ipairs(v[6]) do
+            t.dests[d[1]] = { state = d[2] and BookType.DestinationActive or BookType.DestinationExpired,
+                direction = nt:get_signal(d[1]).direction, before = d[3], timer = d[4], overran = d[5] }
+        end
+        t:mirror_destination()
+        for _, id2 in ipairs(v[7]) do
             local g = nt:get_signal(id2)
             t.overRuns[id2] = { direction = g.direction, opening = g.name == "OpeningLever" }
         end
@@ -80,6 +84,7 @@ local function write(nt, st)
         if g.kind == "signal" then
             x.input, x.ASR, x.MSlR, x.timerTick, x.TSSlR, x.HR, x.HyR = v[1], v[2], v[3], v[4], v[5], v[6], v[7]
         elseif g.kind == "direction" then x.input = v[1]
+        elseif g.kind == "opening" then x.input, x.HR = v[1], v[6]
         elseif g.kind == "auto" then x.HR = v[6] end
     end
     for i, w in ipairs(layout.switches) do
@@ -122,9 +127,7 @@ local function step(st, inp)
             write(nt, st)
             for _, x in ipairs(inp.levers) do nt:get_signal(x[1]):setInput(x[2], nt) end
             for i, id in ipairs(layout.tracks) do nt:get_track(id):before_process(inp.short[i]) end
-            for i, w in ipairs(layout.switches) do
-                if not w.virtual or sync then nt:get_switch(w.id):before_process(inp.K[i]) end
-            end
+            for i, w in ipairs(layout.switches) do nt:get_switch(w.id):before_process(inp.K[i]) end
             for _, x in ipairs(inp.moves) do nt:get_switch(x[1]):move(x[2], nt) end
             for _, id in ipairs(to) do nt:get_track(id):process(DELTA, nt) end
             for _, id in ipairs(lo) do nt:get_signal(id):process(DELTA, nt) end
@@ -141,7 +144,7 @@ math.randomseed(20261227)
 local function pick(xs) return xs[math.random(#xs)] end
 local operable = {}
 for _, g in ipairs(layout.levers) do
-    if g.kind == "signal" or g.kind == "direction" then operable[#operable + 1] = g.id end
+    if g.kind ~= "auto" then operable[#operable + 1] = g.id end
 end
 
 local index, states, rows, dup = {}, {}, {}, {}
@@ -204,20 +207,20 @@ local swIds = {}
 for i, w in ipairs(layout.switches) do swIds[i] = w.id end
 print("cSwitchSeq == " .. tla(swIds))
 print("cTracks == " .. set(layout.tracks) .. "\ncSignals == " .. set(ids) .. "\ncSwitches == " .. set(swIds))
-print("cDelta == " .. DELTA .. "\ncSyncVirtual == " .. tla(sync))
+print("cDelta == " .. DELTA)
 print("cSw == " .. fn(layout.switches, function(w)
     return string.format("[virtual |-> %s, site |-> %s, related |-> %s]", tla(w.virtual or false), tla(w.site or false), set(w.related))
 end))
 print("cSg == " .. fn(layout.levers, function(g)
     if g.kind == "signal" then
         return string.format('[kind |-> "signal", dir |-> %d, start |-> %s, dest |-> %s, route |-> %s, overrun |-> %s, '
-            .. "signalTrack |-> %s, approach |-> %s, switches |-> %s, fallback |-> %s, controls |-> %s, lockTime |-> %d, overrunTime |-> %d]",
+            .. "signalTrack |-> %s, approach |-> %s, switches |-> %s, fallback |-> %s, controls |-> %s, lockTime |-> %d, overrunTime |-> %d, stick |-> %s, closing |-> %s]",
             g.dir, tla(g.start), tla(g.dest), tla(g.route), tla(g.overrun), tla(g.signalTrack), tla(g.approach),
-            sws(g.switches), tla(g.fallback), tla(g.controls), g.lock, g.over)
+            sws(g.switches), tla(g.fallback), tla(g.controls), g.lock, g.over, tla(g.stick), tla(g.closing))
     elseif g.kind == "direction" then
         return string.format('[kind |-> "direction", myDir |-> %d, mySw |-> %s, otherSw |-> %s]', g.myDir, tla(g.mySw), tla(g.otherSw))
     elseif g.kind == "opening" then
-        return string.format('[kind |-> "opening", dir |-> %d, overrun |-> %s]', g.dir, tla(g.overrun))
+        return string.format('[kind |-> "opening", dir |-> %d, overrun |-> %s, switches |-> %s]', g.dir, tla(g.overrun), sws(g.switches))
     end
     return string.format('[kind |-> "auto", dir |-> %d, signalTrack |-> %s, switches |-> %s]', g.dir, tla(g.signalTrack), sws(g.switches))
 end))

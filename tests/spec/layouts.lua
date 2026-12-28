@@ -1,5 +1,6 @@
 -- 照合に使う小さな配線。モデル(CoreModel.tla)と Lua の実コードは、どちらもこの定義から組み立てる。
--- 信号てこ: { id, start, dest, dir, route, overrun, signalTrack, approach, switches, fallback, controls }
+-- 信号てこ: { id, start, dest, dir, route, overrun, signalTrack, approach, switches, fallback, controls, stick, closing }
+-- stick は保留鎖錠にするか、closing は閉路鎖錠の区間。開通てこの switches は、開通させる転てつ器と向き
 -- 時素は接近鎖錠 lock、過走防護 over (tick)
 local L, R = 1, 2
 local function sig(id, dir, start, route, dest, o)
@@ -10,7 +11,7 @@ local function sig(id, dir, start, route, dest, o)
     return { id = id, kind = "signal", dir = dir, start = start, route = route, dest = dest,
         overrun = o.overrun or {}, signalTrack = o.signalTrack or st, approach = o.approach or { start },
         switches = o.switches or {}, fallback = o.fallback or false, controls = o.controls or {},
-        lock = o.lock or 12, over = o.over or 12 }
+        lock = o.lock or 12, over = o.over or 12, stick = o.stick or false, closing = o.closing or {} }
 end
 
 return {
@@ -108,8 +109,47 @@ return {
         switches = {},
         levers = {
             sig("Rt", R, "A", {}, "B", { overrun = { "O" } }),
-            { id = "Op", kind = "opening", dir = R, overrun = { "O" } },
+            { id = "Op", kind = "opening", dir = R, overrun = { "O" }, switches = {} },
             { id = "Au", kind = "auto", dir = R, signalTrack = { "O" }, switches = {} },
         },
+    },
+    -- 転てつ器を開通させる開通てこ。同じ区間を、過走余裕に使う進路と、反位で通る進路がある
+    opening_switch = {
+        tracks = { "A", "B", "O", "D" },
+        switches = { { id = "P", related = { "O" } } },
+        levers = {
+            sig("Rt", R, "A", {}, "B", { switches = { { "P", 1 } }, overrun = { "O" }, fallback = true }),
+            sig("Sd", R, "D", {}, "O", { switches = { { "P", -1 } } }),
+            { id = "Op", kind = "opening", dir = R, overrun = { "O" }, switches = { { "P", 1 } } },
+        },
+    },
+    -- 誘導信号。同じ着点へ、ふつうの進路と、両側からの誘導の進路がある
+    call_on = {
+        tracks = { "A", "M", "D", "E" },
+        switches = {},
+        levers = {
+            sig("Rt", R, "A", { "M" }, "D"),
+            sig("Rz", R, "A", { "M" }, "D", { signalTrack = { "M" } }),
+            sig("Lz", L, "E", {}, "D", { signalTrack = {} }),
+        },
+    },
+    -- 閉路鎖錠と保留鎖錠
+    closing_stick = {
+        tracks = { "A", "B", "X" },
+        switches = {},
+        levers = {
+            sig("Cl", R, "A", {}, "B", { closing = { "X" } }),
+            sig("St", L, "X", {}, "B", { stick = true }),
+        },
+    },
+    -- 進路外の転てつ器 P を使う対向の2進路と、P の上を通る進路
+    outside = {
+        tracks = { "A", "M", "B", "X" },
+        switches = { { id = "P", related = { "X" } } },
+        levers = {
+            sig("Rt", R, "A", { "M" }, "B", { switches = { { "P", 1 } } }),
+            sig("Sd", R, "B", {}, "X", { switches = { { "P", -1 } } }),
+        },
+        moves = true,
     },
 }

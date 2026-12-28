@@ -1,5 +1,5 @@
 // フルテスト(pnpm test:full)。軽いテスト、配置なしのビルドと minify 後のスモーク、minify 結果の比較、Core の規則の照合、ARC の総当たりを実行する。
-// 方針: 目的別に test:何々 を作り、test:full はそれらを呼ぶ。今は minify 結果の比較(test:minify-diff)と Core の規則の照合(test:spec)がこの形で、
+// 方針: 目的別に test:何々 を作り、test:full はそれらを呼ぶ。今は minify 結果の比較(test:minify-diff)と Core の規則の照合(test:spec)、要求の照合(test:requirements)がこの形で、
 // 他の工程は、まだここに直接書いてある。
 // 総当たりは駅ごとに数分かかるので、並列に回す。
 const path = require("path");
@@ -38,6 +38,9 @@ async function main() {
         ["minify 結果の比較 (test:minify-diff)", "node", ["tests/heavy/diff_minified.js"]],
         // tla2tools.jar がなければ、SKIP して成功になる
         ["Core の規則と Lua の照合 (test:spec)", "node", ["tests/spec/run.js"]],
+        // pnpm test:requirements と同じ。本番の配線は10分ほどかかる
+        ["要求と Lua の照合、小さな配線 (test:requirements --layouts)", "node", ["tests/spec/run_requirements.js", "--layouts"]],
+        ["要求と Lua の照合、本番の配線 (test:requirements)", "node", ["tests/spec/run_requirements.js"]],
     ];
     let ok = true;
     for (const [label, cmd, args, env] of steps) {
