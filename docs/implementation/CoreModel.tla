@@ -333,24 +333,25 @@ ProcessSignal(s, st0) ==
         ZR == old.input /\ SwitchesSet(s, st2)
         st3 == IF ZR THEN BookTemporary(s, st2) ELSE st2
         entered == Entered(s, st3)
-        \* SG-07 [現状] 接近解錠軌道保持リレー(TSSlR)は、前の HR と ASR がともに落下し、列車が進入していれば扛上する。
-        TSSlR == ~old.HR /\ ~old.ASR /\ entered
+        \* SG-07 [現状] 接近解錠軌道保持リレー(TSSlR)は、前の HyR と ASR がともに落下し、列車が進入していれば扛上する。
+        TSSlR == ~old.HyR /\ ~old.ASR /\ entered
         timerEnd == old.MSlR /\ old.tick >= c.lockTime
         noApproach == All(c.approach, LAMBDA t : ~st3.t[t].short)
         \* SG-08 [現状] ASR は、扛上していれば、ZR が扛上し、かつ予約がそろったときに落下する。要求の Q-11 の仮の答えに合わせた。
-        \*              落下していれば、前の HR と今の ZR がともに落下し、次のどれかなら扛上する。
+        \*              落下していれば、前の HyR と今の ZR がともに落下し、次のどれかなら扛上する。
         \*              接近なし、進入済み、接近鎖錠の時素が満了。
         \* SG-09 [疑義] 接近鎖錠の区間を設定しなければ、いつも「接近なし」になる。保留鎖錠にはならない。
         ASR == IF old.ASR THEN ~(ZR /\ ReadyToCommit(s, st3))
-               ELSE ~old.HR /\ ~ZR /\ (noApproach \/ TSSlR \/ timerEnd)
-        \* SG-10 [現状] MSlR(接近鎖錠の時素)は、HR、ZR、ASR がどれも落下し、未進入の間、扛上する。
+               ELSE ~old.HyR /\ ~ZR /\ (noApproach \/ TSSlR \/ timerEnd)
+        \* SG-10 [現状] MSlR(接近鎖錠の時素)は、HyR、ZR、ASR がどれも落下し、未進入の間、扛上する。
         \*              進入すれば SG-07 と SG-08 で ASR が扛上するので、「未進入」の条件は外しても動きが変わらない。
         \* SG-11 [疑義] 実装には「時素が動作中でない、またはすでに扛上」という条件もあるが、いつも真で働かない。
-        MSlR == ~old.HR /\ ~ZR /\ ~ASR /\ ~entered
+        MSlR == ~old.HyR /\ ~ZR /\ ~ASR /\ ~entered
         \* SG-12 [現状] MSlR は、扛上した周期から接近鎖錠の時素を進め、落下すると時素を0に戻す。
         tick == IF MSlR THEN old.tick + Delta ELSE 0
         \* SG-13 [現状] ASR が落下していて、予約がそろっていれば、仮予約を本予約に格上げする。てこの向きは問わない。
-        st4 == IF ~ASR /\ ReadyToCommit(s, st3) THEN Commit(s, st3) ELSE st3
+        \*              前から ASR が落下していて、進路の鎖錠が成立していれば、書き直さない。
+        st4 == IF ~ASR /\ ReadyToCommit(s, st3) /\ (old.ASR \/ ~RouteLocked(s, st3)) THEN Commit(s, st3) ELSE st3
         \* SG-14 [現状] HR と HyR に共通の条件は、ZR、転てつ器がすべて鎖錠(WLR の落下)、接近解錠軌道保持リレーの落下、
         \*              ASR の落下、信号制御区間に在線なしである。
         base == /\ ZR
@@ -358,14 +359,17 @@ ProcessSignal(s, st0) ==
                 /\ ~TSSlR /\ ~ASR
                 /\ All(c.signalTrack, LAMBDA t : ~st4.t[t].short)
         \* SG-15 [現状] HR は、共通の条件に加えて、進路の鎖錠と過走防護がともに成立すれば扛上する。
-        HR == base /\ RouteLocked(s, st4) /\ OverrunProtected(s, st4)
+        \* SG-18 [現状] フォールバックが有効で、共通の条件と進路の鎖錠が成立していれば、過走余裕の区間をすべて予約できるように
+        \*              なったときに、予約を足す(警戒信号からの昇格)。要求の S-07 と同じである。
+        up == IF base /\ c.fallback /\ RouteLocked(s, st4) THEN CommitOverrun(s, c.overrun, st4) ELSE st4
+        HR == base /\ RouteLocked(s, up) /\ OverrunProtected(s, up)
         \* SG-16 [現状] HyR は、HR が扛上するか、フォールバックが有効で、共通の条件と進路の鎖錠が成立すれば扛上する。
-        HyR == HR \/ (base /\ c.fallback /\ RouteLocked(s, st4))
+        HyR == HR \/ (base /\ c.fallback /\ RouteLocked(s, up))
         \* SG-17 [現状] HyR が扛上している間は、自分の着点予約を「過走防護中」に戻し、タイマーも初期値に戻す。
         \*              現示の前に、別の列車等が着点にいた時間を、停車に数えないためである。要求の S-10 と同じである。
-        st5 == IF HyR /\ st4.t[c.dest].sOwner = s /\ st4.t[c.dest].sub \in {"DestinationActive", "DestinationExpired"}
-               THEN [st4 EXCEPT !.t[c.dest] = [@ EXCEPT !.sub = "DestinationActive", !.timer = c.overrunTime, !.overran = FALSE]]
-               ELSE st4
+        st5 == IF HyR /\ up.t[c.dest].sOwner = s /\ up.t[c.dest].sub \in {"DestinationActive", "DestinationExpired"}
+               THEN [up EXCEPT !.t[c.dest] = [@ EXCEPT !.sub = "DestinationActive", !.timer = c.overrunTime, !.overran = FALSE]]
+               ELSE up
     IN  [st5 EXCEPT !.g[s] = [@ EXCEPT !.ASR = ASR, !.MSlR = MSlR, !.tick = tick,
                                       !.TSSlR = TSSlR, !.HR = HR, !.HyR = HyR]]
 
