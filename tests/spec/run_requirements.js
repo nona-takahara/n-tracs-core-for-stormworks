@@ -3,7 +3,7 @@
 //   --quick    乱数の場面を減らす        --reuse  前回の記録を使い、もう一度検査だけをする
 //   --only=<Lua パターン>  場面を作る進路を名前で絞る(要求は全部の進路にかける)
 //   --virtual, --lock  決まっていない写し方(RequirementsLuaCheck.tla を参照)
-//   --slack    T-01 と T-02 をこの Slack で判定する。省くと、T-02 を満たす最小値を測る
+//   --slack    T-01〜T-03 をこの Slack で判定する。省くと、T-02 と T-03 を満たす最小値を測る
 // 食い違いがあれば終了コード1。記録と出力は temp/requirements/ に残る。本番の設定から作ったデータなので、公開しない。
 const fs = require("fs");
 const os = require("os");
@@ -39,7 +39,7 @@ async function tlc(chunk, name, edit, extra = "") {
     const dir = path.join(work, chunk, name);
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir);
-    fs.copyFileSync(path.join(root, "docs", "implementation", "CoreRequirements.tla"), path.join(dir, "CoreRequirements.tla"));
+    fs.copyFileSync(path.join(root, "docs", "requirements", "CoreRequirements.tla"), path.join(dir, "CoreRequirements.tla"));
     fs.copyFileSync(path.join(work, chunk, "LuaRun.tla"), path.join(dir, "LuaRun.tla"));
     const check = fs.readFileSync(path.join(__dirname, "RequirementsLuaCheck.tla"), "utf8");
     fs.writeFileSync(path.join(dir, "RequirementsLuaCheck.tla"), check.replace(/\n=+\s*$/, `\n${extra}\n====\n`));
@@ -91,9 +91,9 @@ async function main() {
     await pool(chunks.map((c) => async () => {
         const names = fs.readFileSync(path.join(work, c, "names.txt"), "utf8").trim().split("\n");
         const r = await tlc(c, `check_${virtual}_${lock}`, (x) => x);
-        const ends = r.items.map((x) => x.match(/^<<"END", (\d+), <<(-?\d+), "(\w*)">>, (TRUE|FALSE), (.*)>>$/)).filter(Boolean);
+        const ends = r.items.map((x) => x.match(/^<<"END", (\d+), <<(-?\d+), "(\w*)">>, <<(-?\d+), "(\w*)">>, (TRUE|FALSE), (.*)>>$/)).filter(Boolean);
         if (!r.done || ends.length !== names.length) { broken.push(`${c}: 検査が途中で終わった`); return; }
-        for (const e of ends) peaks.push({ over: Number(e[2]), route: e[3], scene: `${c}/${e[1]} ${names[e[1] - 1]}` });
+        for (const e of ends) for (const [id, at] of [["T-02", 2], ["T-03", 4]]) peaks.push({ id, over: Number(e[at]), route: e[at + 1], scene: `${c}/${e[1]} ${names[e[1] - 1]}` });
         for (const x of r.items) {
             const m = x.match(/^<<"NG", "([^"]+)", (\d+), (\d+), (.*)>>$/);
             if (m) found.push({ id: m[1], chunk: c, tr: Number(m[2]), n: Number(m[3]), who: m[4], scene: names[m[2] - 1] });
@@ -101,7 +101,7 @@ async function main() {
         }
         // 3. 進行性。値が変わらなくなった記録だけ
         const seen = new Set();
-        const finals = ends.filter((e) => e[4] === "TRUE").map((e) => `<<${e[1]}, ${e[5]}>>`);
+        const finals = ends.filter((e) => e[6] === "TRUE").map((e) => `<<${e[1]}, ${e[7]}>>`);
         if (finals.length === 0) return;
         const extra = `cFinals == <<${finals.join(",\n")}>>`;
         const base = (x) => x.replace("LuaSpec", "FinalSpec").replace("Finals <- cNoFinals", "Finals <- cFinals").replace("Slack <- cMeasure", "Slack = 0");
@@ -143,7 +143,10 @@ async function main() {
     }
     if (events.length === 0) console.log("  なし");
     peaks.sort((a, b) => b.over - a.over);
-    if (!slack && peaks.length > 0) console.log(`\nT-02 を満たす最小の Slack: ${peaks[0].over} tick (${peaks[0].route}、${peaks[0].scene})`);
+    for (const id of slack ? [] : ["T-02", "T-03"]) {
+        const top = peaks.find((p) => p.id === id);
+        if (top) console.log(`${id} を満たす最小の Slack: ${top.over} tick (${top.route}、${top.scene})`);
+    }
     for (const b of broken) console.log(`検査の失敗: ${b}`);
     if (events.length > 0 || broken.length > 0) process.exitCode = 1;
 }

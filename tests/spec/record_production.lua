@@ -336,6 +336,25 @@ for _, r in ipairs(targets) do
             end)
         end
     end
+    for _, need in ipairs(x.s.switches) do
+        if not virtual[need.switch] then
+            each_mode("てこが反位のまま転てつ器 " .. need.switch .. " が時素より長く不明 " .. r, ONE, function(s)
+                for _, t in ipairs(x.s.approachTrack) do s.occ[t] = true end
+                s:lever(r, true); s:until_hr(r)
+                s.stuck = { [need.switch] = true }
+                s.K[need.switch] = 0; s:run(x.s.lockTime // DELTA + 5)
+                s.stuck = nil; s:settle(20)
+            end)
+            break
+        end
+    end
+    each_mode("後続が接近したまま進入 " .. r, ALL, function(s)
+        for _, t in ipairs(x.s.approachTrack) do s.occ[t] = true end
+        s.occ[x.start] = true
+        s:lever(r, true); s:until_hr(r)
+        for _, t in ipairs(x.path) do s.occ[t] = true; s:run() end
+        s:run(10); s:settle(20)
+    end)
     if not set(x.s.signalTrack)[x.path[#x.path]] then -- 誘導
         local dest = x.path[#x.path]
         for _, first in ipairs(routes) do
