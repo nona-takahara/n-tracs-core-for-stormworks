@@ -31,6 +31,8 @@ Windows 側の `pnpm` を使います。npm は使いません。
 - `pnpm test:requirements` は、本番の配線で動かした Lua の実コードに、`CoreRequirements.tla` の要求をかけます。全部で10分ほどかかり、食い違いがあれば失敗します。`--layouts` を付けると、小さな配線で動かします（1分ほど）。`res/area_track.json` は要りません。PR では CI が、マージ先の Lua と比べて新しく出た食い違いだけを失敗にします。マージの必須条件にはしません。食い違いが片づくまで、`test:full` からは呼びません。
 - `pnpm test:full` は、軽いテストに加えて、`tests/heavy/` の重いテストと外部ツールの検証を実行します。外部ツールの検証を自動で実行するのは、このときと、CI だけです。重いテストは、本当に必要な箇所以外では実行しません。
 
+`test:spec` と `test:requirements` は、Lua を選んだ場面で動かす適合検査で、証明ではありません。検証は形式検証と適合検査を中心に回し、回帰テストは、適合検査で見つけられないエッジにだけ足します。分担と、N-TRACS の Lua を直す手順は、`docs/implementation/verification-policy.md` の「形式検証とテストの関係」に従ってください。
+
 詳しくは `tests/README.md` を参照してください。
 
 ## アーキテクチャ
