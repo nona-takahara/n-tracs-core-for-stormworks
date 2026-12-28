@@ -27,12 +27,12 @@ Wants(r) == lever'[r] /\ (SwitchesSet(r)' \/ (Fallback[r] /\ SwitchesSetCaution(
 KeepApproach(r) == approach[r] /\ (Wants(r) \/ ~Settled(r))
 
 \* 2. 予約を解く。列車等のいる区間と、それより先の区間は残す。
-DwellNow(r) == IF occ'[Dest(r)] THEN dwell[r] + Delta ELSE dwell[r]
+DwellNow(r) == IF occ'[Dest(r)] \/ Overran(r) THEN dwell[r] + Delta ELSE dwell[r]
 AheadOfTrain(r) == {Path[r][i] : i \in {k \in DOMAIN Path[r] :
     \E j \in 1..k : Path[r][j] \in hold[r] /\ occ'[Path[r][j]]}}
 KeepHold(r) ==
     IF KeepApproach(r) THEN hold[r]
-    ELSE LET path == AheadOfTrain(r)
+    ELSE LET path == AheadOfTrain(r) \cup (IF OverrunPending(r) THEN {Dest(r)} ELSE {})
          IN  hold[r] \cap (path \cup {t \in Overrun[r] :
                  occ'[t] \/ (Dest(r) \in path /\ DwellNow(r) <= OverrunTime[r])})
 

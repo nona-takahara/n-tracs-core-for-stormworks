@@ -98,5 +98,9 @@ NeverCallOnSame == [][~(hold["r4"] = {"D"} /\ occ'["D"] /\ go'["r4"] # "stop")]_
 NeverClosedShown == ~(go["r1"] # "stop" /\ "u" \in Switches /\ occ["X"])
 \* 接近鎖錠が解けたあとも、進路外の転てつ器の鎖錠が続くことがあるか。
 NeverOutsideHeld == ~(~approach["r1"] /\ OutsideHeld("r1") /\ occ["D"])
+\* 過走した列車等が着点を抜けたあと、着点へ戻っても、過走余裕の予約が残っていることがあるか。
+NeverOverranBack == [][~(overran["r1"] /\ ~occ["D"] /\ occ'["D"] /\ ~occ'["X"] /\ {"D", "X"} \subseteq hold'["r1"])]_vars
+\* 先の信号機の現示に従って通過し終えたら、時素が残っていても着点の予約が解けることがあるか。
+NeverPassedFree == [][~("D" \in hold["r1"] /\ "D" \notin hold'["r1"] /\ dwell["r1"] = 1 /\ occ["D"] /\ occ'["X"])]_vars
 NeverTurnback == ~("D" \in hold["r1"] /\ "D" \in hold["r3"])
 =============================================================================
