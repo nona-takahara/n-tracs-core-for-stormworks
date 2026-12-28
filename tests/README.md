@@ -103,7 +103,7 @@ pnpm test
 
 方針: 目的別に `test:何々` を作り、`test:full` はそれらを呼ぶ階層にする。今は `test:minify-diff` と `test:spec` がこの形で、他の工程(軽いテスト、ビルド、スモーク、ARC の総当たり)は、まだ `tests/heavy/run_full.js` に直接書いてある。
 
-PR では、CI(`.github/workflows/spec.yml`)が `test:spec` と `test:requirements` を実行する。結果は参考で、マージの必須条件にはしない。`res/area_track.json` はリポジトリにないので、軽いテストとビルドは CI で動かさない。
+PR では、CI(`.github/workflows/spec.yml`)が `test:spec` と `test:requirements` を実行する。結果は参考で、マージの必須条件にはしない。`src`、`res`、`tests/spec`、TLA+ の式など、検査の結果を変えうるものを変えない PR では動かない。`res/area_track.json` はリポジトリにないので、軽いテストとビルドは CI で動かさない。
 
 時間のかかるテストは、たいてい疑い深すぎるので、`tests/heavy/` に分けて、本当に必要なときだけ実行する。外部ツールの検証を自動で実行するのは、フルテストのときと、CI だけである。`tests/heavy/sim_ats.lua` と `tests/heavy/measure_start_points.lua` は合否を出さない道具で、フルテストにも含めない。
 
@@ -142,7 +142,7 @@ PR では、CI(`.github/workflows/spec.yml`)が `test:spec` と `test:requiremen
 
 乱数の場面では、Lua を直すと、その先の列車等の動きも変わる。直した食い違いの代わりに、もとからあった別の食い違いが「新しく出た」に入ることがある。`--show` で経過を見て、直したことが原因かどうかを確かめる。
 
-PR では CI が、マージ先の Lua と PR の Lua に同じ検査をかけて比べ、新しく出た食い違いだけを失敗にする。本番の配線は `--quick` で動かす。結果は参考で、マージの必須条件にはしない。
+PR では CI が、マージ先の Lua と PR の Lua に同じ検査をかけて比べ、新しく出た食い違いだけを失敗にする。本番の配線は `--quick` で動かし、時間を短くするために `--shard` で4組に分けて並べる。比べた結果は、実行の画面の Summary に出る。結果は参考で、マージの必須条件にはしない。
 
 ### 作り
 

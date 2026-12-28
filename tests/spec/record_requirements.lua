@@ -1,5 +1,5 @@
 -- 本番の配線か、layouts.lua の小さな配線で Lua の実コードを動かし、周期ごとの状態を CoreRequirements.tla の変数の形で書き出す(検査3)。
--- 使い方: lua tests/spec/record_requirements.lua out=<出力先> [quick=1] [only=<進路名の Lua パターン>] [scene=<場面名の一部>] [layout=<配線名>]
+-- 使い方: lua tests/spec/record_requirements.lua out=<出力先> [quick=1] [only=<進路名の Lua パターン>] [scene=<場面名の一部>] [shard=<i>/<n>] [layout=<配線名>]
 -- (普段は tests/spec/run_requirements.js が呼ぶ)
 --
 -- 合否は判定しない。要求の式は CoreRequirements.tla にだけあり、RequirementsLuaCheck.tla が TLC でかける。
@@ -19,6 +19,11 @@ local ONLY = opts.only or "" -- 場面を作る進路を絞る。要求は、い
 local SCENE = opts.scene ~= "" and opts.scene or nil -- 名前にこの文字を含む場面だけを動かす
 local LAYOUT = opts.layout and assert(require("layouts")[opts.layout], "配線がない: " .. opts.layout)
 local DELTA, CHUNK = 6, tonumber(opts.chunk or "1200") -- 1周期の tick 数、1モジュールに入れる状態の数の目安
+-- 検査の時間は周期の数で決まる。状態の数だけで区切ると、同じ状態をくり返す場面が1つのモジュールに集まり、並べて動かしても終わらない
+local CYCLES = 5000
+local SHARD, SHARDS = (opts.shard or ""):match("^(%d+)/(%d+)$") -- 場面を順に配り、i 番目の組だけを動かす。合わせると全部になる
+SHARD, SHARDS = tonumber(SHARD or 1), tonumber(SHARDS or 1)
+assert(((opts.shard or "") == "" or opts.shard:match("^%d+/%d+$")) and SHARD >= 1 and SHARD <= SHARDS, "shard は 1/n から n/n まで")
 local P = { [1] = "N", [-1] = "R", [0] = "none" }
 
 local function sorted_keys(t)
@@ -145,7 +150,7 @@ local config = table.concat({
 }, "\n")
 
 -- 記録の置き場 --------------------------------------------------------------
-local chunk, states, index, traces, names, total, scenes = 0, {}, {}, {}, {}, 0, 0
+local chunk, states, index, traces, names, total, scenes, cycles_in = 0, {}, {}, {}, {}, 0, 0, 0
 local function flush()
     if #traces == 0 then return end
     chunk = chunk + 1
@@ -158,7 +163,7 @@ local function flush()
     f = assert(io.open(dir .. "/names.txt", "w"))
     f:write(table.concat(names, "\n"), "\n")
     f:close()
-    states, index, traces, names = {}, {}, {}, {}
+    states, index, traces, names, cycles_in = {}, {}, {}, {}, 0
 end
 
 -- 動かし方 ------------------------------------------------------------------
@@ -339,16 +344,19 @@ function Sim:done(name)
     total, scenes = total + #self.seq - 1, scenes + 1
     traces[#traces + 1] = string.format("<<%s,<<%s>>>>", self.settled and "TRUE" or "FALSE", table.concat(self.seq, ","))
     names[#names + 1] = name
-    if #states >= CHUNK then flush() end
+    cycles_in = cycles_in + #self.seq
+    if #states >= CHUNK or cycles_in >= CYCLES then flush() end
 end
 
 -- 場面 ----------------------------------------------------------------------
 -- 場面の名前は「種類 進路 条件」。同じ版の道具と設定なら、同じ記録になる。
 -- 用語は CoreRequirements.tla に合わせる。名前の「現示」は、進行を指示する信号の現示(D-09)を指す
+local turn = 0
+local function my_turn() turn = turn + 1; return (turn - 1) % SHARDS == SHARD - 1 end
 local function each_mode(name, modes, f)
     for _, m in ipairs(modes) do
         local full = string.format("%s 順=%s 転換=%d", name, m[1], m[2])
-        if not SCENE or full:find(SCENE, 1, true) then
+        if (not SCENE or full:find(SCENE, 1, true)) and my_turn() then
             math.randomseed(20261227)
             local sim = new_sim(m[1], m[2])
             f(sim, m)
@@ -555,7 +563,7 @@ end
 -- 乱数。sane は、列車等が現示に従って1区間ずつ動く。free は、在線が脈絡なく変わる(要求は在線の動き方を限っていない)
 local function random_scene(kind, seed, cycles)
     local only = SCENE and SCENE:match("種=(%d+)")
-    if SCENE and tostring(seed) ~= only then return end
+    if SCENE and tostring(seed) ~= only or not my_turn() then return end
     math.randomseed(seed)
     local function any(xs) return xs[math.random(#xs)] end
     local s = new_sim("rand", math.random(0, 3))
@@ -617,4 +625,4 @@ for _, r in ipairs(targets) do if not reached[r] then unreached[#unreached + 1] 
 print(string.format("%s: 進路 %d、自動信号 %d、軌道回路 %d、転てつ器 %d(うち仮想方向分岐器 %d)", LAYOUT and opts.layout or "本番", #routes, #autos, #tracks,
     #switches, #sorted_keys(virtual)))
 print(string.format("  場面 %d、周期 %d、関係のある進路の組 %d", scenes, total, pairs_n))
-if not SCENE and #unreached > 0 then print("  単独で、警戒信号を除く進行を指示する信号を現示しなかった進路: " .. table.concat(unreached, ",")) end
+if not SCENE and SHARDS == 1 and #unreached > 0 then print("  単独で、警戒信号を除く進行を指示する信号を現示しなかった進路: " .. table.concat(unreached, ",")) end

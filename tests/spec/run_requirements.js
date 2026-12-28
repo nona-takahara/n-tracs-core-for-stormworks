@@ -2,6 +2,7 @@
 // 使い方: node tests/spec/run_requirements.js [オプション]
 //   配線      (なし) 本番の配線   --layouts  layouts.lua の小さな配線を全部   --layout=<配線名>  その1つだけ
 //   場面      --quick  乱数の場面を減らす   --only=<Lua パターン>  場面を作る進路を名前で絞る   --scene=<場面名の一部>  その場面だけ
+//             --shard=<i>/<n>  場面を n 組に分け、i 組目だけを動かす(CI で、並べて動かすときに使う)
 //             --reuse  前回の記録を使い、もう一度検査だけをする
 //   比較      --base=<以前の work>  以前の結果と比べ、消えた、残った、新しく出たに分ける
 //             --new-only  --base と一緒に使い、新しく出た食い違いか、延びた Slack があるときだけ失敗にする
@@ -25,7 +26,7 @@ const opt = (name, other) => {
 };
 const flag = (name) => process.argv.includes(`--${name}`);
 for (const a of process.argv.slice(2)) {
-    if (!/^--(layouts|quick|reuse|show|new-only)$|^--(layout|only|scene|base|show|virtual|lock|slack|work|src)=/.test(a)) {
+    if (!/^--(layouts|quick|reuse|show|new-only)$|^--(layout|only|scene|shard|base|show|virtual|lock|slack|work|src)=/.test(a)) {
         console.log(`知らないオプション: ${a}`);
         process.exit(2);
     }
@@ -109,7 +110,7 @@ async function record() {
         }
     }
     const runs = await Promise.all(layouts.map((l) => run("lua", [path.join(__dirname, "record_requirements.lua"), `out=${work}`,
-        `quick=${flag("quick") ? 1 : 0}`, `only=${opt("only", "")}`, `scene=${opt("scene", "")}`, ...(l ? [`layout=${l}`] : [])], src)));
+        `quick=${flag("quick") ? 1 : 0}`, `only=${opt("only", "")}`, `scene=${opt("scene", "")}`, `shard=${opt("shard", "")}`, ...(l ? [`layout=${l}`] : [])], src)));
     for (const r of runs) if (r.code !== 0) throw new Error(r.err);
     fs.writeFileSync(path.join(work, "summary.txt"), runs.map((r) => r.out).join(""));
 }
