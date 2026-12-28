@@ -79,6 +79,16 @@ return {
             sig("Lt", L, "D", {}, "O", { switches = { { "P", 1 } } }),
         },
     },
+    -- 過走余裕の区間にだけ転てつ器がある進路(フォールバックあり)と、その転てつ器を反位で使う進路
+    overrun_switch = {
+        tracks = { "A", "B", "O", "D" },
+        switches = { { id = "P", related = { "O" } } },
+        levers = {
+            sig("Rt", R, "A", {}, "B", { switches = { { "P", 1 } }, overrun = { "O" }, fallback = true }),
+            sig("Sd", R, "D", {}, "O", { switches = { { "P", -1 } } }),
+        },
+        moves = true,
+    },
     -- 単線の両端。仮想方向分岐器、運転方向てこ、総括制御
     direction = {
         tracks = { "A", "S", "B" },

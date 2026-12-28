@@ -32,6 +32,18 @@ function Switch:getRealRoute()
     return self.K
 end
 
+---てっ査鎖錠の区間が、指定の区間のどれかを含むかを取得します
+---@param tracks string[]
+---@return boolean
+function Switch:isRelatedToAny(tracks)
+    for _, related in ipairs(self.relatedTracks) do
+        for _, track in ipairs(tracks) do
+            if related == track then return true end
+        end
+    end
+    return false
+end
+
 ---@param target SetRoute
 ---@param nt Ntracs
 function Switch:move(target, nt)

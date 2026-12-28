@@ -14,7 +14,7 @@ const LIMIT = "1500";
 const CASES = [
     ["opposing_switch", "sync"], ["opposing_plain", "sync"], ["following", "sync"], ["following_plain", "sync"],
     ["overrun_chain", "sync", "8000"], ["start_inside", "sync"],
-    ["fallback", "sync"], ["direction", "sync"], ["direction", "nosync"], ["opening_auto", "sync"],
+    ["fallback", "sync"], ["direction", "sync"], ["direction", "nosync"], ["opening_auto", "sync"], ["overrun_switch", "sync"],
 ];
 
 function run(cmd, args, cwd) {

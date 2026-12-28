@@ -193,13 +193,43 @@ function Signal:process(deltaTick, nt)
     end
 end
 
+---過走余裕の区間のためだけに必要な転てつ器かを取得します(CoreRequirements.tla の D-11)。
+---警戒信号ではこの転てつ器を条件にしません。警戒信号を現示しない進路(フォールバックなし)では、常にfalseです
+---@private
+---@param name string 転てつ器名称
+---@param nt Ntracs
+---@return boolean
+function Signal:isOverrunOnly(name, nt)
+    if not self.overrunLockFallback then
+        return false
+    end
+    local switch = nt:get_switch(name)
+    return switch:isRelatedToAny(self.overrunLock)
+        and not switch:isRelatedToAny(self.routeLock)
+        and not switch:isRelatedToAny({ self.destination })
+end
+
+---過走余裕の区間のためだけに必要な転てつ器が、すべて所定の向きに開通しているかを調べます
+---@private
+---@param nt Ntracs
+---@return boolean
+function Signal:checkOverrunSwitches(nt)
+    for _, value in ipairs(self.switches) do
+        if self:isOverrunOnly(value.switch, nt) and value:check(nt) then
+            return false
+        end
+    end
+    return true
+end
+
 ---現場扱いのてこが正当方向に転換しているか調べます
 ---@private
 ---@param nt Ntracs
 ---@return boolean
 function Signal:siteSwitchAssert(nt)
     for _, sw in ipairs(self.switches) do
-        if nt:get_switch(sw.switch).isSite and nt:get_switch(sw.switch).K ~= sw.target then
+        if nt:get_switch(sw.switch).isSite and nt:get_switch(sw.switch).K ~= sw.target
+            and not self:isOverrunOnly(sw.switch, nt) then
             return false
         end
     end
@@ -229,10 +259,14 @@ function Signal:isBookedTemporary(nt)
     return self:isOverrunReady(nt)
 end
 
----過走余裕の区間を、すべて予約できるか(すでに自分で予約しているものを含む)
+---過走余裕の区間を、すべて予約できるか(すでに自分で予約しているものを含む)。
+---過走余裕の区間のためだけに必要な転てつ器が開通していなければ、予約できません
 ---@param nt Ntracs
 ---@return boolean
 function Signal:isOverrunReady(nt)
+    if not self:checkOverrunSwitches(nt) then
+        return false
+    end
     for _, value in ipairs(self.overrunLock) do
         if not nt:get_track(value):is_ready_for_over_run(self.itemName, nt) then
             return false
@@ -282,7 +316,7 @@ end
 ---@return boolean
 function Signal:checkSwitches(nt)
     for _, value in ipairs(self.switches) do
-        if value:check(nt) then
+        if value:check(nt) and not self:isOverrunOnly(value.switch, nt) then
             return false
         end
     end
@@ -346,11 +380,18 @@ function Signal:isRouteLocked(nt)
     return true
 end
 
----過走防護区間が完全に鎖錠できているか確認します(開通テコ経由の保護を含みます)
+---過走防護区間が完全に鎖錠できているか確認します(開通テコ経由の保護を含みます)。
+---過走余裕の区間のためだけに必要な転てつ器の開通と鎖錠も確認します
 ---@private
 ---@param nt Ntracs
 ---@return boolean
 function Signal:isOverrunProtected(nt)
+    for _, rswitch in ipairs(self.switches) do
+        if self:isOverrunOnly(rswitch.switch, nt)
+            and (rswitch:check(nt) or nt:get_switch(rswitch.switch):getWLR(nt)) then
+            return false
+        end
+    end
     for _, value in ipairs(self.overrunLock) do
         if not nt:get_track(value):is_over_run_lock(self.itemName) then
             return false
@@ -375,7 +416,7 @@ end
 ---@return boolean
 function Signal:checkWLR(nt)
     for _, rswitch in ipairs(self.switches) do
-        if nt:get_switch(rswitch.switch):getWLR(nt) then
+        if nt:get_switch(rswitch.switch):getWLR(nt) and not self:isOverrunOnly(rswitch.switch, nt) then
             return false
         end
     end
