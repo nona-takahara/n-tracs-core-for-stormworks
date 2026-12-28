@@ -88,6 +88,7 @@ pnpm test
 - `tests/harness.lua` — `new_production_sw()` / `tick()` / `new_checker()` を提供
 - `tests/template.lua` — 上記を使った最小のひな形。`tests/repro_*.lua` としてコピーして使う（ひな形自体は `pnpm test` で実行しない）
 - `tests/run_all.js` — `tests/repro_*.lua` を一括実行してサマリを表示する（`pnpm test`）
+- `tests/covered/` — 適合検査で足りるテスト。`pnpm test` では実行しない
 - `tests/heavy/` — 時間のかかるテストと、外部ツールの検証
 
 ## テストの層
@@ -97,7 +98,7 @@ pnpm test
 | 層 | 実行 | 確かめること |
 |---|---|---|
 | ビルド内チェック | `pnpm build` | 手作業で作って渡すデータの誤り |
-| 軽いテスト | `pnpm test` | ロジックとツールチェーンの誤り |
+| 軽いテスト | `pnpm test` | 適合検査では見つけられない、ロジックとツールチェーンの誤り(下の「既存のテストの分け方」) |
 | minify 結果の比較 | `pnpm test:minify-diff` | 名前を変える最適化が、動作を変えていないか(下の「minify 結果の比較」) |
 | Core の規則の照合 | `pnpm test:spec` | `CoreModel.tla` の規則が、Lua の実コードと一致するか([検証指針](../docs/implementation/verification-policy.md)) |
 | 要求の照合 | `pnpm test:requirements` | 動かした Lua が、`CoreRequirements.tla` の要求を守るか(下の「要求の照合」) |
@@ -108,6 +109,22 @@ pnpm test
 PR では、CI(`.github/workflows/spec.yml`)が `test:spec` と `test:requirements` を実行する。結果は参考で、マージの必須条件にはしない。`src`、`res`、`tests/spec`、TLA+ の式など、検査の結果を変えうるものを変えない PR では動かない。`res/area_track.json` はリポジトリにないので、軽いテストとビルドは CI で動かさない。
 
 時間のかかるテストは、たいてい疑い深すぎるので、`tests/heavy/` に分けて、本当に必要なときだけ実行する。外部ツールの検証を自動で実行するのは、フルテストのときと、CI だけである。`tests/heavy/sim_ats.lua` と `tests/heavy/measure_start_points.lua` は合否を出さない道具で、フルテストにも含めない。
+
+## 既存のテストの分け方
+
+テストは、適合検査(`test:requirements`、`test:spec`)で足りるかどうかで分ける。
+
+| 置き場 | テスト | 理由 |
+|---|---|---|
+| `tests/`(`pnpm test`) | `repro_arc.lua`、`repro_arc_index.lua`、`repro_arc_spec.lua` | ARC の動き。適合検査は ARC を動かさない |
+| 〃 | `repro_area_search.lua` | 車軸からの在線の検知。適合検査は、在線を場面の表から与える |
+| 〃 | `repro_send_rule.lua`、`repro_send_rule_empty.lua` | エリアのコールバックと、その生成。適合検査は動かさない |
+| 〃 | `repro_web_ctc.lua` | Web CTC の通信とコマンド。適合検査は動かさない |
+| `tests/covered/`(`pnpm test:covered`) | `repro_hokko_horuto.lua` | 掘戸線の単線区間の進路。N-TRACS のロジックだけを見るので、適合検査で足りる |
+
+`repro_hokko_horuto.lua` は、2026-12-28 に、Lua をわざと壊して確かめた。このテストが失敗する壊し方6通り(進入の判定を逆にする、自動復位をやめる、信号制御区間の在線を見ない、進入を検知しない、転てつ器の鎖錠を認めない、総括制御を伝えない)を、`test:spec` も `test:requirements` もすべて見つけた。ただし、てこの自動復位は要求にないので、`test:requirements` は、そのために起きるほかの食い違い(S-06 など)で見つけている。
+
+`tests/covered/` のテストは、フルテストにも含めない。新しいテストを足す前に、適合検査で見つかるかを確かめる([検証指針](../docs/implementation/verification-policy.md)の「N-TRACS の Lua を直す手順」)。
 
 ## 要求の照合
 
