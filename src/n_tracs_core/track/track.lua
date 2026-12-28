@@ -130,6 +130,19 @@ function Track:book_destination(lever, routeLockBefore, nt)
     self.destTimerStarted = false
 end
 
+---過走防護タイマーを初期値に戻し、着点予約を「過走防護中」に戻します。自分の着点予約でなければ何もしません。
+---進行を指示する信号を現示している間に呼び、それまでに別の列車等が着点にいた時間を、
+---これから来る列車等の停車と取り違えないようにします。
+---@param lever string
+---@param nt Ntracs
+function Track:restart_destination_timer(lever, nt)
+    if self:is_destination_locked(lever) then
+        self.bookDest = BookType.DestinationActive
+        self.destTimer = nt:get_signal(lever).overrunTime
+        self.destTimerStarted = false
+    end
+end
+
 ---@param lever string
 ---@param nt Ntracs
 function Track:book_over_run(lever, nt)
@@ -265,22 +278,25 @@ function Track:is_locked(temporaryIsNotLocked)
     end
 end
 
+---この区間が、leverの進路の次の区間の予約解除を抑えていなければtrueを返します。
+---抑えるのは、leverの進路自身が、進路鎖錠か着点(過走防護中)として予約している間だけです。
+---他の進路の予約は見ません。見ると、先に解けた手前の区間を他の進路が予約したときに、着点の予約が残り続けます。
+---@param lever string
 ---@return boolean
-function Track:under_route_lock_b()
-    if self.bookDest == BookType.DestinationExpired then return true end
-    if self.bookDest == BookType.DestinationActive then return false end
-    if self.bookDest == BookType.RouteOver then return false end
-    return self.book == BookType.NoBook or self.book == BookType.Temporary
+function Track:under_route_lock_b(lever)
+    return not ((self.book == BookType.RouteLock and self.relatedLever == lever)
+        or (self.bookDest == BookType.DestinationActive and self.destRelatedLever == lever))
 end
 
 ---ポリモーフィズム的に取り扱う。ひとつ前のNtracsObjectを調べる。
 ---@param item string
+---@param lever string 予約を解こうとしている進路のてこ
 ---@param nt Ntracs
 ---@return boolean
-function CheckUnlockRouteLock(item, nt)
+function CheckUnlockRouteLock(item, lever, nt)
     if item == nil then return true end
     local item_obj = nt:get_track_may_nil(item) or nt:get_signal_may_nil(item)
-    return (item_obj and item_obj:under_route_lock_b()) or false
+    return (item_obj and item_obj:under_route_lock_b(lever)) or false
 end
 
 ---抽象軌道回路内に在線があればtrueを返却します
@@ -305,11 +321,11 @@ function Track:process(deltaTick, nt)
     self.timerOps = {}
 
     if self.book == BookType.RouteLock then
-        if (not self.short) and CheckUnlockRouteLock(self.beforeRouteLockItem, nt) then
+        if (not self.short) and CheckUnlockRouteLock(self.beforeRouteLockItem, self.relatedLever, nt) then
             self.book = BookType.NoBook
         end
     elseif self.book == BookType.Start then
-        if CheckUnlockRouteLock(self.beforeRouteLockItem, nt) then
+        if CheckUnlockRouteLock(self.beforeRouteLockItem, self.relatedLever, nt) then
             self.book = BookType.NoBook
         end
     elseif self.book == BookType.Temporary then
@@ -333,15 +349,15 @@ function Track:process(deltaTick, nt)
             end
         end
 
-        if (not self.short) and CheckUnlockRouteLock(self.destBeforeRouteLockItem, nt) then
+        if (not self.short) and CheckUnlockRouteLock(self.destBeforeRouteLockItem, self.destRelatedLever, nt) then
             self.bookDest = BookType.NoBook
         end
     elseif self.bookDest == BookType.DestinationExpired then
-        if (not self.short) and CheckUnlockRouteLock(self.destBeforeRouteLockItem, nt) then
+        if (not self.short) and CheckUnlockRouteLock(self.destBeforeRouteLockItem, self.destRelatedLever, nt) then
             self.bookDest = BookType.NoBook
         end
     elseif self.bookDest == BookType.RouteOver then
-        if (not self.short) and CheckUnlockRouteLock(self.destBeforeRouteLockItem, nt) then
+        if (not self.short) and CheckUnlockRouteLock(self.destBeforeRouteLockItem, self.destRelatedLever, nt) then
             self.bookDest = BookType.NoBook
         end
     end

@@ -169,6 +169,10 @@ function Signal:process(deltaTick, nt)
         self.HR or
         (baseOk and self.overrunLockFallback and self:isRouteLocked(nt))
 
+    if self.HyR then
+        nt:get_track(self.destination):restart_destination_timer(self.itemName, nt)
+    end
+
     self.nextAspect = self:updateCallback(nt, deltaTick)
     if not (self.HR or self.HyR) then
         self.nextAspect = 0

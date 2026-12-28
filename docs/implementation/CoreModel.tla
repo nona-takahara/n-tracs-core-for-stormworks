@@ -45,19 +45,20 @@ Dir(s) == Sg[s].dir
 -----------------------------------------------------------------------------
 (* TR: 軌道回路。前要素と予約解除 *)
 
-\* TR-01 [現状] サブ予約が「着点(過走防護解除)」の区間は、次の区間の予約解除を抑えない。
-\* TR-02 [現状] サブ予約が「着点(過走防護中)」か「過走防護」の区間は、次の区間の予約解除を抑える。
-\* TR-03 [現状] サブ予約がなく、メイン予約が「なし」か「仮予約」の区間は、次の区間の予約解除を抑えない。
-TrackReleased(r) ==
-    CASE r.sub = "DestinationExpired" -> TRUE
-      [] r.sub \in {"DestinationActive", "RouteOver"} -> FALSE
-      [] OTHER -> r.main \in {"NoBook", "Temporary"}
+\* TR-01 [現状] 次の区間の予約解除を抑えるのは、同じ進路の予約だけである。ほかの進路の予約は見ない。
+\* TR-02 [現状] メイン予約が、同じ進路の「進路鎖錠」の区間は、次の区間の予約解除を抑える。
+\* TR-03 [現状] サブ予約が、同じ進路の「着点(過走防護中)」の区間は、次の区間の予約解除を抑える。
+\*              「着点(過走防護解除)」になれば抑えない。
+TrackReleased(r, s) ==
+    ~ \/ r.main = "RouteLock" /\ r.mOwner = s
+      \/ r.sub = "DestinationActive" /\ r.sOwner = s
 
 \* TR-04 [現状] 前要素が信号てこなら、その ASR が扛上したら、予約解除を抑えない。
 \* TR-05 [現状] 前要素が開通てこなら、いつまでも予約解除を抑える。
 \* TR-06 [現状] 前要素が見つからなければ、いつまでも予約解除を抑える。
-PrevReleased(item, st) ==
-    CASE item \in Tracks -> TrackReleased(st.t[item])
+\* s は、予約を解こうとしている進路のてこ
+PrevReleased(item, s, st) ==
+    CASE item \in Tracks -> TrackReleased(st.t[item], s)
       [] item \in Signals /\ Sg[item].kind = "signal" -> st.g[item].ASR
       [] OTHER -> FALSE
 
@@ -67,8 +68,8 @@ PrevReleased(item, st) ==
 \* TR-11 [現状] 発点予約は、前要素である自てこが予約解除を抑えていなければ消える。発点の在線は問わない。
 \* TR-12 [現状] 仮予約は、予約したてこの入力が定位なら消える。
 ProcessMain(r, st) ==
-    IF \/ r.main = "RouteLock" /\ ~r.short /\ PrevReleased(r.mPrev, st)
-       \/ r.main = "Start" /\ PrevReleased(r.mPrev, st)
+    IF \/ r.main = "RouteLock" /\ ~r.short /\ PrevReleased(r.mPrev, r.mOwner, st)
+       \/ r.main = "Start" /\ PrevReleased(r.mPrev, r.mOwner, st)
        \/ r.main = "Temporary" /\ ~st.g[r.mOwner].input
     THEN ClearMain(r) ELSE r
 
@@ -80,7 +81,7 @@ ProcessSub(r, st) ==
     CASE r.sub = "DestinationActive" /\ r.short ->
             IF left < 0 THEN [r EXCEPT !.sub = "DestinationExpired", !.timer = -1]
                         ELSE [r EXCEPT !.timer = left]
-      [] r.sub # "NoBook" /\ ~r.short /\ PrevReleased(r.sPrev, st) -> ClearSub(r)
+      [] r.sub # "NoBook" /\ ~r.short /\ PrevReleased(r.sPrev, r.sOwner, st) -> ClearSub(r)
       [] OTHER -> r
 
 \* TR-16 [現状] 一つの区間では、メイン予約、サブ予約の順に処理する。
@@ -321,7 +322,12 @@ ProcessSignal(s, st0) ==
         HR == base /\ RouteLocked(s, st4) /\ OverrunProtected(s, st4)
         \* SG-16 [現状] HyR は、HR が扛上するか、フォールバックが有効で、共通の条件と進路の鎖錠が成立すれば扛上する。
         HyR == HR \/ (base /\ c.fallback /\ RouteLocked(s, st4))
-    IN  [st4 EXCEPT !.g[s] = [@ EXCEPT !.ASR = ASR, !.MSlR = MSlR, !.tick = tick,
+        \* SG-17 [現状] HyR が扛上している間は、自分の着点予約を「過走防護中」に戻し、タイマーも初期値に戻す。
+        \*              現示の前に、別の列車等が着点にいた時間を、停車に数えないためである。要求の S-10 と同じである。
+        st5 == IF HyR /\ st4.t[c.dest].sOwner = s /\ st4.t[c.dest].sub \in {"DestinationActive", "DestinationExpired"}
+               THEN [st4 EXCEPT !.t[c.dest] = [@ EXCEPT !.sub = "DestinationActive", !.timer = c.overrunTime]]
+               ELSE st4
+    IN  [st5 EXCEPT !.g[s] = [@ EXCEPT !.ASR = ASR, !.MSlR = MSlR, !.tick = tick,
                                       !.TSSlR = TSSlR, !.HR = HR, !.HyR = HyR]]
 
 -----------------------------------------------------------------------------
