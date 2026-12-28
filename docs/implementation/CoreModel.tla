@@ -300,10 +300,12 @@ ProcessSignal(s, st0) ==
         TSSlR == ~old.HR /\ ~old.ASR /\ entered
         timerEnd == old.MSlR /\ old.tick >= c.lockTime
         noApproach == All(c.approach, LAMBDA t : ~st3.t[t].short)
-        \* SG-08 [現状] ASR は、前の HR と今の ZR がともに落下し、次のどれかなら扛上する。
-        \*              接近なし、進入済み、すでに扛上、接近鎖錠の時素が満了。
+        \* SG-08 [現状] ASR は、扛上していれば、ZR が扛上し、かつ予約がそろったときに落下する。要求の Q-11 の仮の答えに合わせた。
+        \*              落下していれば、前の HR と今の ZR がともに落下し、次のどれかなら扛上する。
+        \*              接近なし、進入済み、接近鎖錠の時素が満了。
         \* SG-09 [疑義] 接近鎖錠の区間を設定しなければ、いつも「接近なし」になる。保留鎖錠にはならない。
-        ASR == ~old.HR /\ ~ZR /\ (noApproach \/ TSSlR \/ old.ASR \/ timerEnd)
+        ASR == IF old.ASR THEN ~(ZR /\ ReadyToCommit(s, st3))
+               ELSE ~old.HR /\ ~ZR /\ (noApproach \/ TSSlR \/ timerEnd)
         \* SG-10 [現状] MSlR(接近鎖錠の時素)は、HR、ZR、ASR がどれも落下し、未進入の間、扛上する。
         \*              進入すれば SG-07 と SG-08 で ASR が扛上するので、「未進入」の条件は外しても動きが変わらない。
         \* SG-11 [疑義] 実装には「時素が動作中でない、またはすでに扛上」という条件もあるが、いつも真で働かない。

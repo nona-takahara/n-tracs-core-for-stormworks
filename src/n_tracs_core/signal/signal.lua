@@ -105,11 +105,15 @@ function Signal:process(deltaTick, nt)
 
     -- ASRが扛上しているときだけ、この進路に関係する進路や転轍機が操作可能
     -- 「落下中は進路区分鎖錠を行う」と同義
-    -- ASR落下条件: 信号が進行 または 進路鎖錠した
+    -- ASR落下条件: 転てつ器が開通し、かつ進路を予約できた(仮。CoreRequirements.tla の Q-11。文献で確かめる)
     -- ASR扛上条件: 信号が停止 かつ 進路鎖錠不可能 のとき、接近なし or 進入済み or タイマー終了
-    self.ASR =
-        (not self.HR) and (not ZR) and
-        (self:isNoApproach(nt) or self.TSSlR or self.ASR or self:isTimerEnd())
+    if self.ASR then
+        self.ASR = not (ZR and self:isBookedTemporary(nt))
+    else
+        self.ASR =
+            (not self.HR) and (not ZR) and
+            (self:isNoApproach(nt) or self.TSSlR or self:isTimerEnd())
+    end
 
     -- 時素リレー動作は「特開平04-154475」にて、既存の回路で確認
     -- R接点：動作開始で落下
