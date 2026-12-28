@@ -145,10 +145,10 @@ function Signal:process(deltaTick, nt)
             routeLockBefore = track
         end
         nt:get_track(self.destination):book_destination(self.itemName, routeLockBefore, nt)
-        for _, track in ipairs(self.overrunLock) do
-            local t = nt:get_track(track)
-            if t:is_booked_temporary(self.itemName, nt) and not t:is_over_run_lock(self.itemName, nt) then
-                t:book_over_run(self.itemName, nt)
+        -- 過走余裕の区間は、すべて予約できるときだけ予約する(一部だけにはしない)
+        if self:isOverrunReady(nt) then
+            for _, track in ipairs(self.overrunLock) do
+                nt:get_track(track):book_over_run(self.itemName, nt)
             end
         end
     end
@@ -216,8 +216,15 @@ function Signal:isBookedTemporary(nt)
     if self.overrunLockFallback then
         return true
     end
+    return self:isOverrunReady(nt)
+end
+
+---過走余裕の区間を、すべて予約できるか(すでに自分で予約しているものを含む)
+---@param nt Ntracs
+---@return boolean
+function Signal:isOverrunReady(nt)
     for _, value in ipairs(self.overrunLock) do
-        if not nt:get_track(value):is_booked_temporary(self.itemName, nt) then
+        if not nt:get_track(value):is_ready_for_over_run(self.itemName, nt) then
             return false
         end
     end
@@ -242,13 +249,7 @@ function Signal:bookTemporary(nt)
         return
     end
 
-    local overrunReady = true
-    for _, value in ipairs(self.overrunLock) do
-        if not nt:get_track(value):is_ready_for_book_temporary(self.itemName, nt) then
-            overrunReady = false
-            break
-        end
-    end
+    local overrunReady = self:isOverrunReady(nt)
     if (not overrunReady) and (not self.overrunLockFallback) then
         return
     end
@@ -341,7 +342,7 @@ end
 ---@return boolean
 function Signal:isOverrunProtected(nt)
     for _, value in ipairs(self.overrunLock) do
-        if not nt:get_track(value):is_over_run_lock(self.itemName, nt) then
+        if not nt:get_track(value):is_over_run_lock(self.itemName) then
             return false
         end
     end

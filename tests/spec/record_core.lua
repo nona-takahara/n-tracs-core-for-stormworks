@@ -44,10 +44,12 @@ local function read(nt)
         local m, s = assert(bookName[t.book]), assert(bookName[t.bookDest])
         local none, hasPrev = m == "NoBook", m == "RouteLock" or m == "Start"
         local snone = s == "NoBook"
+        local over = {} -- 過走余裕の予約の持ち主。順序はてこの定義の順にそろえる
+        for _, g in ipairs(layout.levers) do if t.overRuns[g.id] then over[#over + 1] = g.id end end
         st.t[i] = { t.short or false, m, none and "" or t.relatedLever, none and 0 or t.direction,
             hasPrev and t.beforeRouteLockItem or "", s, snone and "" or t.destRelatedLever,
             snone and 0 or t.destDirection, snone and "" or t.destBeforeRouteLockItem,
-            s == "DestinationActive" and t.destTimer or -1 }
+            s == "DestinationActive" and t.destTimer or -1, over, t.wasShort or false, t.destOverran or false }
     end
     for i, g in ipairs(layout.levers) do
         local x = nt:get_signal(g.id)
@@ -67,6 +69,11 @@ local function write(nt, st)
         t.short, t.book, t.relatedLever, t.direction, t.beforeRouteLockItem = v[1], BookType[v[2]], v[3], v[4], v[5]
         t.bookDest, t.destRelatedLever, t.destDirection, t.destBeforeRouteLockItem, t.destTimer =
             BookType[v[6]], v[7], v[8], v[9], v[10]
+        t.overRuns, t.wasShort, t.destOverran = {}, v[12], v[13]
+        for _, id2 in ipairs(v[11]) do
+            local g = nt:get_signal(id2)
+            t.overRuns[id2] = { direction = g.direction, opening = g.name == "OpeningLever" }
+        end
     end
     for i, g in ipairs(layout.levers) do
         local x, v = nt:get_signal(g.id), st.g[i]

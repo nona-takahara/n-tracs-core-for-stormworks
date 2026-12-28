@@ -5,7 +5,7 @@ local t = {
     RouteLock         = 2, -- 進路鎖錠
     Start             = 3, -- 発点
     DestinationActive = 4, -- 着点（過走防護中）
-    RouteOver         = 5, -- 過走防護
+    -- 5 は欠番。過走余裕の予約は、Track.overRuns に持ち主ごとに持つ
     DestinationExpired = 6, -- 着点（過走防護解除）
 }
 return t

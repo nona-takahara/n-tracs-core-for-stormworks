@@ -260,6 +260,7 @@ local function resource_busy(self, station, res, lever)
         if t.book ~= BookType.NoBook and t.relatedLever ~= lever then return true end
         ---@diagnostic disable-next-line: invisible
         if t.bookDest ~= BookType.NoBook and t.destRelatedLever ~= lever then return true end
+        if t:is_over_run_of_other(lever) then return true end
     end
     return false
 end

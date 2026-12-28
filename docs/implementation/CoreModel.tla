@@ -28,8 +28,10 @@ None == ""
 
 (* 状態 st は、次の三つの組である。                                             *)
 (*   st.t[軌道回路] = [short, main, mOwner, mDir, mPrev,                       *)
-(*                     sub, sOwner, sDir, sPrev, timer]                      *)
-(*       main はメイン予約、sub はサブ予約、Owner は所有てこ、Dir は方向、         *)
+(*                     sub, sOwner, sDir, sPrev, timer, over, was, overran]  *)
+(*       over は過走余裕の予約を持つてこの集合、was は前の周期の在線、           *)
+(*       overran は着点に来た列車等が過走したこと                              *)
+(*       main はメイン予約、sub はサブ予約(着点)、Owner は所有てこ、Dir は方向、         *)
 (*       Prev は前要素 (自分の予約解除を抑えうる、一つ手前の要素)                  *)
 (*   st.g[てこ] = [input, ASR, MSlR, tick, TSSlR, HR, HyR]                    *)
 (*   st.w[転てつ器] = [K, W]    1=定位 -1=反位 0=不明・指令なし               *)
@@ -38,7 +40,7 @@ None == ""
 (* 軌道回路の予約を書き換える部品 *)
 
 ClearMain(r) == [r EXCEPT !.main = "NoBook", !.mOwner = None, !.mDir = 0, !.mPrev = None]
-ClearSub(r)  == [r EXCEPT !.sub = "NoBook", !.sOwner = None, !.sDir = 0, !.sPrev = None, !.timer = -1]
+ClearSub(r)  == [r EXCEPT !.sub = "NoBook", !.sOwner = None, !.sDir = 0, !.sPrev = None, !.timer = -1, !.overran = FALSE]
 
 Dir(s) == Sg[s].dir
 
@@ -75,19 +77,41 @@ ProcessMain(r, st) ==
 
 \* TR-13 [現状] 過走防護タイマーは、着点の軌道回路に在線している周期だけ減る。
 \* TR-14 [現状] タイマーが0を下回ると、着点予約は「過走防護中」から「過走防護解除」になる。0ちょうどでは変わらない。
-\* TR-15 [現状] 着点予約と過走防護予約は、自身に在線がなく、前要素が予約解除を抑えていなければ消える。タイマーの満了は待たない。
-ProcessSub(r, st) ==
-    LET left == r.timer - Delta IN
-    CASE r.sub = "DestinationActive" /\ r.short ->
-            IF left < 0 THEN [r EXCEPT !.sub = "DestinationExpired", !.timer = -1]
-                        ELSE [r EXCEPT !.timer = left]
-      [] r.sub # "NoBook" /\ ~r.short /\ PrevReleased(r.sPrev, r.sOwner, st) -> ClearSub(r)
-      [] OTHER -> r
+\* TR-15 [現状] 着点予約は、自身に在線がなく、前要素が予約解除を抑えていなければ消える。タイマーの満了は待たない。
+\* TR-17 [現状] ただし、着点に来た列車等が過走したら、着点に在線がなくても、タイマーを進め、切れるまで着点予約を残す。
+\*              要求の D-13 と同じである。過走し始めたとみなすのは、前の周期に着点に在線があり、自分が過走余裕として
+\*              予約している区間に在線が現れ、それが通過(PassedFrom)ではないときである。
+PassedFrom(x, t, s, st) ==
+    LET r == st.t[x]
+        Passed(b) == /\ Sg[b].start = t /\ Dir(b) = Dir(s)
+                     /\ (IF Sg[b].route = <<>> THEN Sg[b].dest ELSE Sg[b].route[1]) # x \/ st.g[b].HyR
+    IN  (r.main = "RouteLock" /\ Passed(r.mOwner)) \/ (r.sub # "NoBook" /\ Passed(r.sOwner))
+OverrunStarts(t, st) ==
+    LET s == st.t[t].sOwner IN
+    /\ st.t[t].was
+    /\ \E i \in DOMAIN Sg[s].overrun : LET x == Sg[s].overrun[i] IN
+        s \in st.t[x].over /\ st.t[x].short /\ ~st.t[x].was /\ ~PassedFrom(x, t, s, st)
+ProcessSub(t, st) ==
+    LET r0 == st.t[t]
+        active == r0.sub = "DestinationActive"
+        r1 == IF active /\ OverrunStarts(t, st) THEN [r0 EXCEPT !.overran = TRUE] ELSE r0
+        left == r1.timer - Delta
+        r == IF ~(active /\ (r1.short \/ r1.overran)) THEN r1
+             ELSE IF left < 0 THEN [r1 EXCEPT !.sub = "DestinationExpired", !.timer = -1, !.overran = FALSE]
+             ELSE [r1 EXCEPT !.timer = left]
+    IN  IF r.sub # "NoBook" /\ ~r.short /\ ~r.overran /\ PrevReleased(r.sPrev, r.sOwner, st) THEN ClearSub(r) ELSE r
 
-\* TR-16 [現状] 一つの区間では、メイン予約、サブ予約の順に処理する。
+IsOpening(s) == Sg[s].kind = "opening"
+\* TR-18 [現状] 過走余裕の予約は、持ち主ごとに、自身に在線がなく、持ち主の進路の着点が予約解除を抑えていなければ消える。
+\*              先の進路が同じ区間を予約しても消えない。開通てこの予約は、在線がなくなっても消えない。
+ProcessOver(r, st) ==
+    [r EXCEPT !.over = {s \in @ : IsOpening(s) \/ r.short \/ ~PrevReleased(Sg[s].dest, s, st)}]
+
+\* TR-16 [現状] 一つの区間では、メイン予約、着点予約、過走余裕の予約の順に処理する。
 ProcessTrack(t, st) ==
     LET a == [st EXCEPT !.t[t] = ProcessMain(@, st)]
-    IN  [a EXCEPT !.t[t] = ProcessSub(@, a)]
+        b == [a EXCEPT !.t[t] = ProcessSub(t, a)]
+    IN  [b EXCEPT !.t[t] = ProcessOver(@, b)]
 
 -----------------------------------------------------------------------------
 (* SW: 転てつ器 *)
@@ -96,11 +120,12 @@ ProcessTrack(t, st) ==
 \* SW-02 [現状] 関連区間にメイン予約があれば、WLR は落下し、転換できない。
 \* SW-03 [現状] 仮予約を転換不可に数えるのは、現場扱いの転てつ器と仮想方向分岐器だけである。
 \* SW-04 [現状] 着点予約がある区間は、メイン予約がなくても、転換できない。停車したとみなせたあとも含む。要求の S-06 に合わせた。
-\*              過走防護予約だけの区間は、転換を妨げない [疑義]。
+\*              進路の過走余裕の予約だけの区間も、転換できない。開通てこの予約は、転換を妨げない [疑義 Q-06]。
 Movable(w, st) ==
     \A t \in Sw[w].related :
         /\ ~st.t[t].short
         /\ st.t[t].sub \notin {"DestinationActive", "DestinationExpired"}
+        /\ \A s \in st.t[t].over : IsOpening(s)
         /\ st.t[t].main \in (IF Sw[w].site THEN {"NoBook"} ELSE {"NoBook", "Temporary"})
 
 \* SW-05 [現状] 転換指令 W は、WLR が扛上しているときだけ書き換える。落下しているときは何もしない。
@@ -120,14 +145,15 @@ SwitchesSet(s, st) == \A i \in DOMAIN Sg[s].switches :
 (* BK: 進路の予約 *)
 
 \* BK-01 [現状] 発点以外の区間は、メインが「なし」、自分の仮予約、同方向の発点予約のどれかで、
-\*              サブが「なし」か同方向の過走防護予約なら、予約できる。進路鎖錠区間は、BK-12 も満たす。
+\*              着点予約がなく、過走余裕の予約がすべて同方向なら、予約できる。進路鎖錠区間は、BK-12 も満たす。
+OverSameDir(s, r) == \A o \in r.over : Dir(o) = Dir(s)
 Ready(s, t, st) ==
     LET r == st.t[t] IN
     /\ \/ r.main = "NoBook"
        \/ r.main = "Temporary" /\ r.mOwner = s
        \/ r.main = "Start" /\ r.mDir = Dir(s)
-    /\ \/ r.sub = "NoBook"
-       \/ r.sub = "RouteOver" /\ r.sDir = Dir(s)
+    /\ r.sub = "NoBook"
+    /\ OverSameDir(s, r)
 
 \* BK-12 [現状] 進路鎖錠区間が、ほかのてこの発点予約になっている間は、仮予約も本予約もしない。
 \*              本予約は既存のメイン予約を上書きするので、その発点予約が消えてしまうためである。要求の S-04 に合わせた。
@@ -137,10 +163,11 @@ StartOfOther(s, t, st) == st.t[t].main = "Start" /\ st.t[t].mOwner # s
 \* BK-02 [現状] 発点は、メインが「なし」、自分の仮予約、自分の発点予約のどれかで、
 \*              サブが BK-03 を満たせば、予約できる。
 \* BK-03 [現状] 発点に使えるサブ予約は、「なし」、「過走防護解除」(方向を問わない)、
-\*              同方向の「過走防護中」である。
+\*              同方向の「過走防護中」である。過走余裕の予約は、すべて同方向でなければならない。
 StartSubOk(s, r) ==
-    \/ r.sub \in {"NoBook", "DestinationExpired"}
-    \/ r.sub = "DestinationActive" /\ r.sDir = Dir(s)
+    /\ OverSameDir(s, r)
+    /\ \/ r.sub \in {"NoBook", "DestinationExpired"}
+       \/ r.sub = "DestinationActive" /\ r.sDir = Dir(s)
 ReadyStart(s, t, st) ==
     LET r == st.t[t] IN
     /\ \/ r.main = "NoBook"
@@ -158,6 +185,20 @@ TemporaryAll(s, ts, st) ==
 
 All(ts, P(_)) == \A i \in DOMAIN ts : P(ts[i])
 
+\* BK-20 [現状] 過走余裕の区間は、次をすべて満たすか、すでに自分の過走余裕の予約があれば、予約できる。
+\*              メインが「なし」、自分の仮予約、同方向の発点予約、在線のない同方向の進路鎖錠のどれかである。
+\*              着点予約がないか、在線のない同方向の着点予約である。ほかの過走余裕の予約がすべて同方向である。
+ReadyOver(s, t, st) ==
+    LET r == st.t[t] IN
+    \/ s \in r.over
+    \/ /\ \/ r.main = "NoBook"
+          \/ r.main = "Temporary" /\ r.mOwner = s
+          \/ r.main = "Start" /\ r.mDir = Dir(s)
+          \/ r.main = "RouteLock" /\ r.mDir = Dir(s) /\ ~r.short
+       /\ r.sub = "NoBook" \/ (r.sDir = Dir(s) /\ ~r.short)
+       /\ OverSameDir(s, r)
+OverrunReady(s, st) == All(Sg[s].overrun, LAMBDA t : ReadyOver(s, t, st))
+
 \* BK-05 [現状] 仮予約は、発点、進路鎖錠区間、着点、過走防護区間がすべて予約できるときだけ、まとめて書く。
 \* BK-06 [現状] フォールバックが有効なら、過走防護区間が一つでも予約できないとき、
 \*              過走防護区間を除いて仮予約する。
@@ -166,18 +207,16 @@ BookTemporary(s, st) ==
         routeOk == /\ ReadyStart(s, c.start, st)
                    /\ All(c.route, LAMBDA t : Ready(s, t, st) /\ ~StartOfOther(s, t, st))
                    /\ Ready(s, c.dest, st)
-        overOk == All(c.overrun, LAMBDA t : Ready(s, t, st))
+        overOk == OverrunReady(s, st)
         path == <<c.start>> \o c.route \o <<c.dest>>
     IN  IF ~routeOk \/ (~overOk /\ ~c.fallback) THEN st
         ELSE TemporaryAll(s, path \o (IF overOk THEN c.overrun ELSE <<>>), st)
 
-\* BK-07 [現状] 本予約に進めるのは、各区間が、自分の仮予約、同方向の発点予約、同方向の過走防護予約の
-\*              どれかを持つときである。
+\* BK-07 [現状] 本予約に進めるのは、過走余裕を除く各区間が、自分の仮予約か、同方向の発点予約を持つときである。
 Booked(s, t, st) ==
     LET r == st.t[t] IN
     \/ r.main = "Temporary" /\ r.mOwner = s
     \/ r.main = "Start" /\ r.mDir = Dir(s)
-    \/ r.sub = "RouteOver" /\ r.sDir = Dir(s)
 
 \* BK-08 [現状] 発点は、自分の仮予約か発点予約、または BK-03 の「なし」以外のサブ予約があれば、本予約に進める。
 BookedStart(s, t, st) ==
@@ -185,13 +224,13 @@ BookedStart(s, t, st) ==
     \/ r.main \in {"Temporary", "Start"} /\ r.mOwner = s
     \/ r.sub # "NoBook" /\ StartSubOk(s, r)
 
-\* BK-09 [現状] フォールバックが有効なら、過走防護区間が仮予約できていなくても、本予約に進む。
+\* BK-09 [現状] フォールバックが有効なら、過走余裕の区間を予約できなくても(BK-20)、本予約に進む。
 ReadyToCommit(s, st) ==
     LET c == Sg[s] IN
     /\ BookedStart(s, c.start, st)
     /\ All(c.route, LAMBDA t : Booked(s, t, st) /\ ~StartOfOther(s, t, st))
     /\ Booked(s, c.dest, st)
-    /\ c.fallback \/ All(c.overrun, LAMBDA t : Booked(s, t, st))
+    /\ c.fallback \/ OverrunReady(s, st)
 
 \* BK-10 [現状] 発点の本予約は、自分の仮予約があるときだけ書く。前要素は自てこにする。
 CommitStart(s, t, st) ==
@@ -207,34 +246,27 @@ CommitRoute(s, ts, prev, st) ==
             [st EXCEPT !.t[Head(ts)] = [@ EXCEPT !.main = "RouteLock", !.mOwner = s,
                                                !.mDir = Dir(s), !.mPrev = prev]])
 
-\* BK-13 [現状] 着点予約はサブに書く。自分の仮予約は消し、同方向の発点予約は残す。
+\* BK-13 [現状] 着点予約はサブに書く。自分の仮予約は消し、同方向の発点予約は残す。開通てこの予約は消し、進路の過走余裕の予約は残す。
 \* BK-14 [現状] 着点予約を書くたびに、過走防護のタイマーは初期値に戻る。要求の S-09 と同じである。
 CommitDest(s, t, prev, st) ==
     LET r == st.t[t]
         m == IF r.main = "Temporary" /\ r.mOwner = s THEN ClearMain(r) ELSE r
     IN  [st EXCEPT !.t[t] = [m EXCEPT !.sub = "DestinationActive", !.sOwner = s, !.sDir = Dir(s),
-                                      !.sPrev = prev, !.timer = Sg[s].overrunTime]]
+                                      !.sPrev = prev, !.timer = Sg[s].overrunTime, !.overran = FALSE,
+                                      !.over = {o \in @ : ~IsOpening(o)}]]
 
-\* BK-15 [現状] 過走防護区間は、次のどれかで防護が成立する。自分の過走防護予約、
-\*              同方向の進路鎖錠(所有てこを問わない)、同方向の開通てこの予約。
-Protected(s, t, st) ==
-    LET r == st.t[t] IN
-    \/ r.sub = "RouteOver" /\ r.sOwner = s
-    \/ r.main = "RouteLock" /\ r.mDir = Dir(s)
-    \/ /\ r.sub = "RouteOver" /\ r.sDir = Dir(s)
-       /\ r.sOwner \in Signals /\ Sg[r.sOwner].kind = "opening"
+\* BK-15 [現状] 過走余裕の区間は、自分の過走余裕の予約があるときに限り、防護が成立する。要求の S-02 と同じである。
+Protected(s, t, st) == s \in st.t[t].over
 
-\* BK-16 [現状] 過走防護予約は、BK-07 を満たし、まだ防護が成立していない区間にだけ書く。前要素は着点にする。
-\* BK-17 [疑義] 過走防護予約を書いても、自分の仮予約はメインに残る。消えるのは、てこを定位に戻したあとである。
-RECURSIVE CommitOverrun(_, _, _)
-CommitOverrun(s, ts, st) ==
+\* BK-16 [現状] 過走余裕の予約は、すべての区間で BK-20 を満たすときに、まとめて書く。一部だけにはしない。
+\* BK-17 [現状] 過走余裕の予約を書くと、自分の仮予約は消える。
+RECURSIVE CommitOver(_, _, _)
+CommitOver(s, ts, st) ==
     IF ts = <<>> THEN st
-    ELSE LET t == Head(ts) IN
-         CommitOverrun(s, Tail(ts),
-            IF Booked(s, t, st) /\ ~Protected(s, t, st)
-            THEN [st EXCEPT !.t[t] = [@ EXCEPT !.sub = "RouteOver", !.sOwner = s, !.sDir = Dir(s),
-                                               !.sPrev = Sg[s].dest, !.timer = -1]]
-            ELSE st)
+    ELSE LET r == st.t[Head(ts)]
+             m == IF r.main = "Temporary" /\ r.mOwner = s THEN ClearMain(r) ELSE r
+         IN  CommitOver(s, Tail(ts), [st EXCEPT !.t[Head(ts)] = [m EXCEPT !.over = @ \cup {s}]])
+CommitOverrun(s, ts, st) == IF OverrunReady(s, st) THEN CommitOver(s, ts, st) ELSE st
 
 \* BK-18 [現状] 本予約は、発点、進路鎖錠区間、着点、過走防護区間の順に書く。
 Commit(s, st) ==
@@ -332,7 +364,7 @@ ProcessSignal(s, st0) ==
         \* SG-17 [現状] HyR が扛上している間は、自分の着点予約を「過走防護中」に戻し、タイマーも初期値に戻す。
         \*              現示の前に、別の列車等が着点にいた時間を、停車に数えないためである。要求の S-10 と同じである。
         st5 == IF HyR /\ st4.t[c.dest].sOwner = s /\ st4.t[c.dest].sub \in {"DestinationActive", "DestinationExpired"}
-               THEN [st4 EXCEPT !.t[c.dest] = [@ EXCEPT !.sub = "DestinationActive", !.timer = c.overrunTime]]
+               THEN [st4 EXCEPT !.t[c.dest] = [@ EXCEPT !.sub = "DestinationActive", !.timer = c.overrunTime, !.overran = FALSE]]
                ELSE st4
     IN  [st5 EXCEPT !.g[s] = [@ EXCEPT !.ASR = ASR, !.MSlR = MSlR, !.tick = tick,
                                       !.TSSlR = TSSlR, !.HR = HR, !.HyR = HyR]]
@@ -351,17 +383,15 @@ ProcessDirection(s, st) ==
 -----------------------------------------------------------------------------
 (* OP: 開通てこ。今の実装は誤りとされている (Q-06) *)
 
-\* OP-01 [疑義 Q-06] 対象区間のサブ予約が「なし」か、自分の過走防護予約なら、過走防護予約を書く。
-\*                   メイン予約と在線は確かめない。前要素を自分にするので、自然には解けない。
+\* OP-01 [疑義 Q-06] 対象区間に着点予約がなく、過走余裕の予約がすべて同方向なら、過走余裕の予約を書く。
+\*                   メイン予約と在線は確かめない。自然には解けない (TR-18)。
 RECURSIVE ProcessOpening(_, _, _)
 ProcessOpening(s, ts, st) ==
     IF ts = <<>> THEN st
-    ELSE LET t == Head(ts)
-             r == st.t[t]
+    ELSE LET r == st.t[Head(ts)]
          IN ProcessOpening(s, Tail(ts),
-              IF r.sub = "NoBook" \/ (r.sub = "RouteOver" /\ r.sOwner = s)
-              THEN [st EXCEPT !.t[t] = [@ EXCEPT !.sub = "RouteOver", !.sOwner = s, !.sDir = Dir(s),
-                                                 !.sPrev = s, !.timer = -1]]
+              IF r.sub = "NoBook" /\ OverSameDir(s, r)
+              THEN [st EXCEPT !.t[Head(ts)].over = @ \cup {s}]
               ELSE st)
 
 -----------------------------------------------------------------------------
@@ -400,7 +430,7 @@ ApplyMoves(xs, st) == IF xs = <<>> THEN st
 \*              K は SG-04 だけが見る。
 Before(in, st) ==
     [st EXCEPT
-        !.t = [t \in Tracks |-> [st.t[t] EXCEPT !.short = in.short[t]]],
+        !.t = [t \in Tracks |-> [st.t[t] EXCEPT !.short = in.short[t], !.was = st.t[t].short]],
         !.w = [w \in Switches |->
                  IF Sw[w].virtual THEN [K |-> IF SyncVirtual THEN st.w[w].W ELSE st.w[w].K, W |-> st.w[w].W]
                                   ELSE [K |-> in.K[w], W |-> 0]]]
@@ -420,7 +450,8 @@ Allowed(st, in) ==
 
 \* CY-06 [現状] 初めは、信号てこの ASR だけが扛上し、ほかのリレーは落下している。予約と転換指令はなく、開通方向は不明である。
 InitTrack == [short |-> FALSE, main |-> "NoBook", mOwner |-> None, mDir |-> 0, mPrev |-> None,
-              sub |-> "NoBook", sOwner |-> None, sDir |-> 0, sPrev |-> None, timer |-> -1]
+              sub |-> "NoBook", sOwner |-> None, sDir |-> 0, sPrev |-> None, timer |-> -1,
+              over |-> {}, was |-> FALSE, overran |-> FALSE]
 InitState ==
     [t |-> [t \in Tracks |-> InitTrack],
      g |-> [s \in Signals |-> [input |-> FALSE, ASR |-> Sg[s].kind = "signal", MSlR |-> FALSE,
