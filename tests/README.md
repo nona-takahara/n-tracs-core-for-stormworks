@@ -120,9 +120,10 @@ PR では、CI(`.github/workflows/spec.yml`)が `test:spec` と `test:requiremen
 | 〃 | `repro_area_search.lua` | 車軸からの在線の検知。適合検査は、在線を場面の表から与える |
 | 〃 | `repro_send_rule.lua`、`repro_send_rule_empty.lua` | エリアのコールバックと、その生成。適合検査は動かさない |
 | 〃 | `repro_web_ctc.lua` | Web CTC の通信とコマンド。適合検査は動かさない |
+| 〃 | `repro_auto_reset.lua` | てこの自動復位。要求にないので、`test:requirements` では直接確かめられない |
 | `tests/covered/`(`pnpm test:covered`) | `repro_hokko_horuto.lua` | 掘戸線の単線区間の進路。N-TRACS のロジックだけを見るので、適合検査で足りる |
 
-`repro_hokko_horuto.lua` は、2026-12-28 に、Lua をわざと壊して確かめた。このテストが失敗する壊し方6通り(進入の判定を逆にする、自動復位をやめる、信号制御区間の在線を見ない、進入を検知しない、転てつ器の鎖錠を認めない、総括制御を伝えない)を、`test:spec` も `test:requirements` もすべて見つけた。ただし、てこの自動復位は要求にないので、`test:requirements` は、そのために起きるほかの食い違い(S-06 など)で見つけている。
+`repro_hokko_horuto.lua` は、2026-12-28 に、Lua をわざと壊して確かめた。このテストが失敗する壊し方6通り(進入の判定を逆にする、自動復位をやめる、信号制御区間の在線を見ない、進入を検知しない、転てつ器の鎖錠を認めない、総括制御を伝えない)を、`test:spec` も `test:requirements` もすべて見つけた。ただし、てこの自動復位は要求にないので、`test:requirements` は、そのために起きるほかの食い違い(S-06 など)で見つけている。自動復位は `repro_auto_reset.lua` に切り出し、`pnpm test` で確かめる。
 
 `tests/covered/` のテストは、フルテストにも含めない。新しいテストを足す前に、適合検査で見つかるかを確かめる([検証指針](../docs/implementation/verification-policy.md)の「N-TRACS の Lua を直す手順」)。
 
