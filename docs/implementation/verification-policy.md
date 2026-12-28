@@ -1,8 +1,8 @@
 # N-TRACS Core の検証指針
 
-[文書一覧](../README.md) · [Core の要求（正本）](CoreRequirements.tla) · [Core の規則の一覧](CoreModel.tla)
+[文書一覧](../README.md) · [Core の要求（正本）](../requirements/CoreRequirements.tla) · [Core の規則の一覧](CoreModel.tla)
 
-Core が守るべき要求を実装とは別に書き、TLA+ のモデルと Lua の実コードの両方を、同じ要求で検査する。要求の正本は [CoreRequirements.tla](CoreRequirements.tla) だけとする。
+Core が守るべき要求を実装とは別に書き、TLA+ のモデルと Lua の実コードの両方を、同じ要求で検査する。要求の正本は [CoreRequirements.tla](../requirements/CoreRequirements.tla) だけとする。
 
 ## 三つの役割
 

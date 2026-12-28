@@ -1,6 +1,6 @@
 # N-TRACS 仕様詳解（参照停止）
 
-> **この文書は参照を停止しました。** Core が守るべきことの正本は [Core の要求](docs/implementation/CoreRequirements.tla) だけです。
+> **この文書は参照を停止しました。** Core が守るべきことの正本は [Core の要求](docs/requirements/CoreRequirements.tla) だけです。
 > 以下は、ある時点の実装の動きを記録した資料です。要求の根拠にせず、更新もしません。要求への移行が終わったら削除します。
 > 経緯と削除の条件は [検証指針](docs/implementation/verification-policy.md#重複する文書の破棄) にあります。
 

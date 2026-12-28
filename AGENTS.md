@@ -46,7 +46,7 @@ Windows 側の `pnpm` を使います。npm は使いません。
 - **TrafficDirectionSwitch**（`switch/traffic_direction_switch.lua`）: 単線の双方向制御に使う、ソフトウェア上の仮想レジスタ。W は tick をまたいで保持し、K は W に従う（物理的な応答はない）
 - **TrafficDirectionLever**（`signal/traffic_direction_lever.lua`）: 単線の運転方向を決めるてこ。反位が出し側、定位が受け側
 
-Core が守るべきことの正本は `docs/implementation/CoreRequirements.tla` だけです。未決事項も同じファイルにあります。今の実装の規則は `docs/implementation/CoreModel.tla` に写してあります（正しさの根拠ではありません）。検証の進め方は `docs/implementation/verification-policy.md` にあります。`SPEC_CORE.md` は参照を停止した過去の資料なので、仕様の根拠にしません。
+Core が守るべきことの正本は `docs/requirements/CoreRequirements.tla` だけです。未決事項も同じファイルにあります。今の実装の規則は `docs/implementation/CoreModel.tla` に写してあります（正しさの根拠ではありません）。検証の進め方は `docs/implementation/verification-policy.md` にあります。`SPEC_CORE.md` は参照を停止した過去の資料なので、仕様の根拠にしません。
 
 `CoreRequirements.tla` の `Slack`（T-01〜T-03 で許す遅れ）の値は、TLA+ では事前に決めません。実装を T-01〜T-03 と照合したときは、今の実装が満たせる `Slack` の最小値（tick）を求めて報告します。
 

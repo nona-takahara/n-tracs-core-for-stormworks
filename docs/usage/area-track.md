@@ -1,6 +1,6 @@
 # area_track リファレンス
 
-[文書一覧](../README.md) · [Core の要求](../implementation/CoreRequirements.tla)
+[文書一覧](../README.md) · [Core の要求](../requirements/CoreRequirements.tla)
 
 Area の形状と軌道回路との対応は、宗弥急行の路線データです。Soya Bridge がこのデータと軸の位置から在線を判定し、Core には論理軌道回路の在線情報を渡します。Core 自体は Area の形状を扱いません。 [構成と分離方針](../implementation/architecture.md) も参照してください。
 

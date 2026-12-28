@@ -1,6 +1,6 @@
 # Soya Bridgeの実装
 
-[文書一覧](../README.md) · [構成と分離方針](architecture.md) · [Core の要求](CoreRequirements.tla)
+[文書一覧](../README.md) · [構成と分離方針](architecture.md) · [Core の要求](../requirements/CoreRequirements.tla)
 
 Soya Bridge は、宗弥急行の設定と Stormworks の観測・出力を Core に接続する。実装は [src/n_tracs_soyabridge/](../../src/n_tracs_soyabridge/) にあり、ARC は現在 [src/n_tracs_arc/](../../src/n_tracs_arc/) にある。
 

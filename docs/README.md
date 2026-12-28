@@ -2,7 +2,17 @@
 
 [プロジェクトの README](../README.md) に戻る。
 
-文書は、実装を変更するためのものと、利用・`res` の設定を書き換えるためのものに分けています。目的に応じて、次の一覧から参照してください。
+文書は、Core が守るべき要求、実装を変更するためのもの、利用・`res` の設定を書き換えるためのものに分けています。目的に応じて、次の一覧から参照してください。
+
+## 要求（requirements）
+
+Core が守るべきことを、実装とは別に書いています。今の Lua の動きは、要求の根拠にしません。
+
+| 文書 | 内容 |
+|---|---|
+| [Core の要求](requirements/CoreRequirements.tla) | Core が守るべきことの唯一の正本。未決事項を含む |
+| [要求の抽象モデル](requirements/CoreLogic.tla) | 要求の条件どうしが矛盾しないかを調べるモデル。要求でも、Lua の写しでもない。実行方法も書いてある |
+| [抽象モデルの配線](requirements/CoreLogicCheck.tla) | 抽象モデルを動かす小さな配線。同じ場所の `.cfg` が、場面ごとの設定 |
 
 ## 実装・検査（implementation）
 
@@ -11,7 +21,6 @@ Core・Soya Bridge・ARCの内部処理、ジェネレータ、実行環境と�
 | 文書 | 内容 |
 |---|---|
 | [構成と分離方針](implementation/architecture.md) | Core・Soya Bridge・宗弥急行の設定データの責務と現在の結び付き |
-| [Core の要求](implementation/CoreRequirements.tla) | Core が守るべきことの唯一の正本。未決事項を含む |
 | [Core の規則の一覧](implementation/CoreModel.tla) | 今の実装の動きを写した規則。残す・削る・変えるの判断に使う |
 | [Core の検証指針](implementation/verification-policy.md) | 要求・モデル・Lua の検査方法、モデルの境界、文書の破棄 |
 | [Soya Bridge](implementation/soya-bridge.md) | ゲーム内の設備とCoreの接続、現在のアドオンの実行周期 |

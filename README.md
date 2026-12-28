@@ -40,7 +40,7 @@ N-TRACS Soya Express Wayside Signals は、Stormworks Lua with LifeBoatAPI 用�
 
 - [構成と分離方針](docs/implementation/architecture.md)：Core、Soya Bridge、宗弥急行の設定データの責務
 - [ドキュメント一覧](docs/README.md)：設定・ARC・Area の送信ルール・Lua 実行環境
-- [Core の要求](docs/implementation/CoreRequirements.tla)：Core が守るべきことの正本
+- [Core の要求](docs/requirements/CoreRequirements.tla)：Core が守るべきことの正本
 - [Core の検証指針](docs/implementation/verification-policy.md)：要求の検査方法とモデルの境界
 - [テストの実行と書き方](tests/README.md)
 
