@@ -1,4 +1,5 @@
 // tests/repro_*.lua をすべて実行し、まとめて結果を表示します。
+// 引数でフォルダーを渡すと、その中の repro_*.lua を実行します(pnpm test:covered は tests/covered)。
 //
 // 実行方法: pnpm test
 // (pretest で node tests/gen_res.js が自動実行され、本番データから
@@ -12,13 +13,13 @@ const { spawnSync } = require("child_process");
 
 process.chdir(path.join(__dirname, ".."));
 
-const dir = "tests";
+const dir = process.argv[2] || "tests";
 const files = fs.readdirSync(dir)
     .filter((f) => /^repro_.*\.lua$/.test(f))
     .sort();
 
 if (files.length === 0) {
-    console.log("tests/repro_*.lua が見つかりませんでした。");
+    console.log(`${dir}/repro_*.lua が見つかりませんでした。`);
     process.exit(0);
 }
 

@@ -101,21 +101,27 @@ function Signal:process(deltaTick, nt)
         self:bookTemporary(nt)
     end
     -- バックチェックは仮予約機能で代用
-    self.TSSlR = not (self.HR or self.ASR) and self:isEnterRoute(nt)
+    -- 警戒信号も進行を指示する信号なので、「信号が停止」はHRではなくHyR(HRを含む)で見る
+    self.TSSlR = not (self.HyR or self.ASR) and self:isEnterRoute(nt)
 
     -- ASRが扛上しているときだけ、この進路に関係する進路や転轍機が操作可能
     -- 「落下中は進路区分鎖錠を行う」と同義
-    -- ASR落下条件: 信号が進行 または 進路鎖錠した
+    -- ASR落下条件: 転てつ器が開通し、かつ進路を予約できた(仮。CoreRequirements.tla の Q-11。文献で確かめる)
     -- ASR扛上条件: 信号が停止 かつ 進路鎖錠不可能 のとき、接近なし or 進入済み or タイマー終了
-    self.ASR =
-        (not self.HR) and (not ZR) and
-        (self:isNoApproach(nt) or self.TSSlR or self.ASR or self:isTimerEnd())
+    local wasASR = self.ASR
+    if self.ASR then
+        self.ASR = not (ZR and self:isBookedTemporary(nt))
+    else
+        self.ASR =
+            (not self.HyR) and (not ZR) and
+            (self:isNoApproach(nt) or self.TSSlR or self:isTimerEnd())
+    end
 
     -- 時素リレー動作は「特開平04-154475」にて、既存の回路で確認
     -- R接点：動作開始で落下
     -- N接点：動作完了で扛上
     self.MSlR =
-        (not self.HR) and
+        (not self.HyR) and
         (not ZR) and
         (not self.ASR) and
         (not self:isEnterRoute(nt)) and
@@ -127,7 +133,8 @@ function Signal:process(deltaTick, nt)
         self.timerTick = 0
     end
 
-    if (not self.ASR) and self:isBookedTemporary(nt) then
+    -- すでに本予約した進路は、書き直さない。過走余裕の予約を足すのは、下の昇格のときだけにする
+    if (not self.ASR) and self:isBookedTemporary(nt) and (wasASR or not self:isRouteLocked(nt)) then
         nt:get_track(self.startTrack):book_start(self.itemName, nt)
         -- routeLockの前段(beforeRouteLockItem)に発点トラック(self.startTrack)を使ってはならない。
         -- 発点トラックが前の進路の着点でもある場合(同一トラックが着点→発点)、前の進路の
@@ -141,10 +148,10 @@ function Signal:process(deltaTick, nt)
             routeLockBefore = track
         end
         nt:get_track(self.destination):book_destination(self.itemName, routeLockBefore, nt)
-        for _, track in ipairs(self.overrunLock) do
-            local t = nt:get_track(track)
-            if t:is_booked_temporary(self.itemName, nt) and not t:is_over_run_lock(self.itemName, nt) then
-                t:book_over_run(self.itemName, nt)
+        -- 過走余裕の区間は、すべて予約できるときだけ予約する(一部だけにはしない)
+        if self:isOverrunReady(nt) then
+            for _, track in ipairs(self.overrunLock) do
+                nt:get_track(track):book_over_run(self.itemName, nt)
             end
         end
     end
@@ -157,6 +164,13 @@ function Signal:process(deltaTick, nt)
         (not self.ASR) and
         self:isNoShort(nt)
 
+    -- 警戒信号からの昇格: 過走余裕の区間をすべて予約できるようになったら、予約に足してHRを扛上させる
+    if baseOk and self.overrunLockFallback and self:isRouteLocked(nt) and self:isOverrunReady(nt) then
+        for _, track in ipairs(self.overrunLock) do
+            nt:get_track(track):book_over_run(self.itemName, nt)
+        end
+    end
+
     -- HR(信号扛上リレー)は、signal.tomlに記載された過走防護区間(overrunLock)が
     -- 全て予約できている場合にのみtrueになる(overrunLockFallbackの有無に関わらず、
     -- 元のisLockedの定義から一切緩めない)。
@@ -168,6 +182,10 @@ function Signal:process(deltaTick, nt)
     self.HyR =
         self.HR or
         (baseOk and self.overrunLockFallback and self:isRouteLocked(nt))
+
+    if self.HyR then
+        nt:get_track(self.destination):restart_destination_timer(self.itemName, nt)
+    end
 
     self.nextAspect = self:updateCallback(nt, deltaTick)
     if not (self.HR or self.HyR) then
@@ -197,7 +215,8 @@ function Signal:isBookedTemporary(nt)
         return false
     end
     for _, value in ipairs(self.routeLock) do
-        if not nt:get_track(value):is_booked_temporary(self.itemName, nt) then
+        local track = nt:get_track(value)
+        if track:is_start_of_other(self.itemName) or not track:is_booked_temporary(self.itemName, nt) then
             return false
         end
     end
@@ -207,8 +226,15 @@ function Signal:isBookedTemporary(nt)
     if self.overrunLockFallback then
         return true
     end
+    return self:isOverrunReady(nt)
+end
+
+---過走余裕の区間を、すべて予約できるか(すでに自分で予約しているものを含む)
+---@param nt Ntracs
+---@return boolean
+function Signal:isOverrunReady(nt)
     for _, value in ipairs(self.overrunLock) do
-        if not nt:get_track(value):is_booked_temporary(self.itemName, nt) then
+        if not nt:get_track(value):is_ready_for_over_run(self.itemName, nt) then
             return false
         end
     end
@@ -224,7 +250,8 @@ function Signal:bookTemporary(nt)
         return
     end
     for _, value in ipairs(self.routeLock) do
-        if not nt:get_track(value):is_ready_for_book_temporary(self.itemName, nt) then
+        local track = nt:get_track(value)
+        if track:is_start_of_other(self.itemName) or not track:is_ready_for_book_temporary(self.itemName, nt) then
             return
         end
     end
@@ -232,13 +259,7 @@ function Signal:bookTemporary(nt)
         return
     end
 
-    local overrunReady = true
-    for _, value in ipairs(self.overrunLock) do
-        if not nt:get_track(value):is_ready_for_book_temporary(self.itemName, nt) then
-            overrunReady = false
-            break
-        end
-    end
+    local overrunReady = self:isOverrunReady(nt)
     if (not overrunReady) and (not self.overrunLockFallback) then
         return
     end
@@ -331,7 +352,7 @@ end
 ---@return boolean
 function Signal:isOverrunProtected(nt)
     for _, value in ipairs(self.overrunLock) do
-        if not nt:get_track(value):is_over_run_lock(self.itemName, nt) then
+        if not nt:get_track(value):is_over_run_lock(self.itemName) then
             return false
         end
     end

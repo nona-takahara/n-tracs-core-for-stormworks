@@ -6,7 +6,8 @@ EXTENDS CoreModel, CoreLuaData
 At(seq, x) == CHOOSE i \in DOMAIN seq : seq[i] = x
 
 DecT(v) == [short |-> v[1], main |-> v[2], mOwner |-> v[3], mDir |-> v[4], mPrev |-> v[5],
-            sub |-> v[6], sOwner |-> v[7], sDir |-> v[8], sPrev |-> v[9], timer |-> v[10]]
+            sub |-> v[6], sOwner |-> v[7], sDir |-> v[8], sPrev |-> v[9], timer |-> v[10],
+            over |-> {v[11][i] : i \in DOMAIN v[11]}, was |-> v[12], overran |-> v[13]]
 DecG(v) == [input |-> v[1], ASR |-> v[2], MSlR |-> v[3], tick |-> v[4], TSSlR |-> v[5],
             HR |-> v[6], HyR |-> v[7]]
 Dec(v) == [t |-> [t \in Tracks |-> DecT(v[1][At(cTrackSeq, t)])],

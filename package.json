@@ -8,6 +8,8 @@
     "build": "node index.js",
     "pretest": "node tests/gen_res.js",
     "test": "node tests/run_all.js",
+    "pretest:covered": "node tests/gen_res.js",
+    "test:covered": "node tests/run_all.js tests/covered",
     "test:minify-diff": "node tests/heavy/diff_minified.js",
     "test:spec": "node tests/spec/run.js",
     "test:requirements": "node tests/spec/run_requirements.js",

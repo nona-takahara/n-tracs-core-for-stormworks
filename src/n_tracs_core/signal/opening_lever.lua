@@ -1,8 +1,7 @@
 -- N-TRACS Core [Opening Lever] 開通てこ
 -- 信号を現示せず、過走防護区間のデフォルト開通方向をTOML固定であらかじめ宣言します。
--- 実際にこの区間を進路(route_lock/destination)として使う信号機の本予約によって自然に明け渡されますが、
--- この区間を過走防護区間(overrun_lock)として使うだけの信号機には、所有権を奪われません
--- (Track:is_over_run_lockの拡張により、方向一致だけで保護成立とみなされるため)。
+-- この区間を着点(destination)として使う信号機の本予約には明け渡します。
+-- この区間を過走防護区間(overrun_lock)として使う信号機とは、方向が同じなら重ねて予約します。
 
 local NtracsObject = require("src.n_tracs_core.n_tracs_object")
 local SignalBase = require("src.n_tracs_core.signal.signal_base")
@@ -31,7 +30,7 @@ end
 function OpeningLever:process(deltaTick, nt)
     for _, trackName in ipairs(self.overrunLock) do
         local track = nt:get_track(trackName)
-        if track:is_claimable_for_opening(self.itemName) then
+        if track:is_claimable_for_opening(self.itemName, nt) then
             track:book_opening(self.itemName, nt)
         end
     end
@@ -44,12 +43,6 @@ end
 ---@return boolean
 function OpeningLever:under_route_lock_b()
     return false
-end
-
----このてこが開通てこであることを示します
----@return boolean
-function OpeningLever:is_opening_lever()
-    return true
 end
 
 return OpeningLever

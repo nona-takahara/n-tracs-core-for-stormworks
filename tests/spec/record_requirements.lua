@@ -222,8 +222,9 @@ function Sim:record()
         if t.book == BookType.Start or t.book == BookType.RouteLock then add(t.relatedLever, id)
         else assert(t.book == BookType.NoBook or t.book == BookType.Temporary, "知らない予約種別") end
         if t.bookDest == BookType.DestinationActive or t.bookDest == BookType.DestinationExpired
-            or t.bookDest == BookType.RouteOver then add(t.destRelatedLever, id)
+            or (BookType.RouteOver and t.bookDest == BookType.RouteOver) then add(t.destRelatedLever, id)
         else assert(t.bookDest == BookType.NoBook, "知らない予約種別") end
+        for owner in pairs(t.overRuns or {}) do add(owner, id) end -- 以前の Lua には overRuns がなく、RouteOver で持つ
     end
     local function pick(keys, f)
         local out = {}
