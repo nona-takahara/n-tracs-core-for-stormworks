@@ -47,6 +47,7 @@ Two(a, b) == INSTANCE CoreRequirements WITH Routes <- {a, b}, AutoSignals <- {}
 \* 手で扱う実物の転てつ器は、指令では動かないので、E-04 (指令の方向にだけ転換する) をかけない。
 \* 代わりに、N-TRACS の鎖錠情報で鎖錠されていれば転換できないものとして、記録係が動かす
 Moved     == INSTANCE CoreRequirements WITH Switches <- Switches \ cManual
+OneAuto(a) == INSTANCE CoreRequirements WITH Routes <- {}, AutoSignals <- {a}
 None      == INSTANCE CoreRequirements WITH Routes <- {}
 Live      == {r \in Routes : hold[r] # {} \/ approach[r] \/ Shown(r) \/ lever[r]}
 
@@ -72,7 +73,7 @@ StepReport ==
     /\ P1aStep \/ Say("P-1a/step", n', {r \in Routes : ~One(r)!P1aStep})
     /\ P1b     \/ Say("P-1b", n', {r \in Routes : ~One(r)!P1b})
     /\ P4Step  \/ Say("P-4/step", n', {r \in Routes : ~One(r)!P4Step})
-    /\ S03     \/ Say("S-03", n', {a \in AutoSignals : autoGo'[a] # (SwitchesSet(a)' /\ ControlClear(a)')})
+    /\ S03     \/ Say("S-03", n', {a \in AutoSignals : ~OneAuto(a)!S03})
     /\ S06     \/ Say("S-06", n', <<{r \in Routes : ~One(r)!S06}, cmd'>>)
     \* 2つ目は、接近鎖錠が始まったのに、予約がそろっていない進路
     /\ S07     \/ Say("S-07", n', <<{r \in Routes : ~One(r)!S07}, {r \in Routes : Locking(r) /\ ~(Body(r) \subseteq hold'[r])}>>)
@@ -106,9 +107,10 @@ LuaNext ==
     /\ n < Len(Rows(tr)) /\ n' = n + 1 /\ tr' = tr
     /\ LoadNext(Rows(tr)[n + 1])
     /\ Monitors
-    \* Slack を測る。判定は T の式で行う (--slack)。T-01 は、過走余裕の予約が残っているのに時素を過ぎた時間、
+    \* --slack=measure のときだけ Slack を測る。判定は T の式で行う。T-01 は、過走余裕の予約が残っているのに時素を過ぎた時間、
     \* T-02 は、てこが定位のまま続いた時間の、時素からのはみ出し、T-03 は、進入のあとに接近鎖錠が続いた時間
-    /\ peak' = << Higher(peak[1], [r \in Routes |->
+    /\ peak' = IF Slack # cMeasure THEN peak ELSE
+               << Higher(peak[1], [r \in Routes |->
                       IF ~approach'[r] /\ \E t \in hold'[r] \cap Overrun[r] : ~occ'[t] THEN dwell'[r] - OverrunTime[r] ELSE 0]),
                   Higher(peak[2], [r \in Routes |-> waited'[r] - LockTime[r]]),
                   Higher(peak[3], passed') >>

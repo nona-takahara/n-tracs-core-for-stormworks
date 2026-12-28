@@ -8,7 +8,8 @@
 //   経過      --show=<番号か場面名の一部>  前回の記録から、場面の経過を表示する(検査はしない)
 //             --show   検査のあとに、食い違いのあった場面の経過を3つまで表示する
 //   写し方    --virtual=start|end、--lock=asr|booked  決まっていない写し方(RequirementsLuaCheck.tla を参照)
-//   Slack     --slack=<tick>  T-01〜T-03 をこの値で判定する。省くと、満たせる最小値を測る
+//   Slack     --slack=<tick>  T-01〜T-03 をこの値で判定する。省くと、下の SLACK_LIMIT で判定する
+//             --slack=measure  判定せず、満たせる最小値を測る
 //   場所      --work=<記録と出力の置き場>   --src=<Lua を探す場所>
 // 食い違いがあれば終了コード1。記録と出力は temp/ に残る。
 const fs = require("fs");
@@ -31,8 +32,13 @@ for (const a of process.argv.slice(2)) {
 }
 const virtual = opt("virtual", "start");
 const lock = opt("lock", "asr");
-const slack = opt("slack", "");
 const small = flag("layouts") || opt("layout", "") !== "";
+// Slack の上限 (tick)。測った最小値 + 10。2026-12-28 の最小値は、本番の配線が 12 (T-02)、小さな配線が 18 (T-01)。
+// 測り直したら、ここを直す
+const SLACK_LIMIT = small ? 28 : 22;
+const measure = opt("slack", "") === "measure";
+const slack = measure ? "" : opt("slack", String(SLACK_LIMIT));
+if (!measure && !/^\d+$/.test(slack)) { console.log(`--slack は tick の数か measure: ${slack}`); process.exit(2); }
 const work = path.resolve(opt("work", path.join(root, "temp", small ? "requirements-layouts" : "requirements")));
 const src = path.resolve(opt("src", root)); // 検査の能力を確かめるとき、壊した写しを渡す
 
