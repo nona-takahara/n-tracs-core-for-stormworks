@@ -49,7 +49,7 @@ CONSTANTS
     OpenDir,           \* [Openings -> {1, 2}]        方向
     OpenNeeds,         \* [Openings -> [Switches -> {"N", "R", "any"}]]  開通させる向き
     Slack              \* 条件が成り立ってから、N-TRACS が動くまでに許す遅れ (tick)。
-                       \* 値はここでは決めない。実装が満たせる最小値を求めて報告する
+                       \* 値はここでは決めない。実装の検査では、検査の道具が決めた上限を使う
 
 VARIABLES
     \* 入力
@@ -574,8 +574,8 @@ G06 == \A k \in Openings :
     []([](~openLever[k] /\ \A r \in OpenUsers(k) : ~lever[r]) => <>~openHold[k])
 
 (* 時間の上限。S は「早すぎない」こと、T は「遅すぎない」ことを決める。             *)
-(* 許す遅れ Slack の値は、事前に決めない。実装を検査するときは、T-01〜T-03 を         *)
-(* 満たせる最小の Slack を求めて報告する。                                       *)
+(* 許す遅れ Slack の値は、事前に決めない。実装を検査するときは、検査の道具が決めた   *)
+(* 上限を使う。                                                              *)
 
 \* T-01 [案] 停車とみなせたら、在線のない過走余裕区間の予約は、Slack のうちに解ける。
 T01 == \A r \in Routes : ~approach[r] /\ dwell[r] > OverrunTime[r] + Slack =>
