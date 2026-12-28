@@ -1,6 +1,6 @@
 # signal.toml リファレンス
 
-[文書一覧](../README.md) · [Core の要求](../implementation/CoreRequirements.tla)
+[文書一覧](../README.md) · [Core の要求](../requirements/CoreRequirements.tla)
 
 このファイル形式は、Soya Bridge が宗弥急行の信号・てこを組み立てるための設定です。Core は TOML を直接読みません。現示番号や現示コールバックはプロジェクト側の規約であり、Core の固定仕様とは区別します。 [構成と分離方針](../implementation/architecture.md) も参照してください。
 

@@ -1,6 +1,6 @@
 # Stormworks アドオンの Lua 環境
 
-[文書一覧](../README.md) · [Core の要求](CoreRequirements.tla)
+[文書一覧](../README.md) · [Core の要求](../requirements/CoreRequirements.tla)
 
 このリポジトリのアドオン実装は Lua 5.3 を前提とします。以下は、アドオン内で使える関数を調べた結果に基づく制約です。デスクトップ Lua で動くビルド時検査やテストとは、実行環境が違います。
 

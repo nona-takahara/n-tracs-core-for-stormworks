@@ -1,6 +1,6 @@
 # switch.lua リファレンス
 
-[文書一覧](../README.md) · [Core の要求](../implementation/CoreRequirements.tla)
+[文書一覧](../README.md) · [Core の要求](../requirements/CoreRequirements.tla)
 
 このリファレンスの `sw` は Soya Bridge のインスタンスです。宗弥急行の設備をゲーム内の転てつ器と Core に対応させる設定 API を説明しており、Core の `Ntracs:create_switch()` とは引数が異なります。 [構成と分離方針](../implementation/architecture.md) も参照してください。
 

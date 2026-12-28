@@ -1,12 +1,12 @@
 # Core・Soya Bridge・設定データの責務
 
-[文書一覧](../README.md) · [Core の要求](CoreRequirements.tla)
+[文書一覧](../README.md) · [Core の要求](../requirements/CoreRequirements.tla)
 
 ## 責務と現在の配置
 
 | 区分 | 責務 | 現在の配置 | 詳細 |
 |---|---|---|---|
-| N-TRACS Core | 軌道回路予約、鎖錠、てこ、転てつ器、現示の許可条件 | `src/n_tracs_core/` | [Core の要求](CoreRequirements.tla)、[検証指針](verification-policy.md) |
+| N-TRACS Core | 軌道回路予約、鎖錠、てこ、転てつ器、現示の許可条件 | `src/n_tracs_core/` | [Core の要求](../requirements/CoreRequirements.tla)、[検証指針](verification-policy.md) |
 | Soya Bridge | 宗弥急行固有の設定処理と Stormworks 連携。設備・車軸・地上領域と Core の接続、自動進路制御 | `src/n_tracs_soyabridge/`、`src/n_tracs_arc/` | [Soya Bridge](soya-bridge.md)、[ARC](arc.md)、[送信ルール](area-send-rules.md) |
 | 設定データ | 路線・設備・進路・資源、指令値の形式、現示コールバック | `res/` | [利用・res設定](../README.md#利用res設定usage) |
 | 組み立て・実行周期 | 設定の適用、Stormworks のイベント、各処理の呼出し | `script.lua` | [実行周期](soya-bridge.md#現在のアドオンの実行周期) |

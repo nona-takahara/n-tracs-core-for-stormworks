@@ -3,7 +3,7 @@
 (* N-TRACS Core の規則の一覧。今の Lua 実装の動きを、そのまま写したもの。      *)
 (*                                                                         *)
 (* ここにあるのは「今そう動いている」ことで、「そうあるべき」ことではない。       *)
-(* あるべきことの正本は CoreRequirements.tla である。                         *)
+(* あるべきことの正本は docs/requirements/CoreRequirements.tla である。        *)
 (*                                                                         *)
 (* 規則には番号と印を付ける。残す・削る・変えるの判断は、番号で指定する。          *)
 (*   [現状]   今の動き。まだ判断していない。                                   *)
@@ -202,7 +202,7 @@ CommitRoute(s, ts, prev, st) ==
                                                !.mDir = Dir(s), !.mPrev = prev]])
 
 \* BK-13 [現状] 着点予約はサブに書く。自分の仮予約は消し、同方向の発点予約は残す。
-\* BK-14 [疑義 Q-03] 着点予約を書くたびに、過走防護のタイマーは初期値に戻る。
+\* BK-14 [現状] 着点予約を書くたびに、過走防護のタイマーは初期値に戻る。要求の S-09 と同じである。
 CommitDest(s, t, prev, st) ==
     LET r == st.t[t]
         m == IF r.main = "Temporary" /\ r.mOwner = s THEN ClearMain(r) ELSE r
@@ -301,7 +301,7 @@ ProcessSignal(s, st0) ==
         noApproach == All(c.approach, LAMBDA t : ~st3.t[t].short)
         \* SG-08 [現状] ASR は、前の HR と今の ZR がともに落下し、次のどれかなら扛上する。
         \*              接近なし、進入済み、すでに扛上、接近鎖錠の時素が満了。
-        \* SG-09 [疑義 Q-07] 接近鎖錠の区間を設定しなければ、いつも「接近なし」になる。保留鎖錠にはならない。
+        \* SG-09 [疑義] 接近鎖錠の区間を設定しなければ、いつも「接近なし」になる。保留鎖錠にはならない。
         ASR == ~old.HR /\ ~ZR /\ (noApproach \/ TSSlR \/ old.ASR \/ timerEnd)
         \* SG-10 [現状] MSlR(接近鎖錠の時素)は、HR、ZR、ASR がどれも落下し、未進入の間、扛上する。
         \*              進入すれば SG-07 と SG-08 で ASR が扛上するので、「未進入」の条件は外しても動きが変わらない。
@@ -336,9 +336,9 @@ ProcessDirection(s, st) ==
     ELSE IF Real(c.otherSw, st) = c.myDir THEN Move(c.mySw, c.myDir, st) ELSE st
 
 -----------------------------------------------------------------------------
-(* OP: 開通てこ。今の実装は誤りとされている (Q-08) *)
+(* OP: 開通てこ。今の実装は誤りとされている (Q-06) *)
 
-\* OP-01 [疑義 Q-08] 対象区間のサブ予約が「なし」か、自分の過走防護予約なら、過走防護予約を書く。
+\* OP-01 [疑義 Q-06] 対象区間のサブ予約が「なし」か、自分の過走防護予約なら、過走防護予約を書く。
 \*                   メイン予約と在線は確かめない。前要素を自分にするので、自然には解けない。
 RECURSIVE ProcessOpening(_, _, _)
 ProcessOpening(s, ts, st) ==
@@ -372,7 +372,7 @@ ProcessLever(s, st) ==
 \*   in.levers = <<[id, v], ...>>       周期の間に来た、てこの操作
 \*   in.short  = [Tracks -> BOOLEAN]    在線
 \*   in.K      = [Switches -> -1..1]    転てつ器の実位置。仮想方向分岐器の値は使わない
-\*   in.moves  = <<[id, target], ...>>  Core の外からの転換要求
+\*   in.moves  = <<[id, target], ...>>  N-TRACS の外からの転換要求
 
 RECURSIVE ApplyLevers(_, _), ApplyMoves(_, _)
 ApplyLevers(xs, st) == IF xs = <<>> THEN st

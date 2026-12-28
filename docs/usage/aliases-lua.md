@@ -1,6 +1,6 @@
 # signal_alias.lua リファレンス
 
-[文書一覧](../README.md) · [Core の要求](../implementation/CoreRequirements.tla)
+[文書一覧](../README.md) · [Core の要求](../requirements/CoreRequirements.tla)
 
 エイリアスは、Add-on Luaの外部から信号を参照するための名前です。内部のてこ名と外部から使う名前を分け、システムの更新で内部IDが変わっても、駅側からは同じ名前で同じ信号を参照し続けられるようにします。対応付けはSoya Bridgeが保持し、`res/signal_alias.lua` に設定します。[構成と分離方針](../implementation/architecture.md) も参照してください。
 
