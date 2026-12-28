@@ -118,7 +118,7 @@ SwitchesSet(s, st) == \A i \in DOMAIN Sg[s].switches :
 (* BK: 進路の予約 *)
 
 \* BK-01 [現状] 発点以外の区間は、メインが「なし」、自分の仮予約、同方向の発点予約のどれかで、
-\*              サブが「なし」か同方向の過走防護予約なら、予約できる。
+\*              サブが「なし」か同方向の過走防護予約なら、予約できる。進路鎖錠区間は、BK-12 も満たす。
 Ready(s, t, st) ==
     LET r == st.t[t] IN
     /\ \/ r.main = "NoBook"
@@ -126,6 +126,11 @@ Ready(s, t, st) ==
        \/ r.main = "Start" /\ r.mDir = Dir(s)
     /\ \/ r.sub = "NoBook"
        \/ r.sub = "RouteOver" /\ r.sDir = Dir(s)
+
+\* BK-12 [現状] 進路鎖錠区間が、ほかのてこの発点予約になっている間は、仮予約も本予約もしない。
+\*              本予約は既存のメイン予約を上書きするので、その発点予約が消えてしまうためである。要求の S-04 に合わせた。
+\*              本番の信号設定には、進路の途中に同方向の発点がある組が8つある。
+StartOfOther(s, t, st) == st.t[t].main = "Start" /\ st.t[t].mOwner # s
 
 \* BK-02 [現状] 発点は、メインが「なし」、自分の仮予約、自分の発点予約のどれかで、
 \*              サブが BK-03 を満たせば、予約できる。
@@ -157,7 +162,7 @@ All(ts, P(_)) == \A i \in DOMAIN ts : P(ts[i])
 BookTemporary(s, st) ==
     LET c == Sg[s]
         routeOk == /\ ReadyStart(s, c.start, st)
-                   /\ All(c.route, LAMBDA t : Ready(s, t, st))
+                   /\ All(c.route, LAMBDA t : Ready(s, t, st) /\ ~StartOfOther(s, t, st))
                    /\ Ready(s, c.dest, st)
         overOk == All(c.overrun, LAMBDA t : Ready(s, t, st))
         path == <<c.start>> \o c.route \o <<c.dest>>
@@ -182,7 +187,7 @@ BookedStart(s, t, st) ==
 ReadyToCommit(s, st) ==
     LET c == Sg[s] IN
     /\ BookedStart(s, c.start, st)
-    /\ All(c.route, LAMBDA t : Booked(s, t, st))
+    /\ All(c.route, LAMBDA t : Booked(s, t, st) /\ ~StartOfOther(s, t, st))
     /\ Booked(s, c.dest, st)
     /\ c.fallback \/ All(c.overrun, LAMBDA t : Booked(s, t, st))
 
@@ -193,8 +198,6 @@ CommitStart(s, t, st) ==
     THEN [st EXCEPT !.t[t].main = "Start", !.t[t].mPrev = s] ELSE st
 
 \* BK-11 [現状] 進路鎖錠の前要素は、最初の区間では自てこ、次からは一つ手前の区間にする。
-\* BK-12 [疑義] 進路鎖錠は、既存のメイン予約を上書きする。同方向の別のてこの発点予約も消える。
-\*              本番の信号設定には、進路の途中に同方向の発点がある組が8つある。
 RECURSIVE CommitRoute(_, _, _, _)
 CommitRoute(s, ts, prev, st) ==
     IF ts = <<>> THEN st

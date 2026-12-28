@@ -205,7 +205,8 @@ function Signal:isBookedTemporary(nt)
         return false
     end
     for _, value in ipairs(self.routeLock) do
-        if not nt:get_track(value):is_booked_temporary(self.itemName, nt) then
+        local track = nt:get_track(value)
+        if track:is_start_of_other(self.itemName) or not track:is_booked_temporary(self.itemName, nt) then
             return false
         end
     end
@@ -232,7 +233,8 @@ function Signal:bookTemporary(nt)
         return
     end
     for _, value in ipairs(self.routeLock) do
-        if not nt:get_track(value):is_ready_for_book_temporary(self.itemName, nt) then
+        local track = nt:get_track(value)
+        if track:is_start_of_other(self.itemName) or not track:is_ready_for_book_temporary(self.itemName, nt) then
             return
         end
     end

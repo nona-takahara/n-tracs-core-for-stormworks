@@ -200,6 +200,14 @@ function Track:is_booked_start(lever, nt)
         or (self.bookDest == BookType.DestinationActive and self.destDirection == dir)
 end
 
+---ほかのてこが、発点として本予約しているかを取得します
+---進路の途中の区間がこの状態なら、進路を予約してはいけません。発点の予約を上書きしてしまうためです。
+---@param lever string
+---@return boolean
+function Track:is_start_of_other(lever)
+    return self.book == BookType.Start and self.relatedLever ~= lever
+end
+
 ---@param lever string
 ---@return boolean
 function Track:is_route_lock(lever)
