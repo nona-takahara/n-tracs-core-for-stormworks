@@ -247,7 +247,27 @@ local function observe(self)
     return obs, by_track
 end
 
----資源が塞がっているか。在線があるか、lever以外のてこが予約しているとき塞がっている
+---過走余裕の予約が、lever以外の進路のもので、leverの妨げになるか。
+---leverの始点を着点とする同じ方向の進路の予約は、leverがその先へ進む進路なので数えない。
+---転てつ器の向きが合わなければ、N-TRACS がその予約が解けるまで鎖錠しない
+---@param self Arc
+---@param t Track
+---@param lever string
+---@return boolean
+local function overrun_in_way(self, t, lever)
+    local signal = self.nt:get_signal(lever)
+    ---@diagnostic disable-next-line: invisible
+    for name in pairs(t.overRuns) do
+        local other = self.nt:get_signal(name)
+        if name ~= lever
+            and not (other.destination == signal.startTrack and other.direction == signal.direction) then
+            return true
+        end
+    end
+    return false
+end
+
+---資源が塞がっているか。在線があるか、lever以外のてこが予約しているとき塞がっている(過走余裕は overrun_in_way を参照)
 ---@param self Arc
 ---@param station ArcStation
 ---@param res string
@@ -260,7 +280,7 @@ local function resource_busy(self, station, res, lever)
         if t.book ~= BookType.NoBook and t.relatedLever ~= lever then return true end
         ---@diagnostic disable-next-line: invisible
         if t.bookDest ~= BookType.NoBook and t.destRelatedLever ~= lever then return true end
-        if t:is_over_run_of_other(lever) then return true end
+        if overrun_in_way(self, t, lever) then return true end
     end
     return false
 end
