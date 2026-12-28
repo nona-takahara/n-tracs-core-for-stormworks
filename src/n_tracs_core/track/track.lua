@@ -279,6 +279,9 @@ end
 ---@param temporaryIsNotLocked boolean
 ---@return boolean
 function Track:is_locked(temporaryIsNotLocked)
+    if self.bookDest == BookType.DestinationActive or self.bookDest == BookType.DestinationExpired then
+        return true
+    end
     if temporaryIsNotLocked then
         return (self.book ~= BookType.NoBook) and (self.book ~= BookType.Temporary)
     else
