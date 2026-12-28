@@ -43,7 +43,7 @@ local function load_layout(sw)
         else nt:create_switch(w.id, w.site or false, w.related); sw.switch_bridge[w.id] = { points = {} } end
     end
     local stop = function() return 0 end
-    -- 過走防護の時素は、着点に着いてから過走し、後退するまでを時素のうちに試せるように延ばす
+    -- 過走防護の時素は、列車等が着点に着いてから過走し、着点へ後退するまでを、その時素のうちに試せるように延ばす
     for _, g in ipairs(LAYOUT.levers) do
         if g.kind == "signal" then
             nt:create_signal(g.id, g.start, g.dest, needs(g.switches), g.route, g.overrun, g.signalTrack, g.dir,
@@ -87,7 +87,7 @@ for _, id in ipairs(levers) do
     elseif s.name == "OpeningLever" then openings[#openings + 1] = id
     else error("要求に写し方のないてこ: " .. id .. " " .. tostring(s.name)) end
 end
-local virtual, site = {}, {} -- 仮想方向分岐器、現場で扱う実物の転てつ器
+local virtual, site = {}, {} -- 仮想方向分岐器と、それを除く現場扱いの転てつ器
 for _, w in ipairs(switches) do
     virtual[w] = base.switch[w].name == "TrafficDirectionSwitch" or nil
     site[w] = not virtual[w] and base.switch[w].isSite or nil
@@ -115,7 +115,7 @@ for _, xs in ipairs({ routes, autos }) do for _, x in ipairs(xs) do signals[#sig
 local config = table.concat({
     "cTracks == " .. tset(tracks), "cSwitches == " .. tset(switches), "cRoutes == " .. tset(routes),
     "cAutoSignals == " .. tset(autos), "cVirtual == " .. tset(sorted_keys(virtual)),
-    "cManual == " .. tset(sorted_keys(site)),
+    "cSiteReal == " .. tset(sorted_keys(site)),
     "cStart == " .. rec(routes, function(r) return q(R[r].start) end),
     "cPath == " .. rec(routes, function(r) return tseq(R[r].path) end),
     "cOverrun == " .. rec(routes, function(r) return tset(R[r].s.overrunLock) end),
@@ -140,7 +140,7 @@ local config = table.concat({
     "cDelta == " .. DELTA, "cOpenings == " .. tset(openings),
     "cOpenZone == " .. rec(openings, function(k) return tset(base.signal[k].overrunLock) end),
     "cOpenDir == " .. rec(openings, function(k) return string.format("%d", base.signal[k].direction) end),
-    -- 今の開通てこは、転てつ器の向きを持たない
+    -- 今の開通てこは、開通させる向き(OpenNeeds)を持たない
     "cOpenNeeds == " .. rec(openings, function() return rec(switches, function() return q("any") end) end),
 }, "\n")
 
@@ -166,7 +166,7 @@ local Sim = {}
 Sim.__index = Sim
 
 -- order: 同じ種類のものを処理する順。name=名前順、rev=逆順、rand=周期ごとに乱数。本番の pairs の順は決まっていない
--- delay: 転てつ器が転換にかかる周期数。その間の実位置は不明にする
+-- delay: 転てつ器が転換にかかる周期数。その間の開通方向は不明にする
 local function new_sim(order, delay)
     local sim = setmetatable({ order = order or "name", delay = delay or 2, occ = {}, K = {}, moving = {}, seq = {}, n = 0 }, Sim)
     sim.sw = load_config(SoyaBridge.new())
@@ -187,7 +187,7 @@ local function new_sim(order, delay)
     -- 在線は、車軸ではなく場面の表から与える
     for id, b in pairs(sim.sw.track_bridge) do b.is_in_axle = function() return sim.occ[id] or false end end
     if LAYOUT then for w, b in pairs(sim.sw.switch_bridge) do b.get_state = function() return sim.K[w] end end end
-    -- 仮想方向分岐器の W は周期をまたいで残る。この周期に指令が通ったかどうかは、書き込みを見て調べる
+    -- 仮想方向分岐器の W は周期をまたいで残る。この周期に転換指令が通ったかどうかは、書き込みを見て調べる
     for w in pairs(virtual) do
         local x = sim.nt.switch[w]
         local move = x.move
@@ -215,10 +215,10 @@ function Sim:record()
     for _, id in ipairs(tracks) do
         local t = nt.track[id]
         if t.book == BookType.Start or t.book == BookType.RouteLock then add(t.relatedLever, id)
-        else assert(t.book == BookType.NoBook or t.book == BookType.Temporary, "知らない予約の種別") end
+        else assert(t.book == BookType.NoBook or t.book == BookType.Temporary, "知らない予約種別") end
         if t.bookDest == BookType.DestinationActive or t.bookDest == BookType.DestinationExpired
             or t.bookDest == BookType.RouteOver then add(t.destRelatedLever, id)
-        else assert(t.bookDest == BookType.NoBook, "知らない予約の種別") end
+        else assert(t.bookDest == BookType.NoBook, "知らない予約種別") end
     end
     local function pick(keys, f)
         local out = {}
@@ -227,7 +227,7 @@ function Sim:record()
     end
     local occ = {}
     for _, t in ipairs(tracks) do if nt.track[t].short then occ[#occ + 1] = t end end
-    -- ASR が落ちている間に、進路の予約が一度でも全部そろったか。仮の写し方(LockMeaning = "booked")で使う
+    -- ASR が落ちている間に、防護区間をすべて予約した周期があるか。仮の写し方(LockMeaning = "booked")で使う
     for _, r in ipairs(routes) do
         local mine, all = set(hold[r] or {}), true
         for _, t in ipairs(R[r].path) do all = all and mine[t] end
@@ -286,13 +286,13 @@ function Sim:run(n)
 end
 function Sim:lever(id, v)
     self.nt.signal[id]:setInput(v, self.nt)
-    -- 現場で扱う転てつ器は、てこを反位にするときに、人が先に合わせておくものとする
+    -- 現場扱いの転てつ器(仮想方向分岐器を除く)は、てこを反位にする前に、現場で所定の向きに転換しておくものとする
     for _, x in ipairs(v and R[id] and R[id].s.switches or {}) do
         if site[x.switch] then self:hand(x.switch, x.target) end
     end
 end
 function Sim:hand(w, to)
-    -- N-TRACS の鎖錠情報で鎖錠されていれば、転換できない。不明を経ずに直接切り替わることもある(転換=0)
+    -- 鎖錠されている間は、転換できない(てっ査鎖錠を含む。判定は Lua の getWLR)。不明を経ずに直接切り替わることもある(転換=0)
     if self.K[w] == to or not self.nt.switch[w]:getWLR(self.nt) then return end
     if self.delay == 0 then self.K[w] = to; self.moving[w] = nil
     else self.K[w] = 0; self.moving[w] = { to = to, left = self.delay } end
@@ -302,7 +302,7 @@ function Sim:until_hr(r, max)
     for _ = 1, max or 12 do if self:hr(r) then return true end self:run() end
     return self:hr(r)
 end
--- 列車を1区間ずつ進める。len は同時に踏む区間の最大数
+-- 列車等を1区間ずつ進める。len は同時に在線する区間の最大数
 function Sim:travel(r, len, each)
     local at = { R[r].start }
     for _, t in ipairs(R[r].path) do
@@ -312,7 +312,7 @@ function Sim:travel(r, len, each)
     end
     while #at > 1 do self.occ[table.remove(at, 1)] = nil; self:run() end
 end
--- 内部の値(時素を含む)が変わらなくなるまで待つ
+-- 内部の値(時素の経過時間を含む)が変わらなくなるまで待つ
 function Sim:settle(max)
     local function snap()
         local out = { tostring(self.seq[#self.seq]) }
@@ -343,7 +343,8 @@ function Sim:done(name)
 end
 
 -- 場面 ----------------------------------------------------------------------
--- 場面の名前は「種類 進路 条件」。同じ版の道具と設定なら、同じ記録になる
+-- 場面の名前は「種類 進路 条件」。同じ版の道具と設定なら、同じ記録になる。
+-- 用語は CoreRequirements.tla に合わせる。名前の「現示」は、進行を指示する信号の現示(D-09)を指す
 local function each_mode(name, modes, f)
     for _, m in ipairs(modes) do
         local full = string.format("%s 順=%s 転換=%d", name, m[1], m[2])
@@ -362,7 +363,7 @@ for _, r in ipairs(routes) do if r:find(ONLY) then targets[#targets + 1] = r end
 
 for _, r in ipairs(targets) do
     local x = R[r]
-    each_mode("単独で通過 " .. r, ALL, function(s, m)
+    each_mode("単独で発点から着点まで走行 " .. r, ALL, function(s, m)
         s.occ[x.start] = true
         s:lever(r, true)
         if s:until_hr(r) then reached[r] = true end
@@ -371,22 +372,22 @@ for _, r in ipairs(targets) do
         s.occ[x.path[#x.path]] = nil
         s:settle()
     end)
-    each_mode("接近なしで取消し " .. r, ONE, function(s)
+    each_mode("接近区間に在線なしで現示を取消し " .. r, ONE, function(s)
         s:lever(r, true); s:until_hr(r); s:run(3); s:lever(r, false); s:settle()
     end)
-    each_mode("接近中に取消し " .. r, ALL, function(s)
+    each_mode("接近区間に在線ありで現示を取消し " .. r, ALL, function(s)
         for _, t in ipairs(x.s.approachTrack) do s.occ[t] = true end
         s.occ[x.start] = true
         s:lever(r, true); s:until_hr(r); s:run(3); s:lever(r, false); s:settle(700)
     end)
-    each_mode("取消し直後に進入 " .. r, ONE, function(s)
+    each_mode("現示を取消した直後に進入 " .. r, ONE, function(s)
         s.occ[x.start] = true
         s:lever(r, true); s:until_hr(r); s:run(3); s:lever(r, false); s:run(3)
         s:travel(r, 1); s:run(5)
         s.occ[x.path[#x.path]] = nil
         s:settle()
     end)
-    each_mode("取消し、時素のあと再び反位、後退 " .. r, ONE, function(s)
+    each_mode("現示を取消し、接近鎖錠の時素のあと再び反位、後退 " .. r, ONE, function(s)
         for _, t in ipairs(x.s.approachTrack) do s.occ[t] = true end
         s.occ[x.start] = true
         s:lever(r, true); s:until_hr(r); s:lever(r, false); s:run(2)
@@ -394,13 +395,13 @@ for _, r in ipairs(targets) do
         s:lever(r, true); s:run(3); s.occ[x.path[1]] = nil
         s:run(5); s:settle(20)
     end)
-    each_mode("現示中に取消してすぐ反位 " .. r, ONE, function(s)
+    each_mode("現示を取消してすぐ反位 " .. r, ONE, function(s)
         for _, t in ipairs(x.s.approachTrack) do s.occ[t] = true end
         s:lever(r, true); s:until_hr(r)
         for i = 1, 4 do s:lever(r, false); s:run(i); s:lever(r, true); s:run(4) end
         s:settle()
     end)
-    each_mode("現示中に別の列車が支障 " .. r, ONE, function(s)
+    each_mode("現示中に別の列車等が防護区間に在線 " .. r, ONE, function(s)
         s:lever(r, true); s:until_hr(r)
         for _, t in ipairs(x.path) do s.occ[t] = true; s:run(3); s.occ[t] = nil; s:run(3) end
         s:settle()
@@ -419,7 +420,7 @@ for _, r in ipairs(targets) do
     end
     for _, need in ipairs(x.s.switches) do
         if not virtual[need.switch] then
-            each_mode("てこが反位のまま転てつ器 " .. need.switch .. " が時素より長く不明 " .. r, ONE, function(s)
+            each_mode("てこが反位のまま転てつ器 " .. need.switch .. " が接近鎖錠の時素より長く不明 " .. r, ONE, function(s)
                 for _, t in ipairs(x.s.approachTrack) do s.occ[t] = true end
                 s:lever(r, true); s:until_hr(r)
                 s.stuck = { [need.switch] = true }
@@ -429,7 +430,7 @@ for _, r in ipairs(targets) do
             break
         end
     end
-    each_mode("後続が接近したまま進入 " .. r, ALL, function(s)
+    each_mode("後続の列車等が接近区間にいるまま進入 " .. r, ALL, function(s)
         for _, t in ipairs(x.s.approachTrack) do s.occ[t] = true end
         s.occ[x.start] = true
         s:lever(r, true); s:until_hr(r)
@@ -437,7 +438,7 @@ for _, r in ipairs(targets) do
         s:run(10); s:settle(20)
     end)
     if #x.s.overrunLock > 0 then
-        for _, wait in ipairs({ 1, x.s.overrunTime // DELTA + 2 }) do -- 時素が残るうちと、切れたあと
+        for _, wait in ipairs({ 1, x.s.overrunTime // DELTA + 2 }) do -- 過走防護の時素が残るうちと、切れたあと
             each_mode(string.format("過走して%d周期後に着点へ後退 %s", wait, r), ALL, function(s)
                 local dest, over = x.path[#x.path], x.s.overrunLock[1]
                 s.occ[x.start] = true
@@ -466,7 +467,7 @@ for _, r in ipairs(targets) do
                 end)
             end
         end
-        each_mode("予約のない列車がいる着点へ誘導 " .. r, ALL, function(s)
+        each_mode("予約がなく列車等がいる着点へ誘導 " .. r, ALL, function(s)
             s.occ[dest] = true; s.occ[x.start] = true
             s:lever(r, true); s:until_hr(r); s:run(3); s:travel(r, 1); s:run(5)
             s.occ[x.start] = true
@@ -493,7 +494,7 @@ for _, a in ipairs(targets) do
             pairs_n = pairs_n + 1
             local x = R[a]
             local dest = x.path[#x.path]
-            each_mode("通過中に反位を続ける " .. a .. " に対して " .. b, ONE, function(s)
+            each_mode("走行中に反位を続ける " .. a .. " に対して " .. b, ONE, function(s)
                 s.occ[x.start] = true
                 s:lever(a, true); s:until_hr(a)
                 s:travel(a, 1, function() s:lever(b, true); s:run(2) end)
@@ -502,7 +503,7 @@ for _, a in ipairs(targets) do
                 s.occ[dest] = nil; s:run(8); s:settle(30)
             end)
             if a ~= b then
-                each_mode("先を取消して後へ替える " .. a .. " から " .. b, ONE, function(s)
+                each_mode("先のてこを定位に戻して後へ替える " .. a .. " から " .. b, ONE, function(s)
                     s:lever(a, true); s:until_hr(a); s:lever(b, true); s:run(4)
                     s:lever(a, false); s:run(6); s:settle(30)
                 end)
@@ -512,7 +513,7 @@ for _, a in ipairs(targets) do
                     end)
                 end
                 if R[b].start == dest then
-                    each_mode("着いた列車が続けて出発 " .. a .. " から " .. b, ONE, function(s)
+                    each_mode("着いた列車等が続けて出発 " .. a .. " から " .. b, ONE, function(s)
                         s.occ[x.start] = true
                         s:lever(a, true); s:until_hr(a); s:travel(a, 1); s:run(3)
                         s:lever(b, true); s:until_hr(b); s:travel(b, 1); s:run(3); s:settle(30)
@@ -532,7 +533,7 @@ for _, r in ipairs(targets) do
             for _, v in ipairs({ false, true }) do
                 for _, stay in ipairs({ false, true }) do
                     each_mode(string.format("現示中に運転方向てこ %s を%s%s %s", d, v and "反位" or "定位",
-                        stay and "(現示の前に列車が接近)" or "", r), ALL, function(s)
+                        stay and "(現示の前から発点に在線)" or "", r), ALL, function(s)
                         if stay then s.occ[R[r].start] = true end
                         s:lever(r, true); s:until_hr(r); s:run(2)
                         s:lever(d, v); s:run(6)
@@ -551,7 +552,7 @@ for _, r in ipairs(targets) do
     end
 end
 
--- 乱数。sane は、列車が現示に従って1区間ずつ動く。free は、在線が脈絡なく変わる(要求は在線の動き方を限っていない)
+-- 乱数。sane は、列車等が現示に従って1区間ずつ動く。free は、在線が脈絡なく変わる(要求は在線の動き方を限っていない)
 local function random_scene(kind, seed, cycles)
     local only = SCENE and SCENE:match("種=(%d+)")
     if SCENE and tostring(seed) ~= only then return end
@@ -604,7 +605,7 @@ local function random_scene(kind, seed, cycles)
         end
         s:run()
     end
-    local full = string.format("乱数(%s) 種=%d 中心=%s", kind == "sane" and "現示に従う列車" or "在線も自由", seed, center)
+    local full = string.format("乱数(%s) 種=%d 中心=%s", kind == "sane" and "現示に従う列車等" or "在線も自由", seed, center)
     if not SCENE or full:find(SCENE, 1, true) then s:done(full) end
 end
 local N = SCENE and 120 or QUICK and 4 or LAYOUT and 30 or 120
@@ -616,4 +617,4 @@ for _, r in ipairs(targets) do if not reached[r] then unreached[#unreached + 1] 
 print(string.format("%s: 進路 %d、自動信号 %d、軌道回路 %d、転てつ器 %d(うち仮想方向分岐器 %d)", LAYOUT and opts.layout or "本番", #routes, #autos, #tracks,
     #switches, #sorted_keys(virtual)))
 print(string.format("  場面 %d、周期 %d、関係のある進路の組 %d", scenes, total, pairs_n))
-if not SCENE and #unreached > 0 then print("  単独で進行を現示しなかった進路: " .. table.concat(unreached, ",")) end
+if not SCENE and #unreached > 0 then print("  単独で、警戒信号を除く進行を指示する信号を現示しなかった進路: " .. table.concat(unreached, ",")) end

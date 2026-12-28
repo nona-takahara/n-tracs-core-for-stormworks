@@ -127,11 +127,11 @@ function show(chunk, tr) {
     const list = (x) => (x.length === 0 ? "なし" : x.join(" "));
     const table = (x, f) => list(Object.keys(x).filter((k) => x[k] !== "none").map((k) => `${k}=${f(x[k])}`));
     const view = (s) => ({
-        在線: list(s[0]), 開通: table(s[1], (v) => v), "仮想の終わりの向き": table(s[2], (v) => v), てこ反位: list(s[3]),
-        予約: table(s[4], (v) => v.join("+")), ASR落下: list(s[5]), 進行: list(s[6]), 警戒: list(s[7]), 自動信号の進行: list(s[8]),
-        指令: table(s[9], (v) => v), 開通てこの予約: list(s[11]),
+        在線: list(s[0]), 開通: table(s[1], (v) => v), "仮想方向分岐器の周期の終わりの開通方向": table(s[2], (v) => v), てこ反位: list(s[3]),
+        予約: table(s[4], (v) => v.join("+")), "接近鎖錠(ASR 落下)": list(s[5]), "現示(警戒信号を除く)": list(s[6]), "現示(警戒信号)": list(s[7]), "自動信号の現示": list(s[8]),
+        転換指令: table(s[9], (v) => v), 開通てこの予約: list(s[11]),
     });
-    console.log(`\n経過 [${chunk}/${tr}] ${namesOf(work, chunk)[tr - 1]}(変わった値だけ。周期は、初期状態を1と数える)`);
+    console.log(`\n経過 [${chunk}/${tr}] ${namesOf(work, chunk)[tr - 1]}(変わった値だけ。「現示」は、進行を指示する信号の現示。周期は、初めの状態を1と数える)`);
     let before = {};
     rows.forEach((id, i) => {
         const now = view(value(states[id - 1]));
@@ -262,7 +262,7 @@ async function main() {
     // 途中で終わった検査の結果を、あとの比較に使わせない
     if (broken.length === 0) fs.writeFileSync(eventsFile(work), JSON.stringify(events, null, 1));
     else fs.rmSync(eventsFile(work), { force: true });
-    console.log("\n食い違い(周期 n は、初期状態を1と数える。0 は、最後の状態が続く場合)");
+    console.log("\n食い違い(周期 n は、初めの状態を1と数える。0 は、最後の状態が続く場合)");
     for (const id of [...new Set(events.map((e) => e.id))]) {
         const es = events.filter((e) => e.id === id);
         console.log(`  ${id}: ${es.length} 件、${new Set(es.map((e) => `${e.chunk}/${e.tr}`)).size} 場面`);

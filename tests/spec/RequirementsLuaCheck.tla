@@ -7,7 +7,7 @@ CONSTANTS
     \* 決まっていない写し方。どちらで見ても破れるかを比べるために、選べるようにしてある
     VirtualPos,   \* 仮想方向分岐器の開通方向: "start"=周期の初めの W、"end"=周期の終わりの W
     LockMeaning   \* 接近鎖錠が効いている: "asr"=ASR が落下、"booked"=ASR が落下し、
-                  \* その落下の間に、防護区間の予約が一度は全部そろった
+                  \* その落下の間に、防護区間をすべて予約した周期がある
 
 VARIABLES tr, n,
     peak  \* <<T-01, T-02, T-03>>。それぞれ <<必要な Slack, その進路>>
@@ -32,7 +32,7 @@ HoldOf(i)  == [r \in Routes |-> Get(S(i)[5], r, {})]
 ApproachOf(i) == [r \in Routes |-> r \in S(i)[IF LockMeaning = "asr" THEN 6 ELSE 11]]
 GoOf(i)    == [r \in Routes |-> IF r \in S(i)[7] THEN "clear" ELSE IF r \in S(i)[8] THEN "caution" ELSE "stop"]
 AutoOf(i)  == [a \in AutoSignals |-> a \in S(i)[9]]
-\* 今の開通てこは、入力を持たず、いつも開通を求める。初めの状態 (S-11) だけ定位とみなす
+\* 今の開通てこは、てこの入力を持たないので、いつも反位とみなす。初めの状態 (S-11) だけは定位とする
 OpenLeverOf(k) == [o \in Openings |-> k > 1]
 OpenHoldOf(i)  == [o \in Openings |-> o \in S(i)[12]]
 CmdOf(i)   == [w \in Switches |-> Get(S(i)[10], w, "none")]
@@ -44,9 +44,9 @@ Rows(k)    == Traces[k][2]
 (* 破れたときに、どの進路で破れたかを調べる。要求の式を、進路を絞ってもう一度かけるだけである *)
 One(r)    == INSTANCE CoreRequirements WITH Routes <- {r}, AutoSignals <- {}
 Two(a, b) == INSTANCE CoreRequirements WITH Routes <- {a, b}, AutoSignals <- {}
-\* 手で扱う実物の転てつ器は、指令では動かないので、E-04 (指令の方向にだけ転換する) をかけない。
-\* 代わりに、N-TRACS の鎖錠情報で鎖錠されていれば転換できないものとして、記録係が動かす
-Moved     == INSTANCE CoreRequirements WITH Switches <- Switches \ cManual
+\* 現場扱いの転てつ器 (仮想方向分岐器を除く) は、転換指令では転換しないので、E-04 (指令方向にだけ転換する) をかけない。
+\* 代わりに、鎖錠されている間は転換できないものとして、記録係が動かす
+Moved     == INSTANCE CoreRequirements WITH Switches <- Switches \ cSiteReal
 OneAuto(a) == INSTANCE CoreRequirements WITH Routes <- {}, AutoSignals <- {a}
 None      == INSTANCE CoreRequirements WITH Routes <- {}
 Live      == {r \in Routes : hold[r] # {} \/ approach[r] \/ Shown(r) \/ lever[r]}
@@ -75,7 +75,7 @@ StepReport ==
     /\ P4Step  \/ Say("P-4/step", n', {r \in Routes : ~One(r)!P4Step})
     /\ S03     \/ Say("S-03", n', {a \in AutoSignals : ~OneAuto(a)!S03})
     /\ S06     \/ Say("S-06", n', <<{r \in Routes : ~One(r)!S06}, cmd'>>)
-    \* 2つ目は、接近鎖錠が始まったのに、予約がそろっていない進路
+    \* 2つ目は、接近鎖錠を開始したのに、発点から着点までをすべては予約していない進路
     /\ S07     \/ Say("S-07", n', <<{r \in Routes : ~One(r)!S07}, {r \in Routes : Locking(r) /\ ~(Body(r) \subseteq hold'[r])}>>)
     /\ S08     \/ Say("S-08", n', {r \in Routes : ~One(r)!S08})
     /\ S13     \/ Say("S-13", n', {})
@@ -107,8 +107,8 @@ LuaNext ==
     /\ n < Len(Rows(tr)) /\ n' = n + 1 /\ tr' = tr
     /\ LoadNext(Rows(tr)[n + 1])
     /\ Monitors
-    \* --slack=measure のときだけ Slack を測る。判定は T の式で行う。T-01 は、過走余裕の予約が残っているのに時素を過ぎた時間、
-    \* T-02 は、てこが定位のまま続いた時間の、時素からのはみ出し、T-03 は、進入のあとに接近鎖錠が続いた時間
+    \* --slack=measure のときだけ Slack を測る。判定は T の式で行う。T-01 は、過走余裕の予約が残ったまま、停車を判定する時間が過走防護の時素を過ぎた分、
+    \* T-02 は、てこが定位なのに接近鎖錠が続いた時間が、接近鎖錠の時素を過ぎた分、T-03 は、進入したのに接近鎖錠が続いた時間
     /\ peak' = IF Slack # cMeasure THEN peak ELSE
                << Higher(peak[1], [r \in Routes |->
                       IF ~approach'[r] /\ \E t \in hold'[r] \cap Overrun[r] : ~occ'[t] THEN dwell'[r] - OverrunTime[r] ELSE 0]),
