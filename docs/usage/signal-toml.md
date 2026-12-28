@@ -22,7 +22,7 @@ overrun_lock     = ["軌道回路ID", ...]  # 必須（なければ []）
 overrun_lock_time = 0                  # 必須: 過走防護タイマー（秒）
 
 signal_track     = ["軌道回路ID", ...]  # 必須
-approach_track   = ["軌道回路ID", ...]  # 必須（なければ []）
+approach_track   = ["軌道回路ID", ...]  # 必須（なければ []。時素があれば保留鎖錠になる）
 approach_lock_time = 20                # 必須: 接近タイマー（秒）
 
 update_callback  = 'u.StandardAspectCallback_2nd(2)'  # 必須
@@ -31,7 +31,6 @@ update_callback  = 'u.StandardAspectCallback_2nd(2)'  # 必須
 overrun_lock_fallback = false     # 無指定ならばfalse
 controlled_by  = ["信号ID", ...]  # 総括制御元（循環不可、ビルド時チェックあり）
 extra_controls = ["信号ID", ...]  # 総括制御先（TOML外のてこ用。循環チェック対象外）
-stick_lock     = false            # 保留鎖錠にするか。無指定ならばfalse
 closing_track  = ["軌道回路ID", ...]  # 閉路鎖錠の区間。無指定ならば閉路鎖錠なし
 ```
 
@@ -49,9 +48,8 @@ closing_track  = ["軌道回路ID", ...]  # 閉路鎖錠の区間。無指定な
 | `overrun_lock` | array | 着点より先の過走防護区間として予約・鎖錠する軌道回路リスト |
 | `overrun_lock_time` | number | 着点の在線中に減算する過走防護タイマーの初期値（秒）。0でも解錠全体が即時完了するという意味ではない。条件は表の前の説明を参照 |
 | `signal_track` | array | 信号制御欄。在線で停止現示を強制する軌道回路リスト。通常は route_lock + destination を含める |
-| `approach_track` | array | 接近鎖錠の区間とする軌道回路リスト |
-| `approach_lock_time` | number | 接近・保留鎖錠の時素（秒）。時素を設けない場合は0を指定する（項目省略とは異なる）。`approach_track` を空にすると、時素なしで解錠する。保留鎖錠にするには `stick_lock` を使う |
-| `stick_lock` | boolean | 省略時false。trueなら保留鎖錠にする。接近区間に列車等がいなくても、列車等が進入するか、`approach_lock_time` が過ぎるまで解錠しない |
+| `approach_track` | array | 接近鎖錠の区間とする軌道回路リスト。空で `approach_lock_time` が0より大きければ、保留鎖錠にする（列車等の接近に関係なく、列車等が進入するか時素が切れるまで解錠しない）。空で0なら、時素なしで解錠する |
+| `approach_lock_time` | number | 接近・保留鎖錠の時素（秒）。時素を設けない場合は0を指定する（項目省略とは異なる）。`approach_track` が空で、この値が0より大きければ、保留鎖錠になる |
 | `closing_track` | array | 省略時は空。閉路鎖錠の区間とする軌道回路リスト。在線がある間は、この進路を新しく構成しない。現示したあとに在線しても、停止にはしない（停止にしたい区間は `signal_track` にも入れる） |
 | `overrun_lock_fallback` | boolean | 省略時false。**trueなら過走防護区間を予約できない場合も、進路自体の鎖錠などが成立すればHyRのみが扛上する**。falseならばHyRはHRと同じ値となる。HyRを利用するには、現状では `update_callback` での定義が必須 |
 | `update_callback` | string | 信号現示を返すLua式。[コールバック一覧](#コールバック関数)を参照 |

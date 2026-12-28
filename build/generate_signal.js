@@ -46,6 +46,8 @@ function absoluteLeverLuaCode(name, data, controls) {
     const overrunLockMake = (data.overrun_lock || []).map((v) => `"${v}"`);
     const signalTrackMake = (data.signal_track || []).map((v) => `"${v}"`);
     const approachTrackMake = (data.approach_track || []).map((v) => `"${v}"`);
+    // 接近鎖錠の区間がなく、時素があれば、保留鎖錠にする
+    const stickLock = approachTrackMake.length === 0 && data.approach_lock_time > 0;
     const closingTrackMake = (data.closing_track || []).map((v) => `"${v}"`);
     // extra_controls: TOML外のてこ（TrafficDirectionLeverなど）を総括制御対象に追加する。
     // DFSの循環検出対象外のため、循環チェックは行われない（リーフノードであることが前提）。
@@ -68,7 +70,7 @@ function absoluteLeverLuaCode(name, data, controls) {
         `{${controlsMake.join(",")}},` +
         `${data.update_callback}` +
         // 使わない進路では、引数を省く
-        (data.stick_lock === true || closingTrackMake.length > 0 ? `,${data.stick_lock === true},{${closingTrackMake.join(",")}}` : "") +
+        (stickLock || closingTrackMake.length > 0 ? `,${stickLock},{${closingTrackMake.join(",")}}` : "") +
         ")";
 }
 
