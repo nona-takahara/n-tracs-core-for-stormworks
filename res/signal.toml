@@ -366,18 +366,35 @@ update_callback = 'u.StandardAspectCallback_3rd_multi({"NHB5L", "NHB4L"})'
 start = "NHB_TKM1T"
 destination = "TKM1RT"
 direction = "right"
-switches = []
+switches = [{ sw = "TKM21", t = "normal" }]
 route_lock = []
 
-overrun_lock = []
-overrun_lock_time = 0
+# 着点の先の過走余裕。TKM21 を定位で鎖錠する
+overrun_lock = ["TKM21AT"]
+overrun_lock_time = 30
+# 過走余裕が取れないときは、警戒信号を現示する
+overrun_lock_fallback = true
 
 signal_track = ["TKM1RT"]
 
 approach_track = ["NHB_TKM1T"]
 approach_lock_time = 15
 
-update_callback = 'u.StandardAspectCallback_3rd_G_Y_R("TKM3R")'
+update_callback = """
+function(self, nt)
+    if self.HR then
+        if nt:get_signal("TKM3R").aspect >= 2 and self.aspect >= 2 then
+            return 4
+        else
+            return 2
+        end
+    elseif self.HyR then
+        return 1
+    else
+        return 0
+    end
+end
+"""
 
 [TKM3R]
 start = "TKM1RT"
@@ -742,18 +759,31 @@ update_callback = 'u.StandardAspectCallback_3rd_G_Y_R("SGN2L")'
 start = "SGN_SNH1T"
 destination = "SNH1RT"
 direction = "right"
-switches = []
+switches = [{ sw = "SNH21", t = "normal" }]
 route_lock = []
 
-overrun_lock = []
-overrun_lock_time = 0
+# 着点の先の過走余裕。片渡り SNH21 を定位で鎖錠する
+overrun_lock = ["SNH21AT"]
+overrun_lock_time = 30
+# 過走余裕が取れないときは、警戒信号を現示する
+overrun_lock_fallback = true
 
 signal_track = ["SNH1RT"]
 
 approach_track = ["SGN_SNH1T"]
 approach_lock_time = 20
 
-update_callback = 'u.StandardAspectCallback_2nd(1)'
+update_callback = """
+function(self)
+    if self.HR then
+        return 2
+    elseif self.HyR then
+        return 1
+    else
+        return 0
+    end
+end
+"""
 
 
 [SNH2L]

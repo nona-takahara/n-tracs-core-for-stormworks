@@ -262,16 +262,6 @@ function Track:is_over_run_lock(lever)
     return self.overRuns[lever] ~= nil
 end
 
----過走余裕の区間として、ほかのてこが予約しているかを取得します
----@param lever string
----@return boolean
-function Track:is_over_run_of_other(lever)
-    for name in pairs(self.overRuns) do
-        if name ~= lever then return true end
-    end
-    return false
-end
-
 ---開通てこが当該区間を(再)宣言できる状態か確認します。着点の予約がなく、過走余裕の予約がすべて同じ方向のときだけtrueです。
 ---@param lever string
 ---@param nt Ntracs

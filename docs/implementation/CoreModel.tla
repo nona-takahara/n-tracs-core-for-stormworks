@@ -141,6 +141,18 @@ Unlocked(w, st) == ~Sw[w].virtual /\ Movable(w, st)
 SwitchesSet(s, st) == \A i \in DOMAIN Sg[s].switches :
     Real(Sg[s].switches[i].sw, st) = Sg[s].switches[i].target
 
+\* SW-08 [現状] フォールバックが有効な信号てこでは、てっ査鎖錠の区間が過走余裕だけにかかる転てつ器(進路鎖錠と着点に
+\*              かからない)を、過走余裕のためだけの転てつ器とする。警戒信号では条件にしない。要求の D-11 と同じである。
+OverrunOnly(s, w) ==
+    /\ Sg[s].fallback
+    /\ \E i \in DOMAIN Sg[s].overrun : Sg[s].overrun[i] \in Sw[w].related
+    /\ \A i \in DOMAIN Sg[s].route : Sg[s].route[i] \notin Sw[w].related
+    /\ Sg[s].dest \notin Sw[w].related
+PathSwitchesSet(s, st) == \A i \in DOMAIN Sg[s].switches :
+    OverrunOnly(s, Sg[s].switches[i].sw) \/ Real(Sg[s].switches[i].sw, st) = Sg[s].switches[i].target
+OverrunSwitchesSet(s, st) == \A i \in DOMAIN Sg[s].switches :
+    OverrunOnly(s, Sg[s].switches[i].sw) => Real(Sg[s].switches[i].sw, st) = Sg[s].switches[i].target
+
 -----------------------------------------------------------------------------
 (* BK: 進路の予約 *)
 
@@ -197,7 +209,9 @@ ReadyOver(s, t, st) ==
           \/ r.main = "RouteLock" /\ r.mDir = Dir(s) /\ ~r.short
        /\ r.sub = "NoBook" \/ (r.sDir = Dir(s) /\ ~r.short)
        /\ OverSameDir(s, r)
-OverrunReady(s, st) == All(Sg[s].overrun, LAMBDA t : ReadyOver(s, t, st))
+\* BK-21 [現状] 過走余裕のためだけの転てつ器(SW-08)が所定の向きでなければ、過走余裕の区間は予約できない。
+OverrunReady(s, st) == /\ OverrunSwitchesSet(s, st)
+                       /\ All(Sg[s].overrun, LAMBDA t : ReadyOver(s, t, st))
 
 \* BK-05 [現状] 仮予約は、発点、進路鎖錠区間、着点、過走防護区間がすべて予約できるときだけ、まとめて書く。
 \* BK-06 [現状] フォールバックが有効なら、過走防護区間が一つでも予約できないとき、
@@ -288,7 +302,11 @@ RouteLocked(s, st) ==
         /\ All(c.route, LAMBDA t : st.t[t].main = "RouteLock" /\ st.t[t].mOwner = s)
         /\ d.sub \in {"DestinationActive", "DestinationExpired"} /\ d.sOwner = s
 
-OverrunProtected(s, st) == All(Sg[s].overrun, LAMBDA t : Protected(s, t, st))
+OverrunProtected(s, st) ==
+    /\ All(Sg[s].overrun, LAMBDA t : Protected(s, t, st))
+    /\ \A i \in DOMAIN Sg[s].switches :
+          LET x == Sg[s].switches[i] IN
+          OverrunOnly(s, x.sw) => Real(x.sw, st) = x.target /\ ~Unlocked(x.sw, st)
 
 -----------------------------------------------------------------------------
 (* SG: 信号てこ *)
@@ -318,7 +336,7 @@ Entered(s, st) ==
 \* SG-04 [現状] てこが反位で、使う現場扱いの転てつ器がすべて所定の向きに開通していれば、
 \*              使う転てつ器すべてに転換を要求する。
 SiteOk(s, st) == \A i \in DOMAIN Sg[s].switches :
-    LET x == Sg[s].switches[i] IN Sw[x.sw].site => st.w[x.sw].K = x.target
+    LET x == Sg[s].switches[i] IN Sw[x.sw].site /\ ~OverrunOnly(s, x.sw) => st.w[x.sw].K = x.target
 RECURSIVE MoveAll(_, _)
 MoveAll(xs, st) == IF xs = <<>> THEN st
                    ELSE MoveAll(Tail(xs), Move(Head(xs).sw, Head(xs).target, st))
@@ -330,7 +348,7 @@ ProcessSignal(s, st0) ==
         old == st1.g[s]
         st2 == IF old.input /\ SiteOk(s, st1) THEN MoveAll(c.switches, st1) ELSE st1
         \* SG-06 [現状] てこが反位で、使う転てつ器がすべて所定の向きに開通していれば(ZR)、仮予約を試みる。
-        ZR == old.input /\ SwitchesSet(s, st2)
+        ZR == old.input /\ PathSwitchesSet(s, st2)
         st3 == IF ZR THEN BookTemporary(s, st2) ELSE st2
         entered == Entered(s, st3)
         \* SG-07 [現状] 接近解錠軌道保持リレー(TSSlR)は、前の HyR と ASR がともに落下し、列車が進入していれば扛上する。
@@ -355,7 +373,7 @@ ProcessSignal(s, st0) ==
         \* SG-14 [現状] HR と HyR に共通の条件は、ZR、転てつ器がすべて鎖錠(WLR の落下)、接近解錠軌道保持リレーの落下、
         \*              ASR の落下、信号制御区間に在線なしである。
         base == /\ ZR
-                /\ \A i \in DOMAIN c.switches : ~Unlocked(c.switches[i].sw, st4)
+                /\ \A i \in DOMAIN c.switches : OverrunOnly(s, c.switches[i].sw) \/ ~Unlocked(c.switches[i].sw, st4)
                 /\ ~TSSlR /\ ~ASR
                 /\ All(c.signalTrack, LAMBDA t : ~st4.t[t].short)
         \* SG-15 [現状] HR は、共通の条件に加えて、進路の鎖錠と過走防護がともに成立すれば扛上する。

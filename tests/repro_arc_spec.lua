@@ -262,4 +262,19 @@ do
     c:check("観測: 全エリアで、車軸からの逆引きが全走査と同じ軌道回路を返す(" .. checked .. " エリア)", mismatches, 0)
 end
 
+-- 下りの通しは、直前の TKM1R が取った過走余裕(TKM21AT)があっても、TKM3R を出して高見が丘を止まらずに抜ける
+do
+    local s = new_sim()
+    local v = raw(10, 2, 5)
+    s.set(10, v, "NHB_TKM3T")
+    s.step(5)
+    s.set(10, v, "NHB_TKM1T")
+    local locked = s.ever_locked("TKM3R", 20)
+    c:check("高見が丘の下り通し: TKM1R を鎖錠する", s.locked("TKM1R"), true)
+    c:check("高見が丘の下り通し: 場内の手前で TKM3R も鎖錠する", locked, true)
+    s.set(10, v, "TKM1RT")
+    s.step(5)
+    c:check("高見が丘の下り通し: 着点に入っても TKM3R は現示している", s.sw.nt:get_signal("TKM3R").aspect > 0, true)
+end
+
 c:report()
