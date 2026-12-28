@@ -85,10 +85,11 @@ ARC は `script.lua` の Phase 4 で実行します（`before_broadcast` のあ�
 
 | ファイル | 作り方 | 用途 |
 |------|--------|---------|
-| `res/area_track.json` | 半自動（`storm-n-tracs-editor-line`） | エリアの多角形の頂点と、軌道回路との対応。`docs/area-track.md` を参照 |
+| `res/area_track.json` | 半自動（`storm-n-tracs-editor-line`） | エリアの多角形の頂点と、軌道回路との対応。Git の管理外。`docs/usage/area-track.md` を参照 |
 | `res/signal.toml` | 手書き | 信号機とてこの定義（進路、コールバックを含む）。`docs/signal-toml.md` を参照 |
 | `res/switch.lua` | 手書き | 転てつ器の定義。`docs/switch-lua.md` を参照 |
 | `res/signal_alias.lua` | 手書き | CTC の別名とてこ ID の対応。`docs/aliases-lua.md` を参照 |
+| `res/proxy/` | 生成（`tools/make_proxy_segments.js`） | 座標が架空の代理。`res/area_track.json` がないときに、ビルドとテストが自動で使う。編集しない。ゲームへは配置できない |
 | `res/area_track.lua` | 生成 | 編集しない |
 | `res/signal.lua` | 生成 | 編集しない |
 

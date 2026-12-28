@@ -18,6 +18,9 @@ node tests/gen_res.js
 行わないぶん高速です。生成物なので `.gitignore` 済み・コミット不要ですが、
 `res/area_track.json` や `res/signal.toml` を編集した後は再実行してください。
 
+`res/area_track.json` は Git の管理外です。ないときは、座標が架空の代理(`res/proxy/area_track.json`)を
+自動で使います。テストに座標を直接書くと代理で動かないので、座標は読み込んだデータから取ってください。
+
 ## 実行
 
 1ファイルだけ実行する場合:
@@ -106,7 +109,7 @@ pnpm test
 
 方針: 目的別に `test:何々` を作り、`test:full` はそれらを呼ぶ階層にする。今は `test:minify-diff` と `test:spec` がこの形で、他の工程(軽いテスト、ビルド、スモーク、ARC の総当たり)は、まだ `tests/heavy/run_full.js` に直接書いてある。
 
-PR では、CI(`.github/workflows/spec.yml`)が `test:spec` と `test:requirements` を実行する。結果は参考で、マージの必須条件にはしない。`src`、`res`、`tests/spec`、TLA+ の式など、検査の結果を変えうるものを変えない PR では動かない。`res/area_track.json` はリポジトリにないので、軽いテストとビルドは CI で動かさない。
+PR では、CI(`.github/workflows/spec.yml`)が `test:spec` と `test:requirements` を実行する。結果は参考で、マージの必須条件にはしない。`src`、`res`、`tests/spec`、TLA+ の式など、検査の結果を変えうるものを変えない PR では動かない。軽いテストとビルドは `.github/workflows/test.yml` が、座標が架空の代理を使って動かす。
 
 時間のかかるテストは、たいてい疑い深すぎるので、`tests/heavy/` に分けて、本当に必要なときだけ実行する。外部ツールの検証を自動で実行するのは、フルテストのときと、CI だけである。`tests/heavy/sim_ats.lua` と `tests/heavy/measure_start_points.lua` は合否を出さない道具で、フルテストにも含めない。
 

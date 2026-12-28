@@ -13,9 +13,12 @@ res/build_info.lua
 
 *.precise-cache.json
 area_track.json
+!/res/proxy/area_track.json
 
 # ゲームデータの写しなので念のため非公開
 *.segments.json
+# 座標が架空の代理。公開しているデータだけから作る(tools/make_proxy_segments.js)
+!/res/proxy/soya-express.segments.json
 
 # Web CTC のログ用サーバーの出力
 /logs/

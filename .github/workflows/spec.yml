@@ -2,7 +2,7 @@
 #   test:spec          Lua の写し(CoreModel.tla)と、Lua が一致するか
 #   test:requirements  守るべき要求(CoreRequirements.tla)を、Lua が守るか。マージ先より悪くなったときだけ失敗にする
 # マージの必須条件にはしない。ブランチ保護の必須チェックに登録しないこと(関係のない PR では動かないので、登録すると待ち続ける)。
-# res/area_track.json はリポジトリにないので、それを使うテストとビルドは動かさない。
+# 軽いテストとビルドは test.yml が動かす。
 name: 適合検査
 
 on:

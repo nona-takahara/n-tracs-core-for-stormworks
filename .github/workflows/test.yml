@@ -1,0 +1,41 @@
+# ビルド内チェックと軽いテストを PR ごとに動かす。
+# 本物の res/area_track.json はリポジトリにないので、座標が架空の代理(res/proxy/area_track.json)で動く。
+# マージの必須条件にはしない。
+name: ビルドと軽いテスト
+
+on:
+  pull_request:
+    paths-ignore:
+      - "**/*.md"
+      - "**/*.tla"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: pnpm build / pnpm test (代理の配線データ)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Lua 5.3 を入れる
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lua5.3
+          lua -v
+      - name: 依存パッケージを入れる
+        run: |
+          npm install --global pnpm@9
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: ビルド
+        run: pnpm build --no-deploy
+      - name: 軽いテスト
+        run: pnpm test

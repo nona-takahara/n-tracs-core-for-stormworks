@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const toml = require("toml");
 const generateAreaTrack = require("./build/generate_area_track");
+const { readAreaTrack } = require("./build/area_track_source");
 const { generateSignal, buildControlsMap, detectControlsCycle } = require("./build/generate_signal");
 const { checkRouteTrackContinuity } = require("./build/check_route_continuity");
 const { MINIFY_FLAGS } = require("./minify_flags");
@@ -123,12 +124,14 @@ function detectOpeningLeverConflicts(signalObj) {
 }
 
 async function main() {
-    const [signalSrc, areaTrackSrc] = await Promise.all([
-        fs.promises.readFile("res/signal.toml",     "utf8"),
-        fs.promises.readFile("res/area_track.json", "utf8"),
-    ]);
+    const areaTrack = readAreaTrack();
+    const deployDir = noDeploy ? null : process.env.NTRACS_SW_DIR;
+    if (areaTrack.isProxy && deployDir) {
+        throw new Error("res/area_track.json がないので、ゲームへ配置できません。検査だけなら --no-deploy を付けてください");
+    }
+    const signalSrc = await fs.promises.readFile("res/signal.toml", "utf8");
     const signalObj = toml.parse(signalSrc);
-    const areaTrackObj = JSON.parse(areaTrackSrc);
+    const areaTrackObj = areaTrack.data;
     const switchSrc = await fs.promises.readFile("res/switch.lua", "utf8");
     const switchErrors = [
         ...checkInlineTableDuplicateKeys(signalSrc),
@@ -148,7 +151,7 @@ async function main() {
     }
 
     await Promise.all([
-        generateIfStale("res/area_track.lua", "res/area_track.json", "utf8", (val) => generateAreaTrack(JSON.parse(val))),
+        writeAreaTrackIfStale(areaTrack),
         generateIfStale("res/signal.lua", "res/signal.toml", "utf8", (val) => generateSignal(toml.parse(val)))
     ]);
 
@@ -168,16 +171,18 @@ async function main() {
     warnIfScriptTooLong("script.min.lua");
     await fs.promises.mkdir("dist", { recursive: true });
 
+    // 代理で作ったものを、ゲーム用と取り違えないように、別の名前で置く
+    const outputName = areaTrack.isProxy ? "script.proxy" : "script";
     const copyTasks = [
-        fs.promises.copyFile("script.lua.map", "dist/script.lua.map"),
-        fs.promises.copyFile("script.min.lua", "dist/script.min.lua")
+        fs.promises.copyFile("script.lua.map", `dist/${outputName}.lua.map`),
+        fs.promises.copyFile("script.min.lua", `dist/${outputName}.min.lua`)
     ];
     if (noDeploy) {
         console.log("Deployment skipped (--no-deploy)");
-    } else if (!process.env.NTRACS_SW_DIR) {
+    } else if (!deployDir) {
         console.log("Deployment skipped (NTRACS_SW_DIR is unset or empty)");
     } else {
-        copyTasks.push(fs.promises.copyFile("script.min.lua", path.join(process.env.NTRACS_SW_DIR, "script.lua")));
+        copyTasks.push(fs.promises.copyFile("script.min.lua", path.join(deployDir, "script.lua")));
     }
     await Promise.all(copyTasks);
 
@@ -191,6 +196,14 @@ async function main() {
 
 function isStale(dstPath, srcPath) {
     return !fs.existsSync(dstPath) || fs.statSync(srcPath).mtime > fs.statSync(dstPath).mtime;
+}
+
+// 本物と代理のどちらから作ったかが変わったときは、日時が新しくても作り直す
+async function writeAreaTrackIfStale({ path: srcPath, data }) {
+    const dstPath = "res/area_track.lua";
+    const mark = `-- source: ${srcPath}\n`;
+    if (!isStale(dstPath, srcPath) && (await fs.promises.readFile(dstPath, "utf8")).startsWith(mark)) return;
+    await fs.promises.writeFile(dstPath, mark + generateAreaTrack(data));
 }
 
 async function generateIfStale(dstPath, srcPath, readOption, thenBuild) {
