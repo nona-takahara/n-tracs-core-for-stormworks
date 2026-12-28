@@ -22,6 +22,9 @@ local SwitchRoute = require("src.n_tracs_core.signal.switch_route")
 ---@field private controls string[]
 ---@field lockTime number [CONSTANT]接近・保留鎖錠の時間(Tick)
 ---@field overrunTime number [CONSTANT]過走防護鎖錠の時間(Tick)
+---@field private stickLock boolean 保留鎖錠にするか。接近区間に列車等がいなくても、時素が切れるまで解かない
+---@field private closingTrack string[] 閉路鎖錠の区間。在線がある間は、進路を新しく構成しない
+---@field private lockSwitches {path: Switch[], overrun: Switch[]}|nil 進路の予約で鎖錠される転てつ器。初めて使うときに作る
 ---@field private overrunLockFallback boolean 過走防護区間の仮予約に失敗しても本予約を進めるフラグ(TOML opt-in)
 ---@field HyR boolean 警戒信号現示リレー。HRがtrueの間は常にtrue。加えてoverrunLockFallbackが有効な信号は、
 ---過走防護区間が予約できていなくても進路鎖錠(発点・進路鎖錠・着点)が成立していればtrueになる
@@ -37,15 +40,18 @@ local Signal = {}
 ---@param overrunLock string[] 過走防護を行う抽象軌道回路
 ---@param signalTrack string[] 信号現示に関連する抽象軌道回路
 ---@param direction RouteDirection 進路てこの方向
----@param approachTrack string[] 接近鎖錠を行う抽象軌道回路。保留鎖錠の場合は空テーブル
+---@param approachTrack string[] 接近鎖錠を行う抽象軌道回路
 ---@param lockTime number 接近・保留鎖錠の時間(Tick)
 ---@param overrunTime number 過走防護鎖錠の時間(Tick)
 ---@param overrunLockFallback boolean 過走防護区間が仮予約できなくても本予約を進めるか
 ---@param controls string[]|nil このてこが総括制御するてこ名一覧
 ---@param updateCallback fun(lever: Signal, nt: Ntracs, deltaTick: number):number 信号現示コールバック。新しい信号現示(>=0, 0は停止)を返す関数です
+---@param stickLock boolean|nil 保留鎖錠にするか
+---@param closingTrack string[]|nil 閉路鎖錠の区間
 ---@return Signal
 function Signal.new(itemName, startTrack, destination, switches, routeLock, overrunLock,
-                    signalTrack, direction, approachTrack, lockTime, overrunTime, overrunLockFallback, controls, updateCallback)
+                    signalTrack, direction, approachTrack, lockTime, overrunTime, overrunLockFallback, controls, updateCallback,
+                    stickLock, closingTrack)
     local obj = NtracsObject.create_instance(SignalBase.new(), Signal)
     obj.name = "Lever"
     obj.itemName = itemName
@@ -71,6 +77,8 @@ function Signal.new(itemName, startTrack, destination, switches, routeLock, over
     obj.overrunLockFallback = overrunLockFallback
     obj.HyR = false
     obj.updateCallback = updateCallback
+    obj.stickLock = stickLock or false
+    obj.closingTrack = closingTrack or {}
     obj.auto_reset = true
     return obj
 end
@@ -87,7 +95,7 @@ function Signal:process(deltaTick, nt)
         self:setInput(false, nt)
     end
 
-    -- てこリレー（閉路鎖錠条件と、総括制御条件を加える必要あり）
+    -- てこリレー(CoreRequirements.tla の D-14。仮)
     local R = self:getInput() and self:siteSwitchAssert(nt)
     if R then
         for _, rswitch in ipairs(self.switches) do
@@ -95,7 +103,7 @@ function Signal:process(deltaTick, nt)
         end
     end
 
-    -- 進路鎖錠を行えるか確認
+    -- 進路のすべての転てつ器が開通しているか。てこリレーが落下していれば、いつもfalseになる
     local ZR = self:getInput() and self:checkSwitches(nt)
     if ZR then
         self:bookTemporary(nt)
@@ -120,12 +128,12 @@ function Signal:process(deltaTick, nt)
     -- 時素リレー動作は「特開平04-154475」にて、既存の回路で確認
     -- R接点：動作開始で落下
     -- N接点：動作完了で扛上
+    -- 時素は、てこリレーが落下している間だけ進める。てこが反位のまま、転てつ器の開通が失われただけでは進めない(仮。Q-13)
     self.MSlR =
         (not self.HyR) and
-        (not ZR) and
+        (not R) and
         (not self.ASR) and
-        (not self:isEnterRoute(nt)) and
-        ((not self:isTimerRunning()) or self.MSlR);
+        (not self:isEnterRoute(nt))
 
     if self.MSlR then
         self.timerTick = self.timerTick + deltaTick
@@ -222,6 +230,75 @@ function Signal:checkOverrunSwitches(nt)
     return true
 end
 
+---進路の予約で鎖錠される転てつ器を取得します。向きを必要としないものと、進路外のものも含みます。
+---過走余裕の予約だけで鎖錠されるものは overrun に、そのほかは path に分けます
+---@private
+---@param nt Ntracs
+---@return {path: Switch[], overrun: Switch[]}
+function Signal:getLockSwitches(nt)
+    if not self.lockSwitches then
+        local needs = {}
+        for _, value in ipairs(self.switches) do
+            needs[value.switch] = not self:isOverrunOnly(value.switch, nt)
+        end
+        self.lockSwitches = { path = {}, overrun = {} }
+        for name, switch in pairs(nt.switch) do
+            if needs[name] or switch:isRelatedToAny(self.routeLock) or switch:isRelatedToAny({ self.destination }) then
+                table.insert(self.lockSwitches.path, switch)
+            elseif switch:isRelatedToAny(self.overrunLock) then
+                table.insert(self.lockSwitches.overrun, switch)
+            end
+        end
+    end
+    return self.lockSwitches
+end
+
+---この周期に、今と違う向きの転換指令が出ている転てつ器があるかを調べます。
+---あれば、進路を予約しても、転換と、鎖錠や現示が同じ周期に重なります(CoreRequirements.tla の P-3、S-06)
+---@private
+---@param switches Switch[]
+---@return boolean
+function Signal:isAnyMoving(switches)
+    for _, switch in ipairs(switches) do
+        if switch:isMoving() then return true end
+    end
+    return false
+end
+
+---進路外の転てつ器(進路のどの区間にも、てっ査鎖錠の区間がかからないもの)を、鎖錠しておく必要があるかを取得します。
+---接近鎖錠が始まってから、列車等が着点の手前の区間を抜け、停車したとみなせるまでです(CoreRequirements.tla の Q-10。仮)
+---@param nt Ntracs
+---@return boolean
+function Signal:isHoldingOutside(nt)
+    if not self.ASR then return true end
+    for _, value in ipairs(self.routeLock) do
+        if not nt:get_track(value):under_route_lock_b(self.itemName) then return true end
+    end
+    return not nt:get_track(self.destination):under_route_lock_b(self.itemName)
+end
+
+---この進路にとって、進路外の転てつ器かを取得します
+---@param switch Switch
+---@return boolean
+function Signal:isOutside(switch)
+    for _, value in ipairs(self.switches) do
+        if value.switch == switch.itemName then
+            return not (switch:isRelatedToAny(self.routeLock) or switch:isRelatedToAny({ self.destination })
+                or switch:isRelatedToAny(self.overrunLock))
+        end
+    end
+    return false
+end
+
+---誘導信号の進路(着点を信号制御区間から外した進路)かを取得します(CoreRequirements.tla の D-10)
+---@return boolean
+function Signal:is_call_on()
+    for _, value in ipairs(self.signalTrack) do
+        if value == self.destination then return false end
+    end
+    return true
+end
+
 ---現場扱いのてこが正当方向に転換しているか調べます
 ---@private
 ---@param nt Ntracs
@@ -241,7 +318,7 @@ end
 ---@param nt Ntracs
 ---@return boolean
 function Signal:isBookedTemporary(nt)
-    if not nt:get_track(self.startTrack):is_booked_start(self.itemName, nt) then
+    if not nt:get_track(self.startTrack):is_booked_start(self.itemName) then
         return false
     end
     for _, value in ipairs(self.routeLock) do
@@ -253,10 +330,7 @@ function Signal:isBookedTemporary(nt)
     if not nt:get_track(self.destination):is_booked_temporary(self.itemName, nt) then
         return false
     end
-    if self.overrunLockFallback then
-        return true
-    end
-    return self:isOverrunReady(nt)
+    return self.overrunLockFallback or self:isOverrunReady(nt)
 end
 
 ---過走余裕の区間を、すべて予約できるか(すでに自分で予約しているものを含む)。
@@ -264,7 +338,7 @@ end
 ---@param nt Ntracs
 ---@return boolean
 function Signal:isOverrunReady(nt)
-    if not self:checkOverrunSwitches(nt) then
+    if not self:checkOverrunSwitches(nt) or self:isAnyMoving(self:getLockSwitches(nt).overrun) then
         return false
     end
     for _, value in ipairs(self.overrunLock) do
@@ -280,6 +354,12 @@ end
 ---@param nt Ntracs
 ---@param self Signal
 function Signal:bookTemporary(nt)
+    if self:isAnyMoving(self:getLockSwitches(nt).path) then
+        return
+    end
+    for _, value in ipairs(self.closingTrack) do
+        if nt:get_track(value):is_short() then return end
+    end
     if not nt:get_track(self.startTrack):is_ready_for_book_start(self.itemName, nt) then
         return
     end
@@ -289,13 +369,20 @@ function Signal:bookTemporary(nt)
             return
         end
     end
-    if not nt:get_track(self.destination):is_ready_for_book_temporary(self.itemName, nt) then
+    if not nt:get_track(self.destination):is_ready_for_destination(self.itemName, nt) then
         return
     end
 
     local overrunReady = self:isOverrunReady(nt)
-    if (not overrunReady) and (not self.overrunLockFallback) then
-        return
+    if not overrunReady then
+        if not self.overrunLockFallback then
+            return
+        end
+        -- 前の過走余裕の予約がこの周期に解けたときは、次の周期に始める。
+        -- 同じ周期に始めると、接近鎖錠が続いたまま、予約だけが解けたことになる(CoreRequirements.tla の P-1a)
+        for _, value in ipairs(self.overrunLock) do
+            if nt:get_track(value):is_over_run_freed(self.itemName) then return end
+        end
     end
 
     if self.startTrack then nt:get_track(self.startTrack):book_start_temporary(self.itemName, nt) end
@@ -325,12 +412,6 @@ end
 
 ---@private
 ---@return boolean
-function Signal:isTimerRunning()
-    return self.MSlR and self.timerTick < self.lockTime
-end
-
----@private
----@return boolean
 function Signal:isTimerEnd()
     return self.MSlR and self.timerTick >= self.lockTime
 end
@@ -341,7 +422,7 @@ function Signal:under_route_lock_b()
     return self.ASR
 end
 
----列車が防護区間にに進入したか確認します
+---列車が防護区間に進入したか確認します。判定する区間がない進路では、進入したとみなしません(CoreRequirements.tla の D-05)
 ---@private
 ---@param nt Ntracs
 ---@return boolean
@@ -350,7 +431,7 @@ function Signal:isEnterRoute(nt)
         if self.signalTrack[1] ~= nil then
             return nt:get_track(self.signalTrack[1]):is_short()
         else
-            return true
+            return false
         end
     else
         if self.routeLock[2] == nil then
@@ -366,7 +447,7 @@ end
 ---@param nt Ntracs
 ---@return boolean
 function Signal:isRouteLocked(nt)
-    if not nt:get_track(self.startTrack):is_start_locked(self.itemName, nt) then
+    if not nt:get_track(self.startTrack):is_start_locked(self.itemName) then
         return false
     end
     for _, value in ipairs(self.routeLock) do
@@ -440,6 +521,7 @@ end
 ---@param nt Ntracs
 ---@return boolean
 function Signal:isNoApproach(nt)
+    if self.stickLock then return false end
     for _, value in ipairs(self.approachTrack) do
         if nt:get_track(value):is_short() then
             return false

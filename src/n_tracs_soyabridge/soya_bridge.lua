@@ -75,16 +75,20 @@ end
 ---@param overrunLock string[] 過走防護を行う抽象軌道回路
 ---@param signalTrack string[] 信号現示に関連する抽象軌道回路
 ---@param direction RouteDirection 進路てこの方向
----@param approachTrack string[] 接近鎖錠を行う抽象軌道回路。保留鎖錠の場合は空テーブル
+---@param approachTrack string[] 接近鎖錠を行う抽象軌道回路
 ---@param lockTime number 接近・保留鎖錠の時間(sec)
 ---@param overrunTime number 過走防護鎖錠の時間(sec)
 ---@param overrunLockFallback boolean 過走防護区間が仮予約できなくても本予約を進めるか
 ---@param controls string[]|nil このてこが総括制御するてこ名一覧
 ---@param updateCallback fun(lever: Signal, nt: Ntracs, deltaTick: number):number 信号現示コールバック。新しい信号現示(>=0, 0は停止)を返す関数です
+---@param stickLock boolean|nil 保留鎖錠にするか
+---@param closingTrack string[]|nil 閉路鎖錠の区間
 function SoyaBridge:create_signal(name, startTrack, destination, switches, routeLock, overrunLock, signalTrack, direction,
-                                  approachTrack, lockTime, overrunTime, overrunLockFallback, controls, updateCallback)
+                                  approachTrack, lockTime, overrunTime, overrunLockFallback, controls, updateCallback,
+                                  stickLock, closingTrack)
     self.nt:create_signal(name, startTrack, destination, switches, routeLock, overrunLock, signalTrack,
-        direction, approachTrack, lockTime * 60, overrunTime * 60, overrunLockFallback, controls, updateCallback)
+        direction, approachTrack, lockTime * 60, overrunTime * 60, overrunLockFallback, controls, updateCallback,
+        stickLock, closingTrack)
 end
 
 ---@param name string てこ名称
@@ -104,10 +108,11 @@ function SoyaBridge:create_traffic_direction_lever(name, myDirection, mySwitchNa
 end
 
 ---@param name string
----@param direction RouteDirection 既定の開通方向
----@param overrunLock string[] 開通(過走防護)を既定で認める対象区間
-function SoyaBridge:create_opening_lever(name, direction, overrunLock)
-    self.nt:create_opening_lever(name, direction, overrunLock)
+---@param direction RouteDirection 開通させる方向
+---@param overrunLock string[] 予約する区間
+---@param switches SwitchRoute[]|nil 開通させる転てつ器と向き
+function SoyaBridge:create_opening_lever(name, direction, overrunLock, switches)
+    self.nt:create_opening_lever(name, direction, overrunLock, switches)
 end
 
 ---@param name string
@@ -155,8 +160,10 @@ function SoyaBridge:before_process()
         self.nt:get_track(k):before_process(v:is_in_axle(self))
     end
 
-    for k, v in pairs(self.switch_bridge) do
-        self.nt:get_switch(k):before_process(v:get_state())
+    -- 仮想方向分岐器には、ゲーム内の転てつ器がないので、実位置を渡さない
+    for k, v in pairs(self.nt.switch) do
+        local bridge = self.switch_bridge[k]
+        v:before_process(bridge and bridge:get_state() or SetRoute.Indefinite)
     end
 
     for _, v in pairs(self.nt.signal) do

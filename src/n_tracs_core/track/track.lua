@@ -12,18 +12,22 @@ local Switch         = require("src.n_tracs_core.switch.switch")
 ---@field direction RouteDirection
 ---@field private beforeRouteLockItem string
 ---@field private short boolean
----@field private bookDest BookType
----@field private destRelatedLever string
----@field private destDirection RouteDirection
----@field private destBeforeRouteLockItem string
----@field private destTimer number
----@field private destTimerStarted boolean
----@field private destOverran boolean 着点に来た列車等が過走した。過走防護タイマーが切れるまで、着点予約を残す
+---@field private dests table<string, DestinationBook> 着点の予約。てこの名前をキーにする。重ねて持てるのは誘導のときだけ
+---@field bookDest BookType 着点の予約のうち、いちばん新しいものの状態。設定や ARC から見るための写し
+---@field destRelatedLever string 同じ予約の持ち主
 ---@field private overRuns table<string, {direction: RouteDirection, opening: boolean}> 過走余裕の予約。てこの名前をキーにし、重ねて持てる
+---@field private overRunsFreed table<string, boolean> この周期に解いた過走余裕の予約の持ち主
 ---@field private wasShort boolean 前の周期の在線
 ---@field private timers table<string, number> キー別の共通タイマー(tick)
 ---@field private timerOps table<string, {reset: boolean?, delta: number?}> 次のprocessで反映するタイマー操作
 local Track          = {}
+
+---@class DestinationBook
+---@field state BookType 過走防護中(DestinationActive)か、過走防護解除(DestinationExpired)
+---@field direction RouteDirection
+---@field before string 前要素
+---@field timer number 過走防護タイマーの残り(tick)
+---@field overran boolean 着点に来た列車等が過走した。タイマーが切れるまで、着点予約を残す
 
 ---抽象軌道回路データを作成します
 ---@param itemName string 抽象軌道回路名称です
@@ -36,14 +40,11 @@ function Track.new(itemName)
     obj.book = BookType.NoBook
     obj.direction = RouteDirection.None
     obj.beforeRouteLockItem = nil
+    obj.dests = {}
     obj.bookDest = BookType.NoBook
-    obj.destRelatedLever = nil
-    obj.destDirection = RouteDirection.None
-    obj.destBeforeRouteLockItem = nil
-    obj.destTimer = 0
-    obj.destTimerStarted = false
-    obj.destOverran = false
+    obj.destRelatedLever = ""
     obj.overRuns = {}
+    obj.overRunsFreed = {}
     obj.wasShort = false
     obj.timers = {}
     obj.timerOps = {}
@@ -132,10 +133,23 @@ end
 ---@return boolean
 function Track:is_dest_ready_for_start(lever, nt)
     local dir = nt:get_signal(lever).direction
+    for _, dest in pairs(self.dests) do
+        if dest.state == BookType.DestinationActive and dest.direction ~= dir then return false end
+    end
     return self:is_over_run_direction(dir)
-        and ((self.bookDest == BookType.NoBook)
-            or (self.bookDest == BookType.DestinationExpired)
-            or (self.bookDest == BookType.DestinationActive and self.destDirection == dir))
+end
+
+---いちばん新しい着点の予約を、bookDest と destRelatedLever に写します
+---@private
+function Track:mirror_destination()
+    if not self.dests[self.destRelatedLever] then
+        self.destRelatedLever = ""
+        for name in pairs(self.dests) do
+            if self.destRelatedLever == "" or name < self.destRelatedLever then self.destRelatedLever = name end
+        end
+    end
+    local dest = self.dests[self.destRelatedLever]
+    self.bookDest = dest and dest.state or BookType.NoBook
 end
 
 ---@param lever string
@@ -146,17 +160,15 @@ function Track:book_destination(lever, routeLockBefore, nt)
         self.book = BookType.NoBook
         self.relatedLever = nil
     end
-    self.bookDest = BookType.DestinationActive
+    self.dests[lever] = {
+        state = BookType.DestinationActive,
+        direction = nt:get_signal(lever).direction,
+        before = routeLockBefore,
+        timer = nt:get_signal(lever).overrunTime,
+        overran = false,
+    }
     self.destRelatedLever = lever
-    self.destBeforeRouteLockItem = routeLockBefore
-    self.destDirection = nt:get_signal(lever).direction
-    self.destTimer = nt:get_signal(lever).overrunTime
-    self.destTimerStarted = false
-    self.destOverran = false
-    -- 開通てこの予約は、着点として使う進路に明け渡す。進路の過走余裕の予約は残す
-    for name, over in pairs(self.overRuns) do
-        if over.opening then self.overRuns[name] = nil end
-    end
+    self:mirror_destination()
 end
 
 ---過走防護タイマーを初期値に戻し、着点予約を「過走防護中」に戻します。自分の着点予約でなければ何もしません。
@@ -165,11 +177,12 @@ end
 ---@param lever string
 ---@param nt Ntracs
 function Track:restart_destination_timer(lever, nt)
-    if self:is_destination_locked(lever) then
-        self.bookDest = BookType.DestinationActive
-        self.destTimer = nt:get_signal(lever).overrunTime
-        self.destTimerStarted = false
-        self.destOverran = false
+    local dest = self.dests[lever]
+    if dest then
+        dest.state = BookType.DestinationActive
+        dest.timer = nt:get_signal(lever).overrunTime
+        dest.overran = false
+        self:mirror_destination()
     end
 end
 
@@ -195,9 +208,10 @@ function Track:is_ready_for_over_run(lever, nt)
         or (self.book == BookType.Temporary and self.relatedLever == lever)
         or (self.book == BookType.Start and self.direction == dir)
         or (self.book == BookType.RouteLock and self.direction == dir and not self.short)
-    local destOk = (self.bookDest == BookType.NoBook)
-        or (self.destDirection == dir and not self.short)
-    return mainOk and destOk and self:is_over_run_direction(dir)
+    for _, dest in pairs(self.dests) do
+        if dest.direction ~= dir or self.short then return false end
+    end
+    return mainOk and self:is_over_run_direction(dir)
 end
 
 ---@param lever string
@@ -209,6 +223,24 @@ function Track:is_ready_for_book_temporary(lever, nt)
         or (self.book == BookType.Temporary and self.relatedLever == lever)
         or (self.book == BookType.Start and self.direction == dir)
     return mainOk and self.bookDest == BookType.NoBook and self:is_over_run_direction(dir)
+end
+
+---着点として仮予約できるかを取得します。
+---誘導信号の進路は、着点に列車等がいて、先の進路の接近鎖錠がすべて解けていれば、先の着点の予約に重ねられます(CoreRequirements.tla の D-10)
+---@param lever string
+---@param nt Ntracs
+---@return boolean
+function Track:is_ready_for_destination(lever, nt)
+    local signal = nt:get_signal(lever)
+    if self.bookDest == BookType.NoBook or not signal:is_call_on() then
+        return self:is_ready_for_book_temporary(lever, nt)
+    end
+    for name in pairs(self.dests) do
+        if not nt:get_signal(name):under_route_lock_b() then return false end
+    end
+    return self.short and self:is_over_run_direction(signal.direction)
+        and (self.book == BookType.NoBook
+            or (self.book == BookType.Start and self.direction == signal.direction))
 end
 
 ---@param lever string
@@ -230,15 +262,11 @@ function Track:is_booked_temporary(lever, nt)
         or (self.book == BookType.Start and self.direction == dir)
 end
 
+---発点を、自分で予約しているかを取得します。ほかの進路の着点の予約は、自分の予約に数えません
 ---@param lever string
----@param nt Ntracs
 ---@return boolean
-function Track:is_booked_start(lever, nt)
-    local dir = nt:get_signal(lever).direction
-    return (self.book == BookType.Temporary and self.relatedLever == lever)
-        or (self.book == BookType.Start and self.relatedLever == lever)
-        or (self.bookDest == BookType.DestinationExpired)
-        or (self.bookDest == BookType.DestinationActive and self.destDirection == dir)
+function Track:is_booked_start(lever)
+    return (self.book == BookType.Temporary or self.book == BookType.Start) and self.relatedLever == lever
 end
 
 ---ほかのてこが、発点として本予約しているかを取得します
@@ -262,49 +290,56 @@ function Track:is_over_run_lock(lever)
     return self.overRuns[lever] ~= nil
 end
 
----開通てこが当該区間を(再)宣言できる状態か確認します。着点の予約がなく、過走余裕の予約がすべて同じ方向のときだけtrueです。
+---開通てこが、この区間を予約できるかを取得します。ほかの予約が、すべて同じ方向のときだけtrueです。
 ---@param lever string
 ---@param nt Ntracs
 ---@return boolean
 function Track:is_claimable_for_opening(lever, nt)
-    return self.bookDest == BookType.NoBook
-        and self:is_over_run_direction(nt:get_signal(lever).direction)
+    local dir = nt:get_signal(lever).direction
+    for _, dest in pairs(self.dests) do
+        if dest.direction ~= dir then return false end
+    end
+    return (self.book == BookType.NoBook or (self.book ~= BookType.Temporary and self.direction == dir))
+        and self:is_over_run_direction(dir)
 end
 
----開通てこによる過走余裕の予約。在線がなくなっても自動では解けず、着点として予約した進路に明け渡します。
+---開通てこによる過走余裕の予約。在線がなくなっても自動では解けません。同じ方向の進路は、重ねて予約できます。
 ---@param lever string
 ---@param nt Ntracs
 function Track:book_opening(lever, nt)
     self.overRuns[lever] = { direction = nt:get_signal(lever).direction, opening = true }
 end
 
+---開通てこの予約を解きます
+---@param lever string
+function Track:release_opening(lever)
+    self.overRuns[lever] = nil
+end
+
+---この周期に、指定のてこの過走余裕の予約が解けたかを取得します
 ---@param lever string
 ---@return boolean
-function Track:is_destination_locked(lever)
-    return self.destRelatedLever == lever
-        and (self.bookDest == BookType.DestinationActive
-            or self.bookDest == BookType.DestinationExpired)
+function Track:is_over_run_freed(lever)
+    return self.overRunsFreed[lever] or false
 end
 
 ---@param lever string
----@param nt Ntracs
 ---@return boolean
-function Track:is_start_locked(lever, nt)
-    local dir = nt:get_signal(lever).direction
-    return (self.book == BookType.Start and self.relatedLever == lever)
-        or (self.bookDest == BookType.DestinationExpired)
-        or (self.bookDest == BookType.DestinationActive and self.destDirection == dir)
+function Track:is_destination_locked(lever)
+    return self.dests[lever] ~= nil
+end
+
+---@param lever string
+---@return boolean
+function Track:is_start_locked(lever)
+    return self.book == BookType.Start and self.relatedLever == lever
 end
 
 ---@param temporaryIsNotLocked boolean
 ---@return boolean
 function Track:is_locked(temporaryIsNotLocked)
-    if self.bookDest == BookType.DestinationActive or self.bookDest == BookType.DestinationExpired then
+    if next(self.dests) or next(self.overRuns) then
         return true
-    end
-    for _, over in pairs(self.overRuns) do
-        -- 開通てこの予約では鎖錠しない(要求の S-06 とは違う。Q-06 が決まるまで、今の動きを残す)
-        if not over.opening then return true end
     end
     if temporaryIsNotLocked then
         return (self.book ~= BookType.NoBook) and (self.book ~= BookType.Temporary)
@@ -319,8 +354,9 @@ end
 ---@param lever string
 ---@return boolean
 function Track:under_route_lock_b(lever)
+    local dest = self.dests[lever]
     return not ((self.book == BookType.RouteLock and self.relatedLever == lever)
-        or (self.bookDest == BookType.DestinationActive and self.destRelatedLever == lever))
+        or (dest ~= nil and dest.state == BookType.DestinationActive))
 end
 
 ---ポリモーフィズム的に取り扱う。ひとつ前のNtracsObjectを調べる。
@@ -349,14 +385,15 @@ end
 
 ---この区間を着点とする列車等が、この周期に過走し始めたかを取得します(CoreRequirements.tla の D-13)。
 ---着点より先の信号機の現示に従って進んだときは、通過であり、過走ではありません。
+---@param owner string 着点の予約の持ち主
 ---@param nt Ntracs
 ---@return boolean
-function Track:is_overrun_starting(nt)
+function Track:is_overrun_starting(owner, nt)
     if not self.wasShort then return false end
-    local lever = nt:get_signal(self.destRelatedLever)
+    local lever = nt:get_signal(owner)
     for _, name in ipairs(lever.overrunLock) do
         local track = nt:get_track(name)
-        if track:is_over_run_lock(self.destRelatedLever) and track.short and not track.wasShort
+        if track:is_over_run_lock(owner) and track.short and not track.wasShort
             and not track:is_passed_from(self.itemName, lever.direction, nt) then
             return true
         end
@@ -376,8 +413,10 @@ function Track:is_passed_from(startTrack, direction, nt)
         return signal.startTrack == startTrack and signal.direction == direction
             and ((signal.routeLock[1] or signal.destination) ~= self.itemName or signal.HyR)
     end
-    return (self.book == BookType.RouteLock and passed(self.relatedLever))
-        or (self.bookDest ~= BookType.NoBook and passed(self.destRelatedLever))
+    for name in pairs(self.dests) do
+        if passed(name) then return true end
+    end
+    return self.book == BookType.RouteLock and passed(self.relatedLever)
 end
 
 ---毎ループごとに呼び出してください
@@ -409,33 +448,31 @@ function Track:process(deltaTick, nt)
         end
     end
 
-    if self.bookDest == BookType.DestinationActive then
-        if self:is_overrun_starting(nt) then self.destOverran = true end
-        if self.short or self.destOverran then
-            if not self.destTimerStarted then self.destTimerStarted = true end
-            self.destTimer = math.max(self.destTimer - deltaTick, -1)
-            if self.destTimer < 0 then
-                self.bookDest = BookType.DestinationExpired
-                self.destOverran = false
+    for name, dest in pairs(self.dests) do
+        if dest.state == BookType.DestinationActive then
+            if self:is_overrun_starting(name, nt) then dest.overran = true end
+            if self.short or dest.overran then
+                dest.timer = dest.timer - deltaTick
+                if dest.timer < 0 then
+                    dest.state = BookType.DestinationExpired
+                    dest.overran = false
+                end
             end
         end
-
         -- 過走した列車等は着点へ後退することがあるので、タイマーが切れるまで着点予約を残す
-        if (not self.short) and (not self.destOverran)
-            and CheckUnlockRouteLock(self.destBeforeRouteLockItem, self.destRelatedLever, nt) then
-            self.bookDest = BookType.NoBook
-        end
-    elseif self.bookDest == BookType.DestinationExpired then
-        if (not self.short) and CheckUnlockRouteLock(self.destBeforeRouteLockItem, self.destRelatedLever, nt) then
-            self.bookDest = BookType.NoBook
+        if (not self.short) and (not dest.overran) and CheckUnlockRouteLock(dest.before, name, nt) then
+            self.dests[name] = nil
         end
     end
+    self:mirror_destination()
 
     -- 過走余裕の予約は、持ち主ごとに解く。先の進路が同じ区間を予約しても消さない
+    self.overRunsFreed = {}
     for name, over in pairs(self.overRuns) do
         if (not over.opening) and (not self.short)
             and CheckUnlockRouteLock(nt:get_signal(name).destination, name, nt) then
             self.overRuns[name] = nil
+            self.overRunsFreed[name] = true
         end
     end
 
@@ -443,13 +480,6 @@ function Track:process(deltaTick, nt)
         self.relatedLever = ""
         self.beforeRouteLockItem = ""
         self.direction = RouteDirection.None
-    end
-    if self.bookDest == BookType.NoBook then
-        self.destRelatedLever = ""
-        self.destBeforeRouteLockItem = ""
-        self.destDirection = RouteDirection.None
-        self.destTimer = -1
-        self.destOverran = false
     end
 end
 

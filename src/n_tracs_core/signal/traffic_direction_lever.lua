@@ -32,7 +32,9 @@ end
 function TrafficDirectionLever:process(deltaTick, nt)
     if self.input then
         -- 反位 = 出し側: 相手端が同方向を向いていることを確認してから書き込む
-        if nt:get_switch(self.anotherFrName):getRealRoute() == self.myFrDirection then
+        -- 相手端も同じ周期に転換しうるので、実位置と、この周期の指令の両方を見る
+        local another = nt:get_switch(self.anotherFrName)
+        if another:getRealRoute() == self.myFrDirection and not another:isMoving() then
             nt:get_switch(self.myFrName):move(self.myFrDirection, nt)
         end
     else

@@ -8,6 +8,7 @@ local SetRoute     = require("src.n_tracs_core.switch.set_route")
 ---@field K SetRoute
 ---@field isSite boolean
 ---@field private relatedTracks string[]
+---@field private outsideLevers Signal[]|nil この転てつ器を、進路外の転てつ器として使うてこ。初めて使うときに作る
 local Switch       = {}
 
 ---転てつ器情報を作成します
@@ -52,10 +53,25 @@ function Switch:move(target, nt)
     end
 end
 
+---この周期に、今と違う向きの転換指令が出ているかを取得します
+---@return boolean
+function Switch:isMoving()
+    return self.W ~= SetRoute.Indefinite and self.W ~= self.K
+end
+
 ---転換可能であればtrueを返却します
 ---@param nt Ntracs
 ---@return boolean
 function Switch:getWLR(nt)
+    if not self.outsideLevers then
+        self.outsideLevers = {}
+        for _, lever in pairs(nt.signal) do
+            if lever.name == "Lever" and lever:isOutside(self) then table.insert(self.outsideLevers, lever) end
+        end
+    end
+    for _, lever in ipairs(self.outsideLevers) do
+        if lever:isHoldingOutside(nt) then return false end
+    end
     for _, value in ipairs(self.relatedTracks) do
         if nt:get_track(value):is_short() or nt:get_track(value):is_locked(not self.isSite) then
             return false
