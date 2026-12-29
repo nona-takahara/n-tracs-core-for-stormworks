@@ -2,6 +2,9 @@
 //   track.<id>.short / .locked (0,1)  track.<id>.arc (運行番号。0 はなし)
 //   switch.<id>.k (0 不明、1 定位、2 反位)
 //   signal.<id>.aspect (0〜4)  signal.<id>.input (0,1)
+// 次の2つは、アドオンがまだ送らないので仮のキー
+//   arc.<窓の番号>.state (0 要求なし、1 待ち、2 要求済み、3 鎖錠済み)  arc.<窓の番号>.train (運行番号)
+//   arc.<駅>.state (0 ARC 制御なし、1 制御中、2 デッドロック、3 要求進路の支障)
 // サーバーができたら、受け取った値を ctc.apply() に渡せばよい。今は画面の操作で仮の値を入れる。
 const state = {};
 const $ = (s, from = document) => [...from.querySelectorAll(s)];
@@ -36,6 +39,16 @@ function render() {
         el.classList.toggle("input", levers.some((id) => value(`signal.${id}.input`)));
         if (el.classList.contains("lamp")) for (let a = 1; a <= 4; a++) el.classList.toggle(`a${a}`, aspect === a);
     }
+    for (const el of $("[data-window]", map)) {
+        const s = value(`arc.${el.dataset.window}.state`);
+        for (let i = 1; i <= 3; i++) el.classList.toggle(`s${i}`, s === i);
+        const train = value(`arc.${el.dataset.window}.train`);
+        el.querySelector("text").textContent = s ? String(train).padStart(2, "0") : "";
+    }
+    for (const el of $("[data-arcst]", map)) {
+        const s = value(`arc.${el.dataset.arcst}.state`);
+        for (let i = 1; i <= 3; i++) el.classList.toggle(`s${i}`, s === i);
+    }
     for (const b of $("#directions button")) {
         const k = value(`switch.${b.dataset.id}.k`);
         b.textContent = `${b.dataset.id}: ${["不明", "定位", "反位"][k]}`;
@@ -52,6 +65,7 @@ const ctc = {
         for (const key in state) delete state[key];
         for (const el of $("[data-switch]", map)) state[`switch.${el.dataset.switch}.k`] = 1;
         for (const id of DATA.directions) state[`switch.${id}.k`] = 1;
+        for (const el of $("[data-arcst]", map)) state[`arc.${el.dataset.arcst}.state`] = 1;
         render();
     },
 };
@@ -61,7 +75,14 @@ window.ctc = ctc;
 const next = (list, v) => list[(list.indexOf(v) + 1) % list.length];
 map.addEventListener("click", (e) => {
     const d = e.target.dataset;
-    if (d.lever) {
+    const win = e.target.closest("[data-window]")?.dataset.window;
+    if (win) {
+        const key = `arc.${win}.state`;
+        ctc.apply({ [key]: (value(key) + 1) % 4, [`arc.${win}.train`]: value(`arc.${win}.train`, 12) });
+    } else if (d.arcst) {
+        const key = `arc.${d.arcst}.state`;
+        ctc.apply({ [key]: (value(key) % 3) + 1 });
+    } else if (d.lever) {
         // まとめた名前は、1つずつ順に開通させる
         const levers = d.lever.split(" ");
         if (e.shiftKey) return ctc.apply({ [`signal.${levers[0]}.input`]: 1 - value(`signal.${levers[0]}.input`) });
@@ -95,6 +116,7 @@ function sample() {
         "signal.NHB12L.aspect": 1,
         "switch.TKM23.k": 2,
         "track.NHB5LT.arc": 12, "track.NHB_TKM2T.arc": 23, "track.TKM_NHB3T.arc": 24,
+        "arc.1.state": 1, "arc.1.train": 12, "arc.3.state": 2, "arc.3.train": 23, "arc.4.state": 3, "arc.4.train": 24,
     });
     ctc.apply(facts);
 }

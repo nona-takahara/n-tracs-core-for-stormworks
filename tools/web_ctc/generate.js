@@ -1,5 +1,5 @@
 // Web CTC の表示画面(試作)を、1つの HTML ファイルに書き出す。
-// 使い方: node tools/web_ctc/generate.js [--segments=<セグメントDB>] [--project=<プロジェクト>] [--out=<ファイル>](既定は dist/web_ctc.html)
+// 使い方: node tools/web_ctc/generate.js [--segments=<セグメントDB>] [--project=<プロジェクト>] [--layout=<原稿の配置>] [--out=<ファイル>](既定は dist/web_ctc.html)
 //
 // 線路と信号機の位置は、図面(pnpm diagram)の全線の配置をそのまま使う。画面の描き方だけを、ここで持つ。
 // 状態は panel.js の ctc.apply() に、src/n_tracs_soyabridge/web_ctc.lua が送るキーのまま渡す。
@@ -14,6 +14,9 @@ const { readStations } = require("../../build/diagram/sections");
 const { readTracks } = require("../../build/diagram/read_tracks");
 const { draw, esc, textWidth, frame } = require("../../build/diagram/symbols");
 
+const { warp } = require("./warp");
+const { windows } = require("./windows");
+
 const root = path.join(__dirname, "../..");
 const at = (f) => path.join(root, f);
 const read = (f) => fs.readFileSync(at(f), "utf8");
@@ -25,7 +28,9 @@ const facts = readLuaFacts({ signals, codes: Object.keys(config.aspect).map(Numb
 const stations = readStations(signals, readHeadings(source));
 const interlocked = [...stations].filter(([, s]) => s.interlocked);
 const text_ = { type: "string" };
-const { values } = parseArgs({ args: process.argv.slice(2).filter((a) => a !== "--"), options: { segments: text_, project: text_, out: text_ } });
+const { values } = parseArgs({ args: process.argv.slice(2).filter((a) => a !== "--"), options: { segments: text_, project: text_, layout: text_, out: text_ } });
+// CTC ビークル版の原稿の配置。指定がなければ、図面の配置を引き伸ばして使う
+const layout = values.layout ? JSON.parse(fs.readFileSync(values.layout, "utf8")) : null;
 const parse = (file) => {
     const body = fs.readFileSync(file, "utf8");
     return { data: body.trimStart().startsWith("{") ? JSON.parse(body) : toml.parse(body) };
@@ -50,7 +55,9 @@ const stretch = (e) => {
     return out;
 };
 // 車両接触限界標識は、表示盤には描かない
-const elements = figure.elements.filter((e) => e.type !== "clearance").map(stretch);
+const shown = figure.elements.filter((e) => e.type !== "clearance");
+const warped = layout && warp(shown, layout);
+const elements = warped ? warped.elements : shown.map(stretch);
 
 /** 'NHB11〜14L' のようにまとめた名前を、1つずつに戻す */
 function expand(name) {
@@ -61,6 +68,7 @@ function expand(name) {
 const n = (v) => Math.round(v * 100) / 100;
 const pts = (list) => list.map((p) => `${n(p[0])},${n(p[1])}`).join(" ");
 const boundsOf = [];
+const obstacles = []; // 文字と記号が占める場所 [x0, y0, x1, y1]
 const see = (x, y) => boundsOf.push([x, y]);
 const layers = [[], [], [], []]; // 0 線路、1 開通していない側の切れ目、2 記号、3 文字
 const written = []; // 信号機の名前が占める場所
@@ -74,6 +82,8 @@ const text = (x, y, s, cls, anchor = "middle", attr = "", size = FONT) => {
     const w = textWidth(s, size);
     see(anchor === "start" ? x : x - w, y - size);
     see(anchor === "end" ? x : x + w, y + 4);
+    const left = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
+    if (!cls.startsWith("train")) obstacles.push([left, y - size * 0.8, left + w, y + 4]);
     layers[3].push(`<text x="${n(x)}" y="${n(y)}" class="${cls}" text-anchor="${anchor}"${attr}>${esc(s)}</text>`);
 };
 
@@ -107,6 +117,7 @@ const short = (name) => name.replace(/^[A-Za-z_]+(?=\d)/, "");
 
 function addMast(e) {
     const zoom = (x, y) => [e.x + (x - e.x) * ZOOM, e.y + (y - e.y) * ZOOM];
+    const from = boundsOf.length;
     const symbols_ = [];
     const at_ = frame(e.x, e.y, e.direction);
     const right = e.direction === "right";
@@ -168,6 +179,8 @@ function addMast(e) {
         }
     }
     layers[2].push(`<g class="mast" transform="translate(${n(e.x)} ${n(e.y)}) scale(${ZOOM}) translate(${n(-e.x)} ${n(-e.y)})">${symbols_.join("")}</g>`);
+    const own = boundsOf.slice(from);
+    if (own.length) obstacles.push([Math.min(e.x, ...own.map((p) => p[0])), Math.min(...own.map((p) => p[1])), Math.max(e.x, ...own.map((p) => p[0])), Math.max(...own.map((p) => p[1]))]);
     // 名前。1本の柱なら線路の反対側に、枝分かれする柱は灯の先に書く
     if (branched) {
         for (const arm of arms) {
@@ -263,6 +276,10 @@ for (const e of elements) {
         }
         // ホームに「ホーム」の文字は入れない
         // 駅名の下線は図面の文字の幅で引かれているので、画面では CSS で引く
+        if (e.type === "stationName" && e.arc) {
+            // ARC がある駅は、駅名の横に ARC の記号を置く(色は状態で変わる)
+            text(e.x + textWidth(e.name, 30) / 2 + 10, e.y, "ARC", "arcmark", "start", ` data-arcst="${e.code}"`, 24);
+        }
         for (const part of draw(e).filter((p) => !(e.type === "platform" && p.svg.startsWith("<text")) && !(e.type === "stationName" && p.svg.startsWith("<polyline")))) {
             see(part.x0, part.y0);
             see(part.x1, part.y1);
@@ -278,7 +295,7 @@ const taken = [];
 for (const { point: e, id } of names) {
     const w = textWidth(short(e.name), FONT);
     const up = e.reverse.y > 0 || e.normal.y > 0;
-    const spots = [0, -24, 24, -48, 48, -72, 72].flatMap((dx) => (up ? [-12, 28] : [28, -12]).map((dy) => ({ x: e.x + (e.dx || 0) + dx, y: e.y + (e.dy || 0) + dy })));
+    const spots = [0, -24, 24, -48, 48, -72, 72, -96, 96, -120, 120].flatMap((dx) => (up ? [-12, 28] : [28, -12]).map((dy) => ({ x: e.x + (e.dx || 0) + dx, y: e.y + (e.dy || 0) + dy })));
     const clear = ({ x, y }) => {
         const box = [x - w / 2 - 2, y - 21, x + w / 2 + 2, y + 5];
         const inside = (X, Y) => X > box[0] && Y > box[1] && X < box[2] && Y < box[3];
@@ -286,10 +303,25 @@ for (const { point: e, id } of names) {
             const [ax, ay] = r.points[i];
             return Array.from({ length: 101 }, (_, k) => k / 100).some((t) => inside(ax + (bx - ax) * t, ay + (by - ay) * t));
         }));
-        return !onRail && taken.every((t) => t[2] < box[0] || t[0] > box[2] || t[3] < box[1] || t[1] > box[3]) && (taken.push(box), true);
+        const onSymbol = obstacles.some((b) => b[3] - b[1] > 13 && b[0] < box[2] && box[0] < b[2] && b[1] < box[3] && box[1] < b[3]);
+        return !onRail && !(layout && onSymbol) && taken.every((t) => t[2] < box[0] || t[0] > box[2] || t[3] < box[1] || t[1] > box[3]) && (taken.push(box), true);
     };
     const spot = spots.find(clear) || spots[0];
     text(spot.x, spot.y, short(e.name), "switch", "middle", ` data-switch="${id}"`);
+}
+
+if (layout) {
+    for (const rail of rails) for (let i = 1; i < rail.points.length; i++) {
+        const [[ax, ay], [bx, by]] = [rail.points[i - 1], rail.points[i]];
+        const steps = Math.ceil(Math.hypot(bx - ax, by - ay) / 20) || 1;
+        for (let t = 0; t < steps; t++) {
+            const [x0, x1] = [t, t + 1].map((v) => ax + ((bx - ax) * v) / steps).sort((a, b) => a - b);
+            const [y0, y1] = [t, t + 1].map((v) => ay + ((by - ay) * v) / steps).sort((a, b) => a - b);
+            obstacles.push([x0, y0 - 6, x1, y1 + 6]);
+        }
+    }
+    for (const e of elements) if (e.type === "platform") obstacles.push([e.x0, e.y - 12, e.x1, e.y + 12]);
+    layers[2].push(...windows(layout, warped.laneY, obstacles));
 }
 
 const xs = boundsOf.map((p) => p[0]);
