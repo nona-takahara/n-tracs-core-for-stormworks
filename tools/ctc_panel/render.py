@@ -3,18 +3,61 @@ import json, re, sys, os
 from PIL import Image, ImageDraw, ImageFont
 
 WHITE, GRAY, GREEN, ORANGE = (255, 255, 255), (89, 89, 89), (0, 255, 0), (255, 127, 0)
-# 駅名の字体は仮。指定されたら CTC_FONT と CTC_FONT_SIZE で差し替える
-FONT = os.environ.get("CTC_FONT", "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc")
-FONT_SIZE = int(os.environ.get("CTC_FONT_SIZE", "10"))
+# 字体は美咲ゴシック(8px)。pnpm install で入る
+FONT = os.environ.get("CTC_FONT", os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                               "../../node_modules/@fontpkg/misaki-gothic/misaki_gothic.ttf"))
+FONT_SIZE = 8
 HEIGHT = 96                 # 原稿の高さ。前の原稿と同じ
 LANE_Y = [22, 36, 53, 66, 78]   # 上から順の、線の高さ
 WIDTH = 960                 # 原稿の幅。160 の倍数
 MIN_GAP, MARGIN = 8, 8
 
-HEADS = {
-    "lamp": ["..###..", ".#...#.", "#.....#", "#.....#", "#.....#", ".#...#.", "..###.."],
-    "shunt": ["......", "#####.", "#...#.", "#...#.", "#..#..", "###...", "......"],
+# 図記号。前の原稿(640x96)から1ドットずつ写したもの。右向きの形で、柱が左端の列。左向きは180度回して使う。
+# (行の並び, 柱の中心の行, 線から柱の中心までの高さ)
+SYMBOLS = {
+    "main": (["...........###..", "..........#...#.", "#........#.....#", "##########.....#",
+              "#........#.....#", "..........#...#.", "...........###.."], 3, 5),
+    "auto": (["......###.", "#....#...#", "######...#", "#..#.#...#", "......###."], 2, 4),
+    "shunt": (["...#####", "#..#...#", "####...#", "#..#..#.", "...###.."], 2, 5),
+    "indicator": (["...#########", "#..#...#...#", "####...#...#", "#..#...#..#.", "...#######.."], 2, 5),
+    "combo": (["...........###..", "...#####..#...#.", "#..#...#.#.....#", "####...###.....#",
+               "#..#..#..#.....#", "...###....#...#.", "...........###.."], 3, 5),
+    "branch2": (["...............###..", "..............#...#.", ".............#.....#", "#............#.....#",
+                 "##############.....#", "#....#....#...#...#.", ".....#...#.....###..", ".....#####.....#....",
+                 ".........#.....#....", "..........#...#.....", "...........###......"], 4, 8),
+    "branch3": (["...........###......", "..........#...#.....", ".........#.....#....", ".....#####.....#....",
+                 ".....#...#.....###..", ".....#....#...#...#.", "#....#.....###.....#", "###########..#.....#",
+                 "#....#.....###.....#", ".....#....#...#...#.", ".....#...#.....###..", ".....#####.....#....",
+                 ".........#.....#....", "..........#...#.....", "...........###......"], 7, 9),
+    # 潮凪浜の誘導信号機。入換2基の間に誘導信号機を挟んだ形
+    "shunt_call2": (["..####.###..#####.", "#.#...##..#.#...#.", "###...#.#.###...#.",
+                     "#.#...#..##.#..#..", "..####.###..###..."], 2, 5),
+    "shunt_call": (["..####.###.", "#.#...##..#", "###...#.#.#", "#.#...#..##", "..####.###."], 2, 5),
+    "main_call": (["...........###..", "....###...#...#.", "#..##..#.#.....#", "####.#.###.....#",
+                   "#..#..##.#.....#", "....###...#...#.", "...........###.."], 3, 5),
 }
+
+
+def symbol_of(arms):
+    """1本の柱に付く信号機の組から、使う図記号を選ぶ"""
+    lamps = sum(a["type"] == "lamp" for a in arms)
+    shunts = sum(a["type"] == "shunt" for a in arms)
+    call = any(a["callOn"] for a in arms)
+    merged = any(a["indicator"] for a in arms)
+    if all(a["auto"] for a in arms):
+        return "auto"
+    if lamps >= 2 and not shunts and not call and lamps <= 3:
+        return f"branch{lamps}"
+    if lamps == 1 and shunts == 1 and not call:
+        return "combo"
+    if lamps == 1 and not shunts:
+        return "main_call" if call else "main"
+    if not lamps and shunts == 1:
+        if call:
+            return "shunt_call2" if merged else "shunt_call"
+        return "indicator" if merged else "shunt"
+    sys.exit(f"図記号がありません: {[n for a in arms for n in a['names']]}")
+
 
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 out = sys.argv[2]
@@ -32,21 +75,19 @@ short = lambda name: re.sub(r"^.*?(?=\d+\D*$)", "", name)
 widths = lambda label: [2 if c.isdigit() else 3 for c in label]
 label_width = lambda label: sum(widths(label)) + len(label) - 1
 
-# ---- 信号機1基の中身: 記号(柱に近い順)と、名前の行 ----
+# ---- 信号機1基の中身: 記号と、名前の行 ----
 masts = []
 for m in kinds("mast"):
-    heads, rows = [], []
-    for arm in sorted(m["arms"], key=lambda a: a["type"] != "shunt"):
-        heads.append(arm["type"])
+    rows = []
     for arm in sorted(m["arms"], key=lambda a: a["type"] == "shunt"):
-        names = [n for x in arm["names"] for n in expand(x)]
-        rows += [short(n) for n in names]
-    auto = all(a["auto"] for a in m["arms"])
-    head_w = 3 + sum(len(HEADS[h][0]) + 1 for h in heads)
+        rows += [short(n) for x in arm["names"] for n in expand(x)]
+    kind = symbol_of(m["arms"])
     columns = [rows[c:c + 2] for c in range(0, len(rows), 2)]
     text_w = sum(max(label_width(r) for r in c) + 3 for c in columns) - 3
-    width = head_w if auto else head_w + 1 + text_w
-    masts.append(dict(m, heads=heads, rows=rows, auto=auto, width=width))
+    width = len(SYMBOLS[kind][0][0])
+    if kind not in ("auto", "main"):        # この2つは、名前を記号の上下に書く
+        width += 1 + text_w
+    masts.append(dict(m, kind=kind, rows=rows, auto=kind == "auto", width=width))
 
 # ---- 縦方向: 線の高さは決め打ち ----
 rails = kinds("rail")
@@ -78,16 +119,24 @@ for m in masts:
             for o in masts):
         side = -side
     m["side"] = side
-    cy = py(m["y"]) + 6 * side
-    m["cy"] = cy
+    art, center, height = SYMBOLS[m["kind"]]
+    if m["direction"] != "right":           # 左向きは180度回す(左右は描くときに反転する)
+        art, center = art[::-1], len(art) - 1 - center
+    cy = py(m["y"]) + height * side
+    m["cy"], m["art"], m["center"] = cy, art, center
     w = m["width"]
     m["span"] = (0, w) if m["direction"] == "right" else (-w, 0)
-    top, bottom = cy - 3, cy + 3
-    if m["auto"]:
-        top, bottom = (cy - 8, bottom) if side < 0 else (top, cy + 8)
-    elif len(m["rows"]) > 1:
-        top, bottom = cy - 4, cy + 4
-    m["v"] = (top, bottom)
+    top, bottom = cy - center, cy - center + len(art) - 1
+    mid = (top + bottom) // 2
+    if m["kind"] == "auto":
+        m["texts"] = [(None, cy - 7 if side < 0 else cy + 4)]
+    elif m["kind"] == "main":
+        m["texts"] = [(None, cy - 6 if side < 0 else cy + 3)]
+    elif len(m["rows"]) == 1:
+        m["texts"] = [(None, mid - 2)]
+    else:
+        m["texts"] = [(None, mid - 4), (None, mid + 1)]
+    m["v"] = (min([top] + [y for _, y in m["texts"]]), max([bottom] + [y + 3 for _, y in m["texts"]]))
 
 # 同じ柱の位置で、となりの線の信号機と向かい合って重なるときは、下の線の方を線の下へ逃がす
 for a in masts:
@@ -97,6 +146,7 @@ for a in masts:
                     o is not b and round(o["x"]) == round(b["x"]) and o["y"] == b["y"] and o["side"] > 0 for o in masts)):
             d_y = 12
             b["side"], b["cy"], b["v"] = 1, b["cy"] + d_y, (b["v"][0] + d_y, b["v"][1] + d_y)
+            b["texts"] = [(None, y + d_y) for _, y in b["texts"]]
 
 # ---- 横方向: 図の x を、記号がぶつからない画素の x に直す ----
 anchors = sorted({round(v, 1) for v in [p["x"] for r in rails for p in r["points"]]
@@ -260,12 +310,10 @@ for b in kinds("boundary"):
             y = round(sy0 + (ey - sy0) * (b["y"] - first) / (last - first))
             dy, sy = abs(ey - sy0), 1 if ey > sy0 else -1
             x = sx + offset(abs(y - sy0), dy, run)
-            if run == dy:
-                tick = [(x + 1, y - sy), (x + 2, y - 2 * sy), (x - 1, y + sy), (x - 2, y + 2 * sy)]
-            elif run > dy:
+            if run > dy:
                 tick = [(x, y - 1), (x, y - 2), (x, y + 1), (x, y + 2)]
             else:
-                tick = [(x - 2, y), (x - 1, y), (x + 1, y), (x + 2, y)]
+                tick = [(x - 1, y), (x, y), (x + 1, y), (x + 2, y)]
             d.point(tick, fill=WHITE)
 for e in kinds("circuitEnd"):
     x, y, s = px(e["x"]), py(e["y"]), 1 if e["side"] == "left" else -1
@@ -275,33 +323,26 @@ for e in kinds("circuitEnd"):
 for m in masts:
     right = m["direction"] == "right"
     s = 1 if right else -1
-    x, y = px(m["x"]), py(m["y"])
-    cy = m["cy"]
-    d.line([(x, cy - 2), (x, cy + 2)], fill=WHITE)
-    d.line([(x, cy), (x + 2 * s, cy)], fill=WHITE)
-    cur = 3
-    for h in m["heads"]:
-        rows = HEADS[h]
-        w = len(rows[0])
-        for j, row in enumerate(rows):
-            for i, c in enumerate(row):
-                if c == "#":
-                    d.point((x + s * (cur + i), cy - 3 + j), fill=WHITE)
-        cur += w
-        d.point((x + s * cur, cy), fill=WHITE)
-        cur += 1
-    if m["auto"]:
+    x, cy = px(m["x"]), m["cy"]
+    for j, row in enumerate(m["art"]):
+        for i, c in enumerate(row):
+            if c == "#":
+                d.point((x + s * i, cy - m["center"] + j), fill=WHITE)
+    ys = [ty for _, ty in m["texts"]]
+    if m["kind"] in ("auto", "main"):
         text = m["rows"][0]
-        label(x + s * 6 - label_width(text) // 2, cy - 8 if m["side"] < 0 else cy + 5, text)
+        w = label_width(text)
+        # 閉そく信号機は丸の中央に、場内・出発は柱に寄せて書く
+        lx = x + s * 7 - w // 2 if m["kind"] == "auto" else x if right else x - w + 1
+        label(lx, ys[0], text)
         continue
     # 名前は2段まで。3つ以上は、前の原稿と同じように横に並べる
-    offset = cur + 1
+    offset = len(m["art"][0]) + 1
     for c in range(0, len(m["rows"]), 2):
         column = m["rows"][c:c + 2]
         cw = max(label_width(t) for t in column)
         for n, text in enumerate(column):
-            lx = x + s * offset - (0 if right else label_width(text) - 1)
-            label(lx, cy - 2 if len(m["rows"]) == 1 else cy - 4 + 5 * n, text)
+            label(x + s * offset - (0 if right else label_width(text) - 1), ys[n], text)
         offset += cw + 3
 
 for p in kinds("point"):
@@ -324,8 +365,8 @@ for st in data["stations"]:
     text = f"{st['name'].removesuffix('駅')}{'' if st['name'].endswith('町') else '駅'} {st['code']}"
     w = round(d.textlength(text, font=font))
     cx = max(w // 2 + 2, min((min(xs) + max(xs)) // 2, width - w // 2 - 2))
-    d.text((cx - w // 2, 0), text, font=font, fill=WHITE, anchor="la")
-    d.line([(cx - w // 2 - 2, 11), (cx + w // 2 + 2, 11)], fill=WHITE)
+    d.text((cx - w // 2, 1), text, font=font, fill=WHITE, anchor="la")
+    d.line([(cx - w // 2 - 2, 10), (cx + w // 2 + 1, 10)], fill=WHITE)
 
 # ---- ARC要求の窓: 運行番号2桁と、緑・橙の灯 ----
 lever_x = {n: px(m["x"]) for m in masts for a in m["arms"] for x in a["names"] for n in expand(x)}
@@ -333,7 +374,7 @@ for st in data["stations"]:
     own = [w for w in data["windows"] if w["station"] == st["code"]]
     own.sort(key=lambda w: sum(lever_x[l] for l in w["levers"]) / len(w["levers"]))
     center = sum(lever_x[l] for w in own for l in w["levers"]) // sum(len(w["levers"]) for w in own)
-    total = 12 * len(own)
+    total = 13 * len(own)
     x = max(2, min(center - total // 2, width - total - 2))
     for shift in sorted(range(-200, 201), key=abs):
         q = x + shift
@@ -343,11 +384,12 @@ for st in data["stations"]:
     else:
         print(f"{st['code']} の窓を、重ならずに置く場所がありません")
     for k, w in enumerate(own):
-        label(x + 12 * k + 1, window_top, "00")
+        label(x + 13 * k + 2, window_top, "00")
         for dx, color in ((0, GREEN), (5, ORANGE)):
-            lx = x + 12 * k + dx
-            d.rectangle([lx, window_top + 5, lx + 2, window_top + 7], fill=GRAY)
-            d.point((lx + 1, window_top + 6), fill=color)
+            lx, ly = x + 13 * k + dx, window_top + 5
+            d.rectangle([lx + 1, ly, lx + 2, ly + 3], fill=GRAY)
+            d.rectangle([lx, ly + 1, lx + 3, ly + 2], fill=GRAY)
+            d.rectangle([lx + 1, ly + 1, lx + 2, ly + 2], fill=color)
 
 os.makedirs(out, exist_ok=True)
 image.save(os.path.join(out, "ctc-panel.png"))

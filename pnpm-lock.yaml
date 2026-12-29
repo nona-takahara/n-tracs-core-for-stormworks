@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@fontpkg/misaki-gothic':
+        specifier: 2021.505.0
+        version: 2021.505.0
       dotenv:
         specifier: ^16.4.5
         version: 16.6.1
@@ -19,6 +22,9 @@ importers:
         version: 5.0.1
 
 packages:
+
+  '@fontpkg/misaki-gothic@2021.505.0':
+    resolution: {integrity: sha512-yg5KV/EfT14lLlF41x+f9SnwneRMYvArEHRG4s3xU7NTHbqCe0i+t3jSmYqNCIgnXKbE+QDS5PAT9nLEzUKsuA==}
 
   commander@15.0.0:
     resolution: {integrity: sha512-z67u4ZhzCL/Tydu1lJARtEZYWbWaN7oYLHbsuzocr6y4N6WZAagG3RQ4FW61V1/0+jImpj293XfrcYnd1qxtPg==}
@@ -46,6 +52,8 @@ packages:
     engines: {node: '>=20'}
 
 snapshots:
+
+  '@fontpkg/misaki-gothic@2021.505.0': {}
 
   commander@15.0.0: {}
 
