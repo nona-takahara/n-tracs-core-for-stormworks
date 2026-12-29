@@ -79,7 +79,7 @@ const FAR = 100;        // 基準の線からこれより離れた点[m]は、�
 const GAP = { edgePoint: 45, pointPoint: 45, crossing: 40, order: 12, mark: 15, markPoint: 24, markStart: 45 };
 const TOUCH = 0.05;     // 標識と境界の差がこれ以下[m]なら、同じ位置とみなす
 
-function surveyedPositions(topology, { nameWidth, minWidth, trackEnd, ahead, marks = [], markGap = () => ({}) }, tracks, signals, findRailEnd) {
+function surveyedPositions(topology, { nameWidth, minWidth, trackEnd, ahead, marks = [], markGap = () => ({}), keep = [] }, tracks, signals, findRailEnd) {
     const { nodes, edges } = topology;
     const place = locate(topology, tracks, signals, findRailEnd);
     const { chains, chainOfNode, main } = buildChains(nodes);
@@ -204,6 +204,12 @@ function surveyedPositions(topology, { nameWidth, minWidth, trackEnd, ahead, mar
             link(event, after, kind.has(after) ? GAP.markPoint : GAP.mark + room);
         }
         placed.push({ mark, tree, event });
+    }
+
+    // 行き止まりを回り込むホームが、自分の軌道回路からはみ出さないだけの幅を、終点の手前に空ける
+    for (const { track, end, side, gap } of keep) {
+        const [own, dead] = [borderOf(track, side, nodes.get(track).groups[main.get(track)][side][0] ?? null), endEvent.get(JSON.stringify([end, side]))];
+        if (own !== undefined && dead !== undefined) markRules.push(side === "left" ? [own, dead, gap] : [dead, own, gap]);
     }
 
     const order = orderEvents(events, topology, place, chains, pathsOf, markRules);
@@ -354,4 +360,4 @@ function solve(count, rules, groups) {
     return cell.map((c) => Math.round(x.get(c) - min));
 }
 
-module.exports = { schematicPositions, surveyedPositions, stopX };
+module.exports = { schematicPositions, surveyedPositions, stopX, STOP_GAP };
