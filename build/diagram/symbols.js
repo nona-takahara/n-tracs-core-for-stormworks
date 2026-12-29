@@ -234,7 +234,10 @@ const SYMBOLS = {
         line(2, [[x - 6, top - 29], [x, top - 22], [x + 6, top - 29]]), line(2, [[x - 6, bottom + 29], [x, bottom + 22], [x + 6, bottom + 29]]),
         ...(name ? [text(x, bottom + 42, name)] : []),
     ],
-    stationName: ({ x, y, name }) => [text(x, y, name, "middle", "station")],
+    stationName: ({ x, y, name }) => {
+        const half = textWidth(name, 14) / 2;
+        return [text(x, y, name, "middle", "station"), line(2, [[x - half, y + 5], [x + half, y + 5]])];
+    },
     toward: ({ x, y, name }) => {
         const w = textWidth(name);
         return [part(3, box(x - 8, y - w / 2, 12, w), `<text transform="translate(${round(x)} ${round(y)}) rotate(-90)" text-anchor="middle">${esc(name)}</text>`)];
