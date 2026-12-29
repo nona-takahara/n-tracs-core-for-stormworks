@@ -10,6 +10,7 @@ const { createGeometry, layout, steps, ahead, STOP_MAX } = require("./profile");
 const { requiredDecel, gradedDistance } = require("./braking");
 const { formatKilometer } = require("../diagram/mileage");
 
+const fine = (v) => Math.round(v * 100) / 100; // 距離[m]は 0.01 m まで持つ
 const APPROACH = 3000; // 停止限界の手前、この距離[m]から走らせる
 
 const ROOT = path.join(__dirname, "..", "..");
@@ -60,7 +61,7 @@ function analyze({ project, signals, db, free, decel, grades = null }) {
     const gradesFrom = (route, at, lo, hi) => {
         const out = [];
         for (const t of route) for (const [a, b, g] of t.grades) {
-            const [from, to, v] = [Math.round(t.start + a - at), Math.round(t.start + b - at), Math.round(g)];
+            const [from, to, v] = [fine(t.start + a - at), fine(t.start + b - at), Math.round(g)];
             if (to <= lo || from >= hi || !v) continue;
             const last = out.at(-1);
             if (last && last[2] === v && last[1] === from) last[1] = to;
@@ -112,11 +113,11 @@ function analyze({ project, signals, db, free, decel, grades = null }) {
         // 停止へ向かう通り道。停止させる信号機があるか、終端で停止の値が出るもの
         if (last && (scene.stop || last.h0 === 0)) {
             const stop = scene.stop ?? "(通り道の終わり)";
-            const rel = (v) => Math.round(v - profile.end);
+            const rel = (v) => fine(v - profile.end);
             const steps = list.filter((s) => rel(s.to) > -APPROACH).map((s) => [Math.max(-APPROACH, rel(s.from)), rel(s.to), s.h0, s.name]);
             const beyondSignal = geometry.overlap(route.at(-1).id, ahead(scene, signals), scene.direction);
-            const overlap = Math.round(beyondSignal.length);
-            const grades = [...gradesFrom(route, profile.end, -APPROACH, 0), ...beyondSignal.grades.map(([a, b, g]) => [Math.round(a), Math.round(b), Math.round(g)]).filter((x) => x[2])];
+            const overlap = fine(beyondSignal.length);
+            const grades = [...gradesFrom(route, profile.end, -APPROACH, 0), ...beyondSignal.grades.map(([a, b, g]) => [fine(a), fine(b), Math.round(g)]).filter((x) => x[2])];
             const track = route.at(-1).id;
             // 通り道の照査点のうち、越えると停止の値になるもの。進む順
             const checks = [];
@@ -128,7 +129,7 @@ function analyze({ project, signals, db, free, decel, grades = null }) {
                 const normal = valueAt(false)(t.id, t.index, piece.sub);
                 const after = valueAt(true)(t.id, t.index, piece.sub);
                 if (!after || after.h0 > STOP_MAX || (normal && normal.h0 <= STOP_MAX)) continue;
-                checks.push({ name: check.name, track: t.id, x: Math.round((t.start + local - profile.end) * 10) / 10, over: parseFloat(check.over) });
+                checks.push({ name: check.name, track: t.id, x: fine(t.start + local - profile.end), over: parseFloat(check.over) });
             }
             checks.sort((a, b) => a.x - b.x);
             const key = JSON.stringify([direction, stop, track, steps, grades, overlap, checks]);

@@ -54,6 +54,12 @@ test("照査点には、直前の照査速度で着いた列車を走らせる",
     assert.ok(Math.abs(runs[1].stop - 34) < 3, String(runs[1].stop));
 });
 
+test("距離は刻みに丸めない", () => {
+    // 36 km/h: 空走 20 m + 62.5 m
+    const [run] = entryRuns({ steps: [[-100.3, 0, 36, "Yh"]], grades: [], overlap: 100 }, 2, 0.8);
+    assert.ok(Math.abs(run.stop - 82.5) < 1e-6, String(run.stop));
+});
+
 test("set の括弧でまとめた列は、どの sub track にも同じ値を送る", () => {
     const send = splitSend("set sub-1 (sub-2 sub-3)\n  RY ~ R: - Yh\ncheck SC: at=5#R toward=R over=25km/h hold=3s\nalways(): RY\n");
     assert.deepStrictEqual([...send.rows.get("RY").cells], [["sub-1", "-"], ["sub-2", "Yh"], ["sub-3", "Yh"]]);

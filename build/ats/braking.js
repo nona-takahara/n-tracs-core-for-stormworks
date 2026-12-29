@@ -31,16 +31,29 @@ function run({ steps, grades, free, decel, beyond }, x0, v0, done) {
     while (!done(x, v) && x < x0 + 20000) {
         while (i < steps.length && steps[i][1] <= x) i++;
         const target = (i < steps.length ? steps[i][2] : beyond) / 3.6;
+        // 値や勾配が変わる所、空走の終わり、目標の速度に達する所で、刻みを区切る
+        let dx = DX;
+        if (i < steps.length) dx = Math.min(dx, steps[i][1] - x);
+        for (const [from, to] of grades) for (const edge of [from, to]) if (edge - x > 1e-9) dx = Math.min(dx, edge - x);
         if (v <= target + 1e-9) {
             v = target;
             waiting = null;
             if (v === 0) break;
         } else {
             waiting ??= v * free;
-            if (waiting > 0) waiting -= DX;
-            else v = Math.sqrt(Math.max(target * target, v * v - 2 * Math.max(0.01, decel + (G * gradeAt(grades, x)) / 1000) * DX));
+            if (waiting > 1e-9) {
+                dx = Math.min(dx, waiting);
+                waiting -= dx;
+            } else {
+                const a = Math.max(0.01, decel + (G * gradeAt(grades, x)) / 1000);
+                const rest = (v * v - target * target) / (2 * a);
+                if (rest <= dx) {
+                    dx = rest;
+                    v = target;
+                } else v = Math.sqrt(v * v - 2 * a * dx);
+            }
         }
-        x += DX;
+        x += dx;
     }
     return { x, v };
 }
