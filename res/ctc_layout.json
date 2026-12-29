@@ -19,12 +19,12 @@
     "switch_request": {"prefix": "switch", "fields": [["request_normal", 1], ["request_reverse", 1]]}
   },
   "addon_to_desk": [
-    {"name": "CTC_S01", "area": "共通", "items": [
+    {"name": "CTC_S01", "items": [
       {"bit": 1, "type": "version"},
       {"bit": 17, "type": "beat"},
       {"bit": 18, "type": "control"}
     ]},
-    {"name": "CTC_S02", "area": "ARC（全駅）", "items": [
+    {"name": "CTC_S02", "items": [
       {"bit": 1, "type": "arc_window"},
       {"bit": 15, "type": "arc_station", "id": "HLT"},
       {"bit": 18, "type": "arc_station", "id": "NHB"},
@@ -32,7 +32,7 @@
       {"bit": 24, "type": "arc_station", "id": "SNH"},
       {"bit": 27, "type": "arc_station", "id": "NMC"}
     ]},
-    {"name": "CTC_S03", "area": "掘戸町と掘戸線", "items": [
+    {"name": "CTC_S03", "items": [
       {"bit": 1, "type": "track", "id": "HLT1LT"},
       {"bit": 3, "type": "track", "id": "HLT_NHB1T"},
       {"bit": 5, "type": "switch", "id": "HLT_NHB_FR"},
@@ -40,7 +40,7 @@
       {"bit": 9, "type": "main", "id": "HLT1R"},
       {"bit": 13, "type": "main", "id": "HLT1L"}
     ]},
-    {"name": "CTC_S04", "area": "北港 軌道回路・転てつ器", "items": [
+    {"name": "CTC_S04", "items": [
       {"bit": 1, "type": "track", "id": "NHB14LT"},
       {"bit": 3, "type": "track", "id": "NHB6LT"},
       {"bit": 5, "type": "track", "id": "NHB5LT"},
@@ -54,7 +54,7 @@
       {"bit": 21, "type": "switch", "id": "NHB22"},
       {"bit": 23, "type": "switch", "id": "NHB23"}
     ]},
-    {"name": "CTC_S05", "area": "北港 本線の信号機", "items": [
+    {"name": "CTC_S05", "items": [
       {"bit": 1, "type": "main", "id": "NHB2L"},
       {"bit": 5, "type": "main", "id": "NHB2R"},
       {"bit": 9, "type": "main", "id": "NHB4R"},
@@ -62,7 +62,7 @@
       {"bit": 17, "type": "main", "id": "NHB4L"},
       {"bit": 21, "type": "main", "id": "NHB5L"}
     ]},
-    {"name": "CTC_S06", "area": "北港 入換の信号機", "items": [
+    {"name": "CTC_S06", "items": [
       {"bit": 1, "type": "shunt", "id": "NHB11R"},
       {"bit": 4, "type": "shunt", "id": "NHB12R"},
       {"bit": 7, "type": "shunt", "id": "NHB13R"},
@@ -72,7 +72,7 @@
       {"bit": 19, "type": "shunt", "id": "NHB13L"},
       {"bit": 22, "type": "shunt", "id": "NHB14L"}
     ]},
-    {"name": "CTC_S07", "area": "北港→高見が丘間", "items": [
+    {"name": "CTC_S07", "items": [
       {"bit": 1, "type": "track_short", "id": "NHB_TKM5T"},
       {"bit": 2, "type": "track_short", "id": "NHB_TKM4T"},
       {"bit": 3, "type": "track_short", "id": "NHB_TKM3T"},
@@ -84,7 +84,7 @@
       {"bit": 15, "type": "auto", "id": "NHB_TKM2"},
       {"bit": 18, "type": "auto", "id": "NHB_TKM1"}
     ]},
-    {"name": "CTC_S08", "area": "高見が丘→北港間", "items": [
+    {"name": "CTC_S08", "items": [
       {"bit": 1, "type": "track_short", "id": "TKM_NHB4T"},
       {"bit": 2, "type": "track_short", "id": "TKM_NHB3T"},
       {"bit": 3, "type": "track_short", "id": "TKM_NHB2T"},
@@ -94,7 +94,7 @@
       {"bit": 11, "type": "auto", "id": "TKM_NHB2"},
       {"bit": 14, "type": "auto", "id": "TKM_NHB1"}
     ]},
-    {"name": "CTC_S09", "area": "高見が丘 軌道回路", "items": [
+    {"name": "CTC_S09", "items": [
       {"bit": 1, "type": "track", "id": "TKM1RT"},
       {"bit": 3, "type": "track", "id": "TKM2T"},
       {"bit": 5, "type": "track", "id": "TKM2LT"},
@@ -110,7 +110,7 @@
       {"bit": 25, "type": "track", "id": "TKM13RT"},
       {"bit": 27, "type": "track", "id": "TKM15RT"}
     ]},
-    {"name": "CTC_S10", "area": "高見が丘 転てつ器・本線の信号機", "items": [
+    {"name": "CTC_S10", "items": [
       {"bit": 1, "type": "switch", "id": "TKM21"},
       {"bit": 3, "type": "switch", "id": "TKM22"},
       {"bit": 5, "type": "switch", "id": "TKM23"},
@@ -119,7 +119,7 @@
       {"bit": 15, "type": "main", "id": "TKM2L"},
       {"bit": 19, "type": "main", "id": "TKM4L"}
     ]},
-    {"name": "CTC_S11", "area": "高見が丘 入換の信号機", "items": [
+    {"name": "CTC_S11", "items": [
       {"bit": 1, "type": "shunt", "id": "TKM11R"},
       {"bit": 4, "type": "shunt", "id": "TKM12R"},
       {"bit": 7, "type": "shunt", "id": "TKM13R"},
@@ -131,7 +131,7 @@
       {"bit": 25, "type": "shunt", "id": "TKM14L"},
       {"bit": 28, "type": "shunt", "id": "TKM15L"}
     ]},
-    {"name": "CTC_S12", "area": "高見が丘・大熊間", "items": [
+    {"name": "CTC_S12", "items": [
       {"bit": 1, "type": "track_short", "id": "TKM_SGN3T"},
       {"bit": 2, "type": "track_short", "id": "TKM_SGN2T"},
       {"bit": 3, "type": "track_short", "id": "TKM_SGN1T"},
@@ -147,13 +147,13 @@
       {"bit": 23, "type": "auto", "id": "SGN_TKM2"},
       {"bit": 26, "type": "auto", "id": "SGN_TKM1"}
     ]},
-    {"name": "CTC_S13", "area": "大熊", "items": [
+    {"name": "CTC_S13", "items": [
       {"bit": 1, "type": "track", "id": "SGN1RT"},
       {"bit": 3, "type": "track", "id": "SGN2LT"},
       {"bit": 5, "type": "auto", "id": "SGN1R"},
       {"bit": 8, "type": "auto", "id": "SGN2L"}
     ]},
-    {"name": "CTC_S14", "area": "大熊・潮凪浜間", "items": [
+    {"name": "CTC_S14", "items": [
       {"bit": 1, "type": "track_short", "id": "SGN_SNH4T"},
       {"bit": 2, "type": "track_short", "id": "SGN_SNH3T"},
       {"bit": 3, "type": "track_short", "id": "SGN_SNH2T"},
@@ -169,7 +169,7 @@
       {"bit": 23, "type": "auto", "id": "SNH_SGN2"},
       {"bit": 26, "type": "auto", "id": "SNH_SGN1"}
     ]},
-    {"name": "CTC_S15", "area": "潮凪浜 軌道回路・転てつ器", "items": [
+    {"name": "CTC_S15", "items": [
       {"bit": 1, "type": "track", "id": "SNH1RT"},
       {"bit": 3, "type": "track", "id": "SNH4LT"},
       {"bit": 5, "type": "track", "id": "SNH2LT"},
@@ -181,14 +181,14 @@
       {"bit": 17, "type": "switch", "id": "SNH21"},
       {"bit": 19, "type": "switch", "id": "SNH22"}
     ]},
-    {"name": "CTC_S16", "area": "潮凪浜 本線の信号機", "items": [
+    {"name": "CTC_S16", "items": [
       {"bit": 1, "type": "main", "id": "SNH1R"},
       {"bit": 5, "type": "main", "id": "SNH3R"},
       {"bit": 9, "type": "main", "id": "SNH4R"},
       {"bit": 13, "type": "main", "id": "SNH2L"},
       {"bit": 17, "type": "main", "id": "SNH4L"}
     ]},
-    {"name": "CTC_S17", "area": "潮凪浜 入換の信号機", "items": [
+    {"name": "CTC_S17", "items": [
       {"bit": 1, "type": "shunt", "id": "SNH11R"},
       {"bit": 4, "type": "shunt", "id": "SNH12R"},
       {"bit": 7, "type": "shunt", "id": "SNH13R"},
@@ -198,7 +198,7 @@
       {"bit": 18, "type": "call_on", "id": "SNH12LZ"},
       {"bit": 20, "type": "shunt", "id": "SNH13L"}
     ]},
-    {"name": "CTC_S18", "area": "潮凪浜・南江町間", "items": [
+    {"name": "CTC_S18", "items": [
       {"bit": 1, "type": "track_short", "id": "SNH_NMC4T"},
       {"bit": 2, "type": "track_short", "id": "SNH_NMC3T"},
       {"bit": 3, "type": "track_short", "id": "SNH_NMC2T"},
@@ -214,7 +214,7 @@
       {"bit": 21, "type": "auto", "id": "NMC_SNH2"},
       {"bit": 24, "type": "auto", "id": "NMC_SNH1"}
     ]},
-    {"name": "CTC_S19", "area": "南江町", "items": [
+    {"name": "CTC_S19", "items": [
       {"bit": 1, "type": "track", "id": "NMC1RT"},
       {"bit": 3, "type": "track", "id": "NMC2RT"},
       {"bit": 5, "type": "track", "id": "NMC1LT"},
@@ -228,15 +228,15 @@
     ]}
   ],
   "desk_to_addon": [
-    {"name": "CTC_R01", "area": "共通", "items": [
+    {"name": "CTC_R01", "items": [
       {"bit": 1, "type": "version"}
     ]},
-    {"name": "CTC_R02", "area": "掘戸町", "items": [
+    {"name": "CTC_R02", "items": [
       {"bit": 1, "type": "reset"},
       {"bit": 2, "type": "request", "id": "HLT1R"},
       {"bit": 3, "type": "request", "id": "HLT1L"}
     ]},
-    {"name": "CTC_R03", "area": "北港", "items": [
+    {"name": "CTC_R03", "items": [
       {"bit": 1, "type": "reset"},
       {"bit": 2, "type": "request", "id": "NHB2L"},
       {"bit": 3, "type": "request", "id": "NHB2R"},
@@ -256,7 +256,7 @@
       {"bit": 18, "type": "switch_request", "id": "NHB22"},
       {"bit": 20, "type": "switch_request", "id": "NHB23"}
     ]},
-    {"name": "CTC_R04", "area": "高見が丘", "items": [
+    {"name": "CTC_R04", "items": [
       {"bit": 1, "type": "reset"},
       {"bit": 2, "type": "request", "id": "TKM1R"},
       {"bit": 3, "type": "request", "id": "TKM3R"},
@@ -276,7 +276,7 @@
       {"bit": 18, "type": "switch_request", "id": "TKM22"},
       {"bit": 20, "type": "switch_request", "id": "TKM23"}
     ]},
-    {"name": "CTC_R05", "area": "潮凪浜", "items": [
+    {"name": "CTC_R05", "items": [
       {"bit": 1, "type": "reset"},
       {"bit": 2, "type": "request", "id": "SNH1R"},
       {"bit": 3, "type": "request", "id": "SNH3R"},
@@ -294,7 +294,7 @@
       {"bit": 15, "type": "switch_request", "id": "SNH21"},
       {"bit": 17, "type": "switch_request", "id": "SNH22"}
     ]},
-    {"name": "CTC_R06", "area": "南江町", "items": [
+    {"name": "CTC_R06", "items": [
       {"bit": 1, "type": "reset"},
       {"bit": 2, "type": "request", "id": "NMC1R"},
       {"bit": 3, "type": "request", "id": "NMC2R"},

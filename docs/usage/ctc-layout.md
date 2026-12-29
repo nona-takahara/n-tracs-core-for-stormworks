@@ -15,7 +15,7 @@
 | `desk_to_addon` | 操作用のチャンネル(Dial) |
 | `arc_windows` | ARC要求の窓。`index` が `arc.window.index` の値です |
 
-`area` と `label` は人が読むための説明です。
+`label` は窓の名前で、画面の表示に使えます。
 
 ## ビットの位置
 
@@ -25,7 +25,7 @@
 
 ## 版
 
-すべてのチャンネル(`addon_to_desk`、`desk_to_addon` の順)の全フィールドを `チャンネル名,開始ビット,幅,key` の行にし、LFで終端して順に並べた文字列の、SHA-256の先頭16bitです。`types` の名前、`area`、`label`、`arc_windows` は版に含みません。
+すべてのチャンネル(`addon_to_desk`、`desk_to_addon` の順)の全フィールドを `チャンネル名,開始ビット,幅,key` の行にし、LFで終端して順に並べた文字列の、SHA-256の先頭16bitです。`types` の名前、`label`、`arc_windows` は版に含みません。
 
 ## 編集する
 
