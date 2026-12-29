@@ -24,8 +24,9 @@ test("半重複区間のある信号機は、停止の値がなくても、越�
     const steps = [[-100, 0, 36, "Yh"]];
     const [run] = entryRuns({ steps, grades: [], overlap: 100 }, 2, 0.8);
     assert.ok(Math.abs(run.stop - 82.5) < 3 && run.over < 0, String(run.stop));
-    // 半重複区間がなければ、止まらない
-    assert.strictEqual(entryRuns({ steps: [[-200, -100, 72, "G"], [-100, 0, 36, "Yh"]], grades: [] }, 2, 0.8)[0].over, null);
+    // 半重複区間も停止の値もなくても、制動は続ける
+    const [open] = entryRuns({ steps: [[-200, -100, 72, "G"], [-100, 0, 36, "Yh"]], grades: [] }, 2, 0.8);
+    assert.ok(open.noValue && open.over > 0, String(open.over));
     // 下り勾配では延びる
     assert.ok(entryRuns({ steps, grades: [[0, 500, -10]], overlap: 100 }, 2, 0.8)[0].stop > run.stop);
 });
