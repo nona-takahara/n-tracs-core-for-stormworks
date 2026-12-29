@@ -43,6 +43,7 @@ const STYLE = `
 text{font-family:${FONT.replace(/"/g, "'")};font-size:11px;fill:#111}
 .rail{fill:none;stroke:#111;stroke-width:3;stroke-linejoin:round}.side{stroke-width:1.4}
 .line{fill:none;stroke:#111;stroke-width:1.3}.stroke{stroke:#111;stroke-width:1.2}.stop{fill:none;stroke:#111;stroke-width:1.5}
+.station{font-size:14px}
 .shape{fill:#fff;stroke:#111;stroke-width:1.3}.clear{stroke-width:2.4}.dot{fill:#111}.plate{fill:#fff}.unknown{fill:#c00}.small{font-size:7.5px}
 `;
 
@@ -91,7 +92,8 @@ const reachOf = (arm) => nameAt(arm) + Math.max(0, ...arm.names.map((n) => textW
 /** f(前)と l(左)で書いた場所を、図の座標にする */
 const frame = (x, y, direction) => (direction === "right" ? (f, l) => [x + f, y - l] : (f, l) => [x - f, y + l]);
 
-function drawArm(arm, l, x, y, direction) {
+// out は線路から外へ向かう l の符号。反対側に描くときは -1。記号そのものは裏返さず、位置だけを移す
+function drawArm(arm, l, x, y, direction, outward) {
     const right = direction === "right";
     const at = frame(x, y, direction);
     const out = [];
@@ -147,8 +149,9 @@ function drawArm(arm, l, x, y, direction) {
     }
     if (arm.trunk) {
         // 柱の先に主信号機があるので、名前は記号の外側(線路と反対の側)に書く
-        const [nx, ny] = at(nameAt(arm), l + 10);
-        arm.names.forEach((n, i) => out.push(text(nx, right ? ny - (arm.names.length - 1 - i) * METRICS.nameRow : ny + 8 + i * METRICS.nameRow, n, right ? "start" : "end")));
+        const [nx, ny] = at(nameAt(arm), l + 10 * outward);
+        const above = right === (outward > 0);
+        arm.names.forEach((n, i) => out.push(text(nx, above ? ny - (arm.names.length - 1 - i) * METRICS.nameRow : ny + 8 + i * METRICS.nameRow, n, right ? "start" : "end")));
         return out;
     }
     const [nx, ny] = at(nameAt(arm), l);
@@ -194,16 +197,18 @@ const SYMBOLS = {
         const label = (x0, width, s) => [rect(2, x0, y - 8, width, 16, "plate"), text(x0 + width / 2, y + 4, s)];
         return [...label(left, w, name), ...(number ? label(left + w + 10, nw, number) : [])];
     },
-    mast: ({ x, y, direction, l, arms }) => {
+    mast: ({ x, y, direction, l, arms, flip }) => {
         const at = frame(x, y, direction);
-        const out = [line(2, [at(0, l - 6), at(0, l + 6)])];
+        const s = flip ? -1 : 1;
+        const out = [line(2, [at(0, s * l - 6), at(0, s * l + 6)])];
         const last = Math.max(...arms.map((a) => a.offset));
-        if (last > 0) out.push(line(2, [at(forkAt(arms[0]), l), at(forkAt(arms[0]), l + last)]));
-        for (const arm of arms) out.push(...drawArm(arm, l + arm.offset, x, y, direction));
+        if (last > 0) out.push(line(2, [at(forkAt(arms[0]), s * l), at(forkAt(arms[0]), s * (l + last))]));
+        for (const arm of arms) out.push(...drawArm(arm, s * (l + arm.offset), x, y, direction, s));
         return out;
     },
-    kilometer: ({ x, y, direction, from, to, text: s }) => {
-        const at = frame(x, y, direction);
+    kilometer: ({ x, y, direction, from, to, flip, text: s }) => {
+        const base = frame(x, y, direction);
+        const at = (f, l) => base(f, flip ? -l : l);
         const w = textWidth(s) + 8;
         const [tx, ty] = at(w / 2, to);
         return [line(2, [at(0, from), at(0, to), at(w, to)]), text(tx, ty - 3, s)];
@@ -221,13 +226,18 @@ const SYMBOLS = {
         const [nx, ny] = at(-26, 13);
         return [line(2, [at(-38, 0), at(-38, 13), at(-14, 13)]), line(2, [at(-20, 17), at(-14, 13), at(-20, 9)]), text(nx, direction === "right" ? ny - 6 : ny + 15, name)];
     },
-    platform: ({ x0, x1, y }) => [rect(2, x0, y - METRICS.platform / 2, x1 - x0, METRICS.platform), text((x0 + x1) / 2, y + 4, "ホーム")],
+    platform: ({ x0, x1, y }) => [rect(2, x0, y - METRICS.platform / 2, x1 - x0, METRICS.platform)],
+    platformShape: ({ points }) => [part(2, points, `<polygon points="${points.map((p) => p.map(round).join(",")).join(" ")}" class="shape"/>`)],
     clearance: ({ x, y }) => [line(2, [[x - 3, y - 3], [x + 3, y + 3]]), line(2, [[x - 3, y + 3], [x + 3, y - 3]])],
     roadCrossing: ({ x, top, bottom, name }) => [
         line(2, [[x, top - 22], [x, bottom + 22]]),
         line(2, [[x - 6, top - 29], [x, top - 22], [x + 6, top - 29]]), line(2, [[x - 6, bottom + 29], [x, bottom + 22], [x + 6, bottom + 29]]),
-        text(x, bottom + 42, name),
+        ...(name ? [text(x, bottom + 42, name)] : []),
     ],
+    stationName: ({ x, y, name }) => {
+        const half = textWidth(name, 14) / 2;
+        return [text(x, y, name, "middle", "station"), line(2, [[x - half, y + 5], [x + half, y + 5]])];
+    },
     toward: ({ x, y, name }) => {
         const w = textWidth(name);
         return [part(3, box(x - 8, y - w / 2, 12, w), `<text transform="translate(${round(x)} ${round(y)}) rotate(-90)" text-anchor="middle">${esc(name)}</text>`)];

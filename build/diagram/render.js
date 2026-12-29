@@ -165,6 +165,14 @@ function openingTracks(signals, topology) {
     };
 }
 
+/** 連動駅間の図に書く駅名。信号機のある駅と、diagram.toml の [[station]] の駅 */
+function stationLabels(topology, names, stations, given) {
+    const label = (name, code) => `${name}駅${code ? `（${code}）` : ""}`;
+    const list = [...stations].filter(([code]) => !given.some((g) => g.code === code))
+        .map(([code, { name }]) => ({ name: label(name, code), tracks: [...topology.nodes.keys()].filter((id) => names.stationOf(id) === code) }));
+    return [...list, ...given.map((g) => ({ name: label(g.name, g.code), tracks: [g.track], platform: g.track }))];
+}
+
 /** 図に描く方向てこ。駅の図では自駅のてこ、連動駅間の図では左の駅のてこを描く */
 function leversFor(section, order, switches, names, view, drawing) {
     const placed = (section.station ? [section.station] : order.filter((c) => section.ends.includes(c)).slice(0, 1)).flatMap((code) => {
@@ -239,6 +247,7 @@ function generateDiagram(source, signals, options = {}) {
         const drawing = placeElements(signals, restrict(topology, section.tracks, section.stubs), {
             tracks, findRailEnd, adjust: adjustments, overrides, isShunt, required: section.signals, heads, view, equipment, marks: clearance.marks,
             switchName: (sw, track) => view.short(sw) + lettered(sw, track), mileageOf: mileage?.of,
+            stationLabels: section.station ? [] : stationLabels(topology, names, stations, equipment.stations),
         });
         warnings.push(...drawing.warnings);
         drawing.railEnds.forEach((e) => railEnds.set(e.track, e));

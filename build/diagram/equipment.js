@@ -44,11 +44,22 @@ function readEquipment(config, topology, signals) {
     };
     const lost = (ids, known) => ids.filter((id) => !known(id));
 
-    const platforms = read("platform", ["track", "from", "to_track", "to", "side"], ["track", "from", "to", "side"], (e, where) => {
+    const platforms = read("platform", ["track", "from", "to_track", "to", "side", "opposite", "crossing", "wrap", "both_sides"], ["track", "side"], (e, where) => {
+        // 反対側にも箱を置くホームは、位置を自動で決めるので、from と to を省ける
+        if (e.opposite !== undefined) e.from ??= 0, e.to ??= 1;
+        for (const k of ["from", "to"]) if (e[k] === undefined) throw new Error(`${where} に ${k} がありません`);
         text(e, "track", where), ratio(e, "from", where), ratio(e, "to", where), oneOf(e, "side", ["above", "below"], where);
         if (e.to_track !== undefined) text(e, "to_track", where);
         else if (e.from >= e.to) throw new Error(`${where} の from は to より小さくしてください`);
-        return lost([e.track, e.to_track ?? e.track], tracks);
+        for (const k of ["opposite", "wrap"]) if (e[k] !== undefined) text(e, k, where);
+        if (e.crossing !== undefined) oneOf(e, "crossing", ["left", "right"], where);
+        if (e.both_sides !== undefined && typeof e.both_sides !== "boolean") throw new Error(`${where} の both_sides は true か false で書いてください`);
+        if (e.both_sides && e.wrap === undefined) throw new Error(`${where} の both_sides は、wrap と一緒に書いてください`);
+        if (e.wrap !== undefined && tracks(e.wrap)) {
+            const n = topology.nodes.get(e.wrap);
+            if (n.left.size > 0 && n.right.size > 0) throw new Error(`${where} の wrap の ${e.wrap} は、行き止まりではありません`);
+        }
+        return lost([e.track, e.to_track ?? e.track, e.opposite ?? e.track, e.wrap ?? e.track], tracks);
     });
     const numbers = read("track_number", ["track", "number"], ["track", "number"], (e, where) => {
         text(e, "track", where), text(e, "number", where);
@@ -58,6 +69,11 @@ function readEquipment(config, topology, signals) {
         text(e, "signal", where);
         if (!Number.isFinite(e.distance)) throw new Error(`${where} の distance は数で書いてください`);
         return lost([e.signal], isSignal);
+    });
+    const stations = read("station", ["name", "code", "track"], ["name", "track"], (e, where) => {
+        text(e, "name", where), text(e, "track", where);
+        if (e.code !== undefined) text(e, "code", where);
+        return lost([e.track], tracks);
     });
     const seen = new Set();
     const sharedMasts = read("shared_mast", ["signals", "only_top_high"], ["signals"], (e, where) => {
@@ -74,8 +90,14 @@ function readEquipment(config, topology, signals) {
         }
         return [];
     });
-    const crossings = read("crossing", ["name", "track", "at", "to"], ["name", "track", "at"], (e, where) => {
-        text(e, "name", where), text(e, "track", where), ratio(e, "at", where);
+    const oppositeList = config.opposite_side ?? [];
+    if (!Array.isArray(oppositeList) || oppositeList.some((v) => typeof v !== "string")) throw new Error('opposite_side は ["信号機"] の形で書いてください');
+    const unknown = lost(oppositeList, isSignal);
+    if (unknown.length) warnings.push(`opposite_side の ${unknown.join("・")} が signal.toml にないので、使いません`);
+    const opposite = new Set(oppositeList.filter(isSignal));
+    const crossings = read("crossing", ["name", "track", "at", "to"], ["track", "at"], (e, where) => {
+        if (e.name !== undefined) text(e, "name", where);
+        text(e, "track", where), ratio(e, "at", where);
         if (e.to !== undefined) text(e, "to", where);
         return lost([e.track, e.to ?? e.track], tracks);
     });
@@ -107,7 +129,7 @@ function readEquipment(config, topology, signals) {
         if (e.kind === "repeater") names(e, "for", where);
         return missing;
     });
-    return { warnings, platforms, numbers, masts: new Map(masts.map((m) => [m.signal, m.distance])), sharedMasts, crossings, signs };
+    return { warnings, platforms, numbers, masts: new Map(masts.map((m) => [m.signal, m.distance])), sharedMasts, crossings, signs, opposite, stations };
 }
 
 module.exports = { readEquipment };
