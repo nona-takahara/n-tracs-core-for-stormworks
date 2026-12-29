@@ -42,6 +42,9 @@ signals = ["SNH3R", "SNH11R"]
 [[shared_mast]]
 signals = ["SNH4R", "SNH12R"]
 
+[[shared_mast]]
+signals = ["NMC2R", "NMC1R"]
+
 # 転てつ器の A・B と、本線の太い線。自動で決めたものと違うときだけ書く。例:
 # [[switch]]
 # name = "NHB22"
