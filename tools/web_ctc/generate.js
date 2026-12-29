@@ -163,8 +163,7 @@ for (const e of elements) {
         text(e.x + (e.dx || 0), e.y + (up ? -10 : 21) + (e.dy || 0), e.name, "switch", "middle", ` data-switch="${id}"`);
     } else if (e.type === "trackName") {
         const track = e.name.replace(/^\(|\)$/g, "");
-        // 名前は初めは隠し、切り替えで出す。列車がいれば、同じ場所に運行番号の札を出す
-        layers[3].push(`<text x="${n(e.x)}" y="${n(e.y + 4)}" class="track" text-anchor="middle" data-track="${track}" data-name="${track}">${esc(track)}</text>`);
+        // 列車がいれば、軌道回路の位置に運行番号の札を出す
         layers[2].push(`<rect class="plate" x="${n(e.x - 15)}" y="${n(e.y - 9)}" width="30" height="18" data-plate="${track}"/>`);
         text(e.x, e.y + 5, "", "train", "middle", ` data-arc="${track}"`);
     } else if (e.type === "boundary") {
@@ -197,9 +196,7 @@ const jumps = interlocked.map(([code, s]) => {
     return { code, x };
 }).sort((a, b) => a.x - b.x);
 
-// 表示盤の方眼(4px と 40px)
-const GRID = `<defs><pattern id="fine" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M 4 0 H 0 V 4" fill="none" stroke="#7f7f7f" stroke-opacity=".3"/></pattern><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><rect width="40" height="40" fill="url(#fine)"/><path d="M 40 0 H 0 V 40" fill="none" stroke="#7f7f7f" stroke-opacity=".4"/></pattern></defs>`;
-const svg = `<svg id="map" xmlns="http://www.w3.org/2000/svg" viewBox="${view.join(" ")}" width="${view[2]}" height="${view[3]}">${GRID}${layers.map((l) => l.join("\n")).join("\n")}<rect x="${view[0]}" y="${view[1]}" width="${view[2]}" height="${view[3]}" fill="url(#grid)" pointer-events="none"/></svg>`;
+const svg = `<svg id="map" xmlns="http://www.w3.org/2000/svg" viewBox="${view.join(" ")}" width="${view[2]}" height="${view[3]}">${layers.map((l) => l.join("\n")).join("\n")}</svg>`;
 const data = {
     view,
     jumps,
