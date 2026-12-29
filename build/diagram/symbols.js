@@ -43,6 +43,7 @@ const STYLE = `
 text{font-family:${FONT.replace(/"/g, "'")};font-size:11px;fill:#111}
 .rail{fill:none;stroke:#111;stroke-width:3;stroke-linejoin:round}.side{stroke-width:1.4}
 .line{fill:none;stroke:#111;stroke-width:1.3}.stroke{stroke:#111;stroke-width:1.2}.stop{fill:none;stroke:#111;stroke-width:1.5}
+.station{font-size:14px}
 .shape{fill:#fff;stroke:#111;stroke-width:1.3}.clear{stroke-width:2.4}.dot{fill:#111}.plate{fill:#fff}.unknown{fill:#c00}.small{font-size:7.5px}
 `;
 
@@ -233,6 +234,7 @@ const SYMBOLS = {
         line(2, [[x - 6, top - 29], [x, top - 22], [x + 6, top - 29]]), line(2, [[x - 6, bottom + 29], [x, bottom + 22], [x + 6, bottom + 29]]),
         ...(name ? [text(x, bottom + 42, name)] : []),
     ],
+    stationName: ({ x, y, name }) => [text(x, y, name, "middle", "station")],
     toward: ({ x, y, name }) => {
         const w = textWidth(name);
         return [part(3, box(x - 8, y - w / 2, 12, w), `<text transform="translate(${round(x)} ${round(y)}) rotate(-90)" text-anchor="middle">${esc(name)}</text>`)];

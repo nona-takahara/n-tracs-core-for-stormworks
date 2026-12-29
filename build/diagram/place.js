@@ -25,7 +25,7 @@ const outside = { left: "right", right: "left" };
  *   mileageOf は、信号機の名前からキロ程を返す関数(なければ書かない)
  */
 function placeElements(allSignals, topology, options, markGaps = new Map()) {
-    const { tracks, findRailEnd, adjust, overrides, switchName, isShunt, required = new Set(), heads, view, equipment, mileageOf = null, marks = [] } = options;
+    const { tracks, findRailEnd, adjust, overrides, switchName, isShunt, required = new Set(), heads, view, equipment, mileageOf = null, marks = [], stationLabels = [] } = options;
     const { nodes } = topology;
     const drawn = (id) => nodes.has(id) && !nodes.get(id).stub;
     const numbers = new Map(equipment.numbers.map((n) => [n.track, n.number]));
@@ -542,6 +542,15 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
         put("roadCrossing", { x: along(c.track, c.at), top, bottom, name: c.name });
     }
 
+    const stationNames = stationLabels.flatMap(({ name, tracks: ids, platform }) => {
+        const shown = ids.filter(drawn);
+        if (shown.length === 0) return [];
+        // ホームがあれば、その真ん中に書く
+        const box = platform && platforms.find((p) => p.track === platform);
+        const x = box ? (box.x0 + box.x1) / 2 : (Math.min(...shown.map((id) => endX(id, "left"))) + Math.max(...shown.map((id) => endX(id, "right")))) / 2;
+        return [{ x, name }];
+    });
+
     // 車両接触限界標識。左右の位置は線形に合わせて決まっているので、2本の線の間で高さを選ぶ
     const fits = (x) => {
         const taken = elements.filter((e) => e.type !== "rail").flatMap(draw).filter((q) => q.x0 < x + 5 && q.x1 > x - 5);
@@ -581,6 +590,10 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
     /** 図の左右の端で、外へ続く線の高さ */
     const heights = (side) => [...nodes].filter(([, n]) => !n.stub && n.continues?.[side]).map(([id]) => y(id));
     const extents = [...at.extent.values()];
+    if (stationNames.length) {
+        const top = Math.min(...elements.flatMap(draw).map((q) => q.y0));
+        for (const s of stationNames) put("stationName", { ...s, y: top - 14 });
+    }
     return {
         elements, railEnds, heights, spanOf: (id) => at.extent.get(id),
         from: Math.min(...extents.map((s) => s.from)), to: Math.max(...extents.map((s) => s.to)),

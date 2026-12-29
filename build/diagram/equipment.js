@@ -70,6 +70,11 @@ function readEquipment(config, topology, signals) {
         if (!Number.isFinite(e.distance)) throw new Error(`${where} の distance は数で書いてください`);
         return lost([e.signal], isSignal);
     });
+    const stations = read("station", ["name", "code", "track"], ["name", "track"], (e, where) => {
+        text(e, "name", where), text(e, "track", where);
+        if (e.code !== undefined) text(e, "code", where);
+        return lost([e.track], tracks);
+    });
     const seen = new Set();
     const sharedMasts = read("shared_mast", ["signals", "only_top_high"], ["signals"], (e, where) => {
         names(e, "signals", where);
@@ -124,7 +129,7 @@ function readEquipment(config, topology, signals) {
         if (e.kind === "repeater") names(e, "for", where);
         return missing;
     });
-    return { warnings, platforms, numbers, masts: new Map(masts.map((m) => [m.signal, m.distance])), sharedMasts, crossings, signs, opposite };
+    return { warnings, platforms, numbers, masts: new Map(masts.map((m) => [m.signal, m.distance])), sharedMasts, crossings, signs, opposite, stations };
 }
 
 module.exports = { readEquipment };
