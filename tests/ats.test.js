@@ -19,13 +19,15 @@ test("空走と一定の減速度から距離を求め、その距離からは�
     assert.strictEqual(requiredDecel(72, 0, 2, 40), null);
 });
 
-test("停止の値が出なくても、停止信号機を越えたら止まるまで制動する", () => {
+test("半重複区間のある信号機は、停止の値がなくても、越えたら止まるまで制動する", () => {
     // 36 km/h で信号機に着く。空走 20 m + 62.5 m
     const steps = [[-100, 0, 36, "Yh"]];
     const [run] = entryRuns({ steps, grades: [], overlap: 100 }, 2, 0.8);
     assert.ok(Math.abs(run.stop - 82.5) < 3 && run.over < 0, String(run.stop));
+    // 半重複区間がなければ、止まらない
+    assert.strictEqual(entryRuns({ steps: [[-200, -100, 72, "G"], [-100, 0, 36, "Yh"]], grades: [] }, 2, 0.8)[0].over, null);
     // 下り勾配では延びる
-    assert.ok(entryRuns({ steps, grades: [[0, 500, -10]] }, 2, 0.8)[0].stop > run.stop);
+    assert.ok(entryRuns({ steps, grades: [[0, 500, -10]], overlap: 100 }, 2, 0.8)[0].stop > run.stop);
 });
 
 test("値が下がる区間ごとに、その速度で入った列車を別々に走らせる", () => {

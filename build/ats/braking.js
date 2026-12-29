@@ -54,26 +54,31 @@ function gradedDistance(v0, v1, free, decel, grades, x0 = 0) {
 
 /**
  * 停止限界へ向けて値が下がっていく区間ごとに、その値の速度で区間の終わりに達した列車を走らせる。
- * 前の区間の速度は持ち越さない。位置は停止信号機が 0。停止信号機を越えたら、停止の値が出ていなくても、
- * 同じ空走時間と減速度で止まるまで制動する。停止限界は、信号機から半重複区間の長さ overlap だけ先。
- * @returns {{ name: string, v0: number, from: number, stop: number, over: number, limitSpeed: number, curve: number[][] }[]}
+ * 前の区間の速度は持ち越さない。位置は停止信号機が 0。停止限界は、信号機から半重複区間の長さ overlap だけ先。
+ * 半重複区間のある信号機は、停止の値を書き込まず、越えた列車を同じ空走時間と減速度で止まるまで制動する。
+ * 半重複区間がなく、停止の値も出ない所は、止まらない(stop と over は null)。
+ * @returns {{ name: string, v0: number, from: number, stop: number|null, over: number|null, limitSpeed: number, curve: number[][] }[]}
  *   速い順。stop は止まる位置、over は停止限界を越える距離[m](負は手前で止まる)、limitSpeed は停止限界を通る速度
  */
 function entryRuns({ steps, grades, overlap = 0 }, free, decel) {
+    const stops = overlap > 0 || (steps.length > 0 && steps.at(-1)[2] === 0);
     let first = steps.length - 1;
     while (first > 0 && steps[first - 1][2] > steps[first][2]) first--;
     const out = [];
     for (let i = first; i < steps.length; i++) {
         const [, x0, v0, name] = steps[i];
-        if (v0 === 0) continue;
+        if (v0 === 0 || (!stops && x0 >= 0)) continue;
         const curve = [[x0, v0]];
-        const end = run({ steps, grades, free, decel, beyond: 0 }, x0, v0 / 3.6, (x, v) => {
+        const end = run({ steps, grades, free, decel, beyond: stops ? 0 : steps.at(-1)[2] }, x0, v0 / 3.6, (x, v) => {
             curve.push([x, v * 3.6]);
-            return false;
+            return !stops && x >= 0;
         });
         curve.push([end.x, end.v * 3.6]);
         const passed = curve.find(([m]) => m >= overlap);
-        out.push({ name, v0, from: x0, stop: end.x, over: end.x - overlap, limitSpeed: passed && end.x > overlap ? passed[1] : 0, curve });
+        out.push({
+            name, v0, from: x0, stop: stops ? end.x : null, over: stops ? end.x - overlap : null,
+            limitSpeed: passed && (!stops || end.x > overlap) ? passed[1] : 0, curve,
+        });
     }
     return out;
 }
