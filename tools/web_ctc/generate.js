@@ -155,8 +155,7 @@ function addMast(e) {
         }
         if (arm.callOn.length) {
             const f = shunt ? callOnAt : head - 21;
-            circle(f, arm.l, 6, "head callon", lever(arm.callOn));
-            circle(f, arm.l, 2.2, "dot");
+            circle(f, arm.l, 6.5, "head callon", lever(arm.callOn));
         }
         if (indicatorAt) {
             // まとめた入換信号機の進路表示器。開通している進路の番号を出す
