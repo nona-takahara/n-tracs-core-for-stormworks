@@ -40,13 +40,11 @@ function warp(elements, layout) {
             else k++;
         }
         const points = [];
-        const cuts = [];
         const add = (p) => {
             const last = points.at(-1);
             if (!last || Math.abs(last.x - p.x) > 0.01 || last.y !== p.y) points.push(p);
         };
         add({ x: along(nodes[0].x, nodes[0].y), y: nodes[0].y * YS });
-        let k = 0;
         for (let i = 1; i < nodes.length; i++) {
             const [a, b] = [nodes[i - 1], nodes[i]];
             const seg = [{ x: along(a.x, a.y), y: a.y * YS }];
@@ -54,29 +52,31 @@ function warp(elements, layout) {
             if (slant) {
                 seg.push({ x: slant.start[0] * SX, y: a.y * YS }, { x: slant.end[0] * SX, y: b.y * YS });
                 corners.push({ x: a.x, y: a.y, to: seg[1].x }, { x: b.x, y: b.y, to: seg[2].x });
-                slopes.push([seg[1], seg[2]]);
+                slopes.push(Object.assign([seg[1], seg[2]], { x0: a.x, x1: b.x }));
             }
             seg.push({ x: along(b.x, b.y), y: b.y * YS });
-            for (; k < e.cuts.length && e.cuts[k] <= b.x; k++) {
-                const t = Math.max(0, (e.cuts[k] - a.x) / (b.x - a.x || 1));
-                if (a.y === b.y) cuts.push(along(e.cuts[k], a.y));
-                else cuts.push(interpolate(slant ? seg.slice(1, 3) : seg, "y", (a.y + (b.y - a.y) * t) * YS, "x"));
-            }
             seg.slice(1).forEach(add);
         }
-        return { ...e, points, cuts };
+        return { ...e, points, source: e };
     });
 
+    const slantAt = (x, y) => slopes.find((s) => x > s.x0 - 1 && x < s.x1 + 1 && (y * YS - s[0].y) * (y * YS - s[1].y) < 0);
     const place = (x, y) => {
         const corner = corners.find((c) => Math.abs(c.x - x) < 0.5 && Math.abs(c.y - y) < 0.5);
         if (corner) return corner.to;
         const row = rows[nearest(y)];
         if (Math.abs(row - y) > 3) { // 斜めの線の上
-            for (const [a, b] of slopes) if ((y * YS - a.y) * (y * YS - b.y) < 0) return interpolate([a, b], "y", y * YS, "x");
+            const slant = slantAt(x, y);
+            if (slant) return interpolate(slant, "y", y * YS, "x");
         }
         return along(x, y);
     };
 
+    // 境界の場所は、境界の印と同じ計算で決める(色が変わる所を、印と一致させる)
+    for (const rail of rails) {
+        rail.cuts = rail.source.cuts.map((x) => place(x, interpolate(rail.source.points, "x", Math.max(x, rail.source.points[0].x), "y")));
+        delete rail.source;
+    }
     // 窓の置き場所を探すときの、原稿の線と画面の線の対応
     const laneY = (i) => rows[groups.findIndex((g) => g.includes(i))] * YS;
     let k = 0;
@@ -116,7 +116,7 @@ function warp(elements, layout) {
             if ("y" in e) out.y = e.y * YS;
             for (const key of ["normal", "reverse"]) if (e[key]) out[key] = { x: e[key].x * 2, y: e[key].y * YS };
             if (e.type === "boundary") {
-                const slant = Math.abs(rows[nearest(e.y)] - e.y) > 3 && slopes.find(([a, b]) => (out.y - a.y) * (out.y - b.y) < 0);
+                const slant = Math.abs(rows[nearest(e.y)] - e.y) > 3 && slantAt(e.x, e.y);
                 out.slope = slant ? (slant[1].y - slant[0].y) / (slant[1].x - slant[0].x) : 0;
             }
             if (e.type === "mast") {

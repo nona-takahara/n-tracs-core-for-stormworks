@@ -16,7 +16,7 @@ const { draw, esc, textWidth, frame } = require("../../build/diagram/symbols");
 
 const { warp } = require("./warp");
 const { windows } = require("./windows");
-const { branches } = require("./branches");
+const { branches, adoptCuts } = require("./branches");
 
 const root = path.join(__dirname, "../..");
 const at = (f) => path.join(root, f);
@@ -56,7 +56,7 @@ const stretch = (e) => {
     return out;
 };
 // 車両接触限界標識は、表示盤には描かない
-const shown = figure.elements.filter((e) => e.type !== "clearance");
+const shown = adoptCuts(figure.elements.filter((e) => e.type !== "clearance"));
 const warped = layout && warp(shown, layout);
 const elements = warped ? warped.elements : shown.map(stretch);
 
@@ -293,6 +293,20 @@ for (const e of elements) {
 layers[1].push(...through);
 
 const lines = branches(elements.filter((e) => e.type === "rail").flatMap((e) => splitRail(e).map((part) => ({ ...part, main: e.main }))), joints);
+// 色が切り替わる所は、軌道回路の境界だけ
+for (const e of elements) {
+    if (e.type !== "boundary") continue;
+    const tracks = new Set(lines.pieces.filter((p) => [p.points[0], p.points.at(-1)].some(([x, y]) => Math.hypot(x - e.x, y - e.y) < 3)).map((p) => p.track));
+    if (tracks.size < 2) console.warn(`確認: 境界の両側が同じ軌道回路です: ${[...tracks].join()} (${Math.round(e.x)}, ${Math.round(e.y)})`);
+}
+lines.pieces.forEach((a, i) => lines.pieces.slice(i + 1).forEach((b) => {
+    for (const p of [a.points[0], a.points.at(-1)]) for (const q of [b.points[0], b.points.at(-1)]) {
+        if (a.track !== b.track && Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.5
+            && !elements.some((e) => e.type === "boundary" && Math.hypot(p[0] - e.x, p[1] - e.y) < 3)) {
+            console.warn(`確認: 境界でない所で軌道回路が変わります: ${a.track} ${b.track} (${p.map(Math.round)})`);
+        }
+    }
+}));
 lines.pieces.forEach((part, i) => {
     layers[0].push(`<polyline class="rail${part.main ? "" : " side"}" data-track="${part.track}" data-piece="${i}" points="${pts(part.points)}"/>`);
 });
