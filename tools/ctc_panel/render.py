@@ -10,7 +10,7 @@ FONT_SIZE = 8
 HEIGHT = 96                 # 原稿の高さ。前の原稿と同じ
 LANE_Y = [22, 36, 53, 66, 78]   # 上から順の、線の高さ
 WIDTH = 960                 # 原稿の幅。160 の倍数
-MIN_GAP, MARGIN = 7, 8
+MIN_GAP, MARGIN = 19, 8
 
 # 図記号。前の原稿(640x96)から1ドットずつ写したもの。右向きの形で、柱が左端の列。左向きは180度回して使う。
 # (行の並び, 柱の中心の行, 線から柱の中心までの高さ)
@@ -112,6 +112,10 @@ def lane(y):
 
 py = lambda y: LANE_Y[lane(y)]
 
+# 図で同じ x にあるものも、線が違えば別に並べる(側線の境界に、本線の位置を引きずられないようにする)
+for e in [p for r in rails for p in r["points"]] + kinds("boundary") + kinds("point") + kinds("circuitEnd") + masts:
+    e["x"] = round(e["x"], 1) + 0.01 * lane(e["y"])
+
 # ---- 信号機1基が占める場所(柱の x を0とした左右と、上下) ----
 for m in masts:
     # ふつうは右行きを線の上、左行きを線の下に描く。そちら側を斜めの線が通る場所では、反対側に描く
@@ -159,43 +163,81 @@ for a in masts:
             b["texts"] = [(None, y + d_y) for _, y in b["texts"]]
 
 # ---- 横方向: 図の x を、記号がぶつからない画素の x に直す ----
-anchors = sorted({round(v, 1) for v in [p["x"] for r in rails for p in r["points"]]
+anchors = sorted({round(v, 2) for v in [p["x"] for r in rails for p in r["points"]]
                   + [e["x"] for e in kinds("boundary") + kinds("point") + masts]})
 index = {v: i for i, v in enumerate(anchors)}
-need = [(i - 1, i, max(MIN_GAP, round((anchors[i] - anchors[i - 1]) * 0.1))) for i in range(1, len(anchors))]
+# 間隔を空けるのは、同じ線の隣どうしだけ。線どうしは、渡り線と、信号機の重なりでだけつながる
+on_lane = [set() for _ in lanes]
+for e in [p for r in rails for p in r["points"]] + kinds("boundary") + kinds("point") + masts:
+    on_lane[lane(e["y"])].add(index[round(e["x"], 2)])
+need = []
+for own in on_lane:
+    own = sorted(own)
+    need += [(i, j, MIN_GAP) for i, j in zip(own, own[1:])]
 for a in masts:
     for b in masts:
-        i, j = index[round(a["x"], 1)], index[round(b["x"], 1)]
-        if i < j and a["v"][0] <= b["v"][1] and b["v"][0] <= a["v"][1]:
+        i, j = index[round(a["x"], 2)], index[round(b["x"], 2)]
+        if i < j and round(a["x"], 1) != round(b["x"], 1) and a["v"][0] <= b["v"][1] and b["v"][0] <= a["v"][1]:
             need.append((i, j, a["span"][1] - b["span"][0] + 3))
 for r in rails:     # 斜めの線は、いちばん急な傾き(横1に縦2)より急にしない
     for a, b in zip(r["points"], r["points"][1:]):
         dy = abs(py(b["y"]) - py(a["y"]))
         if dy:
-            i, j = sorted((index[round(a["x"], 1)], index[round(b["x"], 1)]))
+            i, j = sorted((index[round(a["x"], 2)], index[round(b["x"], 2)]))
             need.append((i, j, (dy + 1) // 2 + 2))
 for r in rails:     # 信号機の記号と名前が、斜めの線にかからないようにする
     for a, b in zip(r["points"], r["points"][1:]):
         lo, hi = sorted((py(a["y"]), py(b["y"])))
-        x0, x1 = sorted((round(a["x"], 1), round(b["x"], 1)))
+        x0, x1 = sorted((round(a["x"], 2), round(b["x"], 2)))
         for m in masts:
             if lo == hi or m["v"][1] <= lo or m["v"][0] >= hi:
                 continue
-            x = round(m["x"], 1)
+            x = round(m["x"], 2)
             if x <= x0:
                 need.append((index[x], index[x0], m["span"][1] + 2))
             elif x >= x1:
                 need.append((index[x1], index[x], 2 - m["span"][0]))
+# 行き止まりから始まる側線の信号機は、図で同じ位置にある本線の信号機と縦にそろえる
+ends_left = [e for e in kinds("circuitEnd") if e["side"] == "left"]
+on_stub = lambda m: any(lane(e["y"]) == lane(m["y"]) and 0 < m["x"] - e["x"] < 500 for e in ends_left)
+for a in masts:
+    for b in masts:
+        if a is not b and on_stub(a) and round(a["x"], 1) == round(b["x"], 1) and a["direction"] == b["direction"] == "right":
+            i, j = index[round(a["x"], 2)], index[round(b["x"], 2)]
+            need += [(i, j, 0), (j, i, 0)]
 X = [MARGIN] * len(anchors)
-for i, j, gap in sorted(need, key=lambda n: n[1]):
-    X[j] = max(X[j], X[i] + gap)
+for _ in anchors:                   # 変わらなくなるまで、左から詰める
+    before = list(X)
+    for i, j, gap in sorted(need, key=lambda n: n[1]):
+        X[j] = max(X[j], X[i] + gap)
+    if X == before:
+        break
+else:
+    sys.exit("縦にそろえる条件が矛盾しています")
+
+# 左が行き止まりの側線は、左に詰めると本線から離れるので、分かれる先の手前まで右へ寄せる
+dead = set()
+busiest = sorted(range(len(lanes)), key=lambda i: -len(on_lane[i]))[:2]
+for e in ends_left:
+    row = lane(e["y"])
+    joins = [p["x"] for p in kinds("point") if lane(p["y"]) == row and p["x"] > e["x"]]
+    joins += [a["x"] for r in rails for a, b in (q for s in zip(r["points"], r["points"][1:]) for q in (s, s[::-1]))
+              if lane(a["y"]) == row != lane(b["y"]) and a["x"] > e["x"]]
+    if joins and row not in busiest:
+        dead |= {i for i in on_lane[row] if round(e["x"], 2) <= anchors[i] <= round(min(joins), 2)}
+for i in sorted(dead, reverse=True):
+    after = [X[j] - gap for a, j, gap in need if a == i]
+    if after:
+        X[i] = max(X[i], min(after))
 
 
 def px(x):
+    if round(x, 2) in index:
+        return X[index[round(x, 2)]]
     if x <= anchors[0]:
         return X[0]
     for i in range(1, len(anchors)):
-        if x <= anchors[i] + 0.05:
+        if x <= anchors[i]:
             return round(X[i - 1] + (X[i] - X[i - 1]) * (x - anchors[i - 1]) / (anchors[i] - anchors[i - 1]))
     return X[-1]
 
@@ -230,8 +272,8 @@ for e in kinds("circuitEnd"):
              if py(o["y"]) == py(e["y"]) and (o["x"] - e["x"]) * s > 0]
     if inner:
         near = e["x"] + s * min(inner)
-        ends[round(e["x"], 1), py(e["y"])] = px(near) - s * min(STUB, abs(px(near) - px(e["x"])))
-end_x = lambda x, y: ends.get((round(x, 1), py(y)), px(x))
+        ends[round(e["x"], 2), py(e["y"])] = px(near) - s * STUB
+end_x = lambda x, y: ends.get((round(x, 2), py(y)), px(x))
 
 
 switches = [(px(p["x"]), py(p["y"])) for p in kinds("point")]
