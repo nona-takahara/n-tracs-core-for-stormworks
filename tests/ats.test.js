@@ -5,7 +5,7 @@ const assert = require("node:assert");
 const fs = require("fs");
 const path = require("path");
 const toml = require("toml");
-const { brakingDistance, requiredDecel, stopRun } = require("../build/ats/braking");
+const { brakingDistance, requiredDecel, stopRun, entryRuns } = require("../build/ats/braking");
 const { splitSend } = require("../build/ats/plan");
 const { analyze } = require("../build/ats/analyze");
 
@@ -30,6 +30,16 @@ test("停止へ向かう通り道では、落としきれなかった速度を�
     assert.ok(stopRun({ steps, grades: [[-500, 500, 10]] }, 2, 0.8).over < run.over);
     // 停止の値が出ない通り道は、距離を出さない
     assert.strictEqual(stopRun({ steps: steps.slice(0, 2), grades: [] }, 2, 0.8).over, null);
+});
+
+test("値が下がる区間ごとに、その速度で入った列車を別々に走らせる", () => {
+    const steps = [[-500, -250, 72, "G"], [-250, -100, 36, "YY"], [-100, -10, 18, "T"], [-10, 0, 0, "R"]];
+    const runs = entryRuns({ steps, grades: [] }, 2, 0.8);
+    assert.deepStrictEqual(runs.map((r) => r.name), ["G", "YY", "T"]);
+    // 36 km/h で -100 m から: 途中の 18 km/h まで落とし、停止の値でまた空走するので、停止限界を越える
+    assert.ok(Math.abs(runs[1].over - 15.6) < 3, String(runs[1].over));
+    // 18 km/h で -10 m から: 空走 10 m + 15.6 m が要るので、同じだけ越える
+    assert.ok(Math.abs(runs[2].over - 15.6) < 3, String(runs[2].over));
 });
 
 test("set の括弧でまとめた列は、どの sub track にも同じ値を送る", () => {

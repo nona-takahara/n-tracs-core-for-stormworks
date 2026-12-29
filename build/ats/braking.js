@@ -70,4 +70,30 @@ function stopRun({ steps, grades }, free, decel) {
     return { over: stops ? out.x : null, limitSpeed: limit ?? 0, curve };
 }
 
-module.exports = { brakingDistance, requiredDecel, gradedDistance, stopRun };
+/**
+ * 停止限界へ向けて値が下がっていく区間ごとに、その値の速度で区間の終わりに達した列車を走らせる。
+ * 前の区間の速度は持ち越さない。位置は停止限界が 0。
+ * @returns {{ name: string, v0: number, from: number, over: number|null, limitSpeed: number, curve: number[][] }[]} 速い順
+ */
+function entryRuns({ steps, grades }, free, decel) {
+    const stops = steps.length > 0 && steps.at(-1)[2] === 0;
+    let first = steps.length - 1;
+    while (first > 0 && steps[first - 1][2] > steps[first][2]) first--;
+    const out = [];
+    for (let i = first; i < steps.length; i++) {
+        const [, x0, v0, name] = steps[i];
+        if (v0 === 0 || (!stops && x0 >= 0)) continue;
+        const curve = [[x0, v0]];
+        let limit = x0 >= 0 ? v0 : null;
+        const end = run({ steps, grades, free, decel, beyond: stops ? 0 : steps.at(-1)[2] }, x0, v0 / 3.6, (x, v) => {
+            curve.push([x, v * 3.6]);
+            if (limit === null && x >= 0) limit = v * 3.6;
+            return !stops && x >= 0;
+        });
+        curve.push([end.x, end.v * 3.6]);
+        out.push({ name, v0, from: x0, over: stops ? end.x : null, limitSpeed: limit ?? 0, curve });
+    }
+    return out;
+}
+
+module.exports = { brakingDistance, requiredDecel, gradedDistance, stopRun, entryRuns };

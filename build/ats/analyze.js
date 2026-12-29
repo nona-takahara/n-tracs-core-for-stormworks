@@ -109,7 +109,7 @@ function analyze({ project, signals, db, free, decel }) {
         if (last && (scene.stop || last.h0 === 0)) {
             const stop = scene.stop ?? "(通り道の終わり)";
             const rel = (v) => Math.round(v - profile.end);
-            const steps = list.filter((s) => rel(s.to) > -APPROACH).map((s) => [Math.max(-APPROACH, rel(s.from)), rel(s.to), s.h0]);
+            const steps = list.filter((s) => rel(s.to) > -APPROACH).map((s) => [Math.max(-APPROACH, rel(s.from)), rel(s.to), s.h0, s.name]);
             const grades = gradesFrom(route, profile.end, -APPROACH, APPROACH);
             const track = route.at(-1).id;
             const key = JSON.stringify([direction, stop, track, steps, grades]);
