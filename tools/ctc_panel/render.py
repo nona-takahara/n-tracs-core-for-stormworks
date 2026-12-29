@@ -739,6 +739,8 @@ for (top, bottom, y), (first, _) in zip(halves, cuts):
 
 # ---- 駅名 ----
 # 駅名は図面のもの。連動駅は信号機の中ほど、ほかの駅はホームの中ほどの上に書く
+# ARCの記号(Nonaの指定)。ARC制御中の駅だけ点け、色で状態を表す(赤はデッドロック、点滅は要求進路の支障)
+ARC_MARK = [".#..##...##", "#.#.#.#.#..", "###.##..#..", "#.#.#.#..##"]
 titles = []
 for n in kinds("stationName"):
     name, code = re.match(r"(.*?)駅（(\w+)）", n["name"]).groups()
@@ -750,17 +752,24 @@ for n in kinds("stationName"):
         x0, x1, left, right = min(placed, key=lambda q: abs((q[0] + q[1]) / 2 - n["x"]))
         cx = (left + right) // 2
     text = f"{name}{'' if name.endswith('町') else '駅'} {code}"
-    titles.append((cx, text, round(d.textlength(text, font=font))))
+    w = round(d.textlength(text, font=font))
+    arc = any(q["station"] == code for q in data["windows"])       # ARCがある駅
+    titles.append((cx, text, w + (len(ARC_MARK[0]) + 3 if arc else 0), arc))
 titles.sort()
 starts = []
-for cx, text, w in titles:          # 左から順に、重ならない位置にする
+for cx, text, w, _ in titles:          # 左から順に、重ならない位置にする
     starts.append(max(3, cx - w // 2, starts[-1] + titles[len(starts) - 1][2] + 7 if starts else 0))
 limit = width - 3
 for i in range(len(titles) - 1, -1, -1):
     starts[i] = min(starts[i], limit - titles[i][2])
     limit = starts[i] - 7
-for x, (_, text, w) in zip(starts, titles):
+for x, (_, text, w, arc) in zip(starts, titles):
     d.text((x, 1), text, font=font, fill=WHITE, anchor="la")
+    if arc:
+        for j, row in enumerate(ARC_MARK):
+            for i, c in enumerate(row):
+                if c == "#":
+                    d.point((x + w - len(row) + i, 4 + j), fill=GREEN)
     d.line([(x - 2, 10), (x + w + 1, 10)], fill=WHITE)
 
 lever_x = {n: px(m["x"]) for m in masts for a in m["arms"] for x in a["names"] for n in expand(x)}
@@ -799,6 +808,41 @@ for k, art in enumerate((ARROW, [row[::-1] for row in ARROW])):
         for i, c in enumerate(row):
             if c == "#":
                 d.point((ax + 12 * k + i, ay + j), fill=GRAY)
+
+# ---- ARC要求の窓: 進行方向を指す三角+四角の中に、運行番号2桁。状態は地の色で表す(消灯は灰) ----
+def arc_window(draw, x, y, right, color, number="00"):
+    """左上が (x, y) の 11x6 の窓。四角は 8x6、三角は 3x6"""
+    box = x if right else x + 3
+    draw.rectangle([box, y, box + 7, y + 5], fill=color)
+    for k in range(3):
+        col = box + 8 + k if right else box - 1 - k
+        draw.line([(col, y + k), (col, y + 5 - k)], fill=color)
+    cx = box + 1
+    for c in number:
+        for j, row in enumerate(GLYPHS[c]):
+            for i, dot in enumerate(row):
+                if dot == "#":
+                    draw.point((cx + i + (1 if len(row) < 2 else 0), y + 1 + j), fill=(0, 0, 0))
+        cx += 3
+
+
+raise_at = min(c[0] for c in cuts)
+unplaced, far = [], []
+for w in data["windows"]:
+    own = [m for m in masts for a in m["arms"] for n in a["names"] if set(expand(n)) & set(w["levers"])]
+    right = own[0]["direction"] == "right"
+    ax = sum(px(m["x"]) + sum(m["span"]) // 2 for m in own) // len(own)
+    ay = sum(m["cy"] - (RAISE if px(m["x"]) > raise_at else 0) for m in own) // len(own)
+    spots = sorted(((abs(x + 5 - ax) + 2 * abs(y + 3 - ay), x, y) for x in range(1, width - 12) for y in range(11, window_top - 7)
+                    if abs(x + 5 - ax) < 90))
+    free = next((q for q in spots if image.crop((q[1] - 1, q[2] - 1, q[1] + 12, q[2] + 7)).getbbox() is None), None)
+    if free is None:
+        unplaced.append(w["label"])
+        continue
+    if free[0] > 40:
+        far.append(f"{w['station']} {w['label']}")
+    arc_window(d, free[1], free[2], right, GRAY)
+print("置けなかった窓:", unplaced or "なし", "/ 信号機から遠い窓:", far or "なし")
 
 os.makedirs(out, exist_ok=True)
 image.save(os.path.join(out, "ctc-panel.png"))
