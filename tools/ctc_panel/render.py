@@ -261,7 +261,8 @@ def disorder(path, y0, sy, dy, run, s0):
         if 0 < k < dy and not covered(x, y):
             continue
         at = s0 + offset(k, dy, run)
-        bad += sum((sx < x - 1 and not sp < at) or (sx > x + 1 and not sp > at) for sx, sp in separators(y))
+        gap = 2 if 0 < k < dy else 0      # 交差する点は、境界の印から離す
+        bad += sum((sx < x - 1 and not sp < at - gap) or (sx > x + 1 and not sp > at + gap) for sx, sp in separators(y))
     return bad
 
 
@@ -277,7 +278,7 @@ def diagonal(x0, y0, x1, y1, path):
         start = x0 if at0 and not at1 else x1 - run if at1 and not at0 else x0 + (dx - run) // 2
         for s0 in range(x0, x1 - run + 1):
             hit = sum(boxed(s0 + offset(k, dy, run), y0 + sy * k) for k in range(dy + 1))
-            spots.append((disorder(path, y0, sy, dy, run, s0), hit, -run, abs(s0 - start), s0, run))
+            spots.append((disorder(path, y0, sy, dy, run, s0), run, hit, abs(s0 - start), s0, run))
     bad, _, _, _, start, run = min(spots)
     if bad:
         problems.append((x0, y0, x1, y1, bad))
