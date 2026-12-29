@@ -32,6 +32,5 @@ const [figure] = generateDiagram(source, signals, { ...survey, facts, config, fr
 process.stdout.write(JSON.stringify({
     elements: figure.elements,
     stations: interlocked.map((code) => ({ code, name: stations.get(code).name })),
-    windows: layout.arc_windows,
     items: layout.addon_to_desk.flatMap((c) => c.items).filter((i) => i.id).map((i) => [i.type, i.id]),
 }));

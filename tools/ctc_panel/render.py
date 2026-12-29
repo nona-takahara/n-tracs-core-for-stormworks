@@ -8,7 +8,7 @@ FONT = os.environ.get("CTC_FONT", os.path.join(os.path.dirname(os.path.abspath(_
                                                "../../node_modules/@fontpkg/misaki-gothic/misaki_gothic.ttf"))
 FONT_SIZE = 8
 HEIGHT = 96                 # 原稿の高さ。前の原稿と同じ
-LANE_Y = [22, 36, 53, 66, 71, 78]   # 上から順の、線の高さ
+LANE_Y = [22, 41, 51, 66, 71, 78]   # 上から順の、線の高さ。並走する本線の間は、前の原稿と同じ10画素
 WIDTH = 960                 # 原稿の幅。160 の倍数
 MIN_GAP, MARGIN = 5, 8
 
@@ -29,13 +29,14 @@ SYMBOLS = {
                  ".....#...#.....###..", ".....#....#...#...#.", "#....#.....###.....#", "###########..#.....#",
                  "#....#.....###.....#", ".....#....#...#...#.", ".....#...#.....###..", ".....#####.....#....",
                  ".........#.....#....", "..........#...#.....", "...........###......"], 7, 9),
+    # 誘導の丸は中の斜線を抜く(Nonaの指定。卓では誘導進行を注意・警戒と同じ色で描く)
     # 潮凪浜の誘導信号機。入換2基の間に誘導信号機を挟んだ形
-    "shunt_call2": (["..####.###..#####.", "#.#...##..#.#...#.", "###...#.#.###...#.",
-                     "#.#...#..##.#..#..", "..####.###..###..."], 2, 5),
+    "shunt_call2": (["..####.###..#####.", "#.#...#...#.#...#.", "###...#...###...#.",
+                     "#.#...#...#.#..#..", "..####.###..###..."], 2, 5),
     # 原稿の shunt_call2 から、進路表示機の箱(柱の隣)を抜いた形。柱・誘導・入換の順で、連動図表の記号と同じ並び
-    "shunt_call": (["....###..#####", "#..##..#.#...#", "####.#.###...#", "#..#..##.#..#.", "....###..###.."], 2, 5),
-    "main_call": (["...........###..", "....###...#...#.", "#..##..#.#.....#", "####.#.###.....#",
-                   "#..#..##.#.....#", "....###...#...#.", "...........###.."], 3, 5),
+    "shunt_call": (["....###..#####", "#..#...#.#...#", "####...###...#", "#..#...#.#..#.", "....###..###.."], 2, 5),
+    "main_call": (["...........###..", "....###...#...#.", "#..#...#.#.....#", "####...###.....#",
+                   "#..#...#.#.....#", "....###...#...#.", "...........###.."], 3, 5),
 }
 
 
@@ -171,7 +172,7 @@ for m in masts:
 for a in masts:
     for b in masts:
         if (round(a["x"]) == round(b["x"]) and py(a["y"]) < py(b["y"]) and a["side"] > 0 > b["side"]
-                and a["v"][1] >= b["v"][0] and not any(
+                and a["v"][1] + 2 >= b["v"][0] and not any(
                     o is not b and round(o["x"]) == round(b["x"]) and o["y"] == b["y"] and o["side"] > 0 for o in masts)):
             d_y = 12
             b["side"], b["cy"], b["v"] = 1, b["cy"] + d_y, (b["v"][0] + d_y, b["v"][1] + d_y)
@@ -277,16 +278,30 @@ for w in kinds("platformShape"):
                 need.append((index[round(m["x"], 2)], index[round(cut["x"], 2)], m["span"][1] + WRAP_STUB + 18))
 
 # 斜めの線が途中の線を横切る所は、両側の境界の間を空ける(境界の印が目立つように)
-for r in rails:
-    for a, b in zip(r["points"], r["points"][1:]):
+def crossings_of(points):
+    """斜めの線が途中の線を横切る所の (線の段, 図の x)。曲がらずに通り抜ける節も含む"""
+    for a, b in zip(points, points[1:]):
         for row in range(min(lane(a["y"]), lane(b["y"])) + 1, max(lane(a["y"]), lane(b["y"]))):
-            x = a["x"] + (b["x"] - a["x"]) * (lanes[row] - a["y"]) / (b["y"] - a["y"])
-            cuts = sorted((e["x"], index[round(e["x"], 2)]) for e in kinds("boundary")
-                          if lane(e["y"]) == row and round(e["x"], 2) in index)
-            left = max((c for c in cuts if c[0] < x), default=None)
-            right = min((c for c in cuts if c[0] > x), default=None)
-            if left and right:
-                need.append((left[1], right[1], 12))
+            yield row, a["x"] + (b["x"] - a["x"]) * (lanes[row] - a["y"]) / (b["y"] - a["y"])
+    for a, b, c in zip(points, points[1:], points[2:]):
+        if (lane(b["y"]) - lane(a["y"])) * (lane(c["y"]) - lane(b["y"])) > 0:
+            yield lane(b["y"]), b["x"]
+
+
+for r in rails:
+    for row, x in crossings_of(r["points"]):
+        cuts = sorted((e["x"], index[round(e["x"], 2)]) for e in kinds("boundary")
+                      if lane(e["y"]) == row and round(e["x"], 2) in index)
+        left = max((c for c in cuts if c[0] < x), default=None)
+        right = min((c for c in cuts if c[0] > x), default=None)
+        if left and right:
+            need.append((left[1], right[1], 12))
+        # 分かれた線の境界と、横切る線の手前の境界が縦に並ぶと、斜めの線がどちらかに寄る。左右にずらす
+        start = min(r["points"], key=lambda q: q["x"])
+        after = min((e["x"] for e in kinds("boundary")
+                     if lane(e["y"]) == lane(start["y"]) and e["x"] > start["x"]), default=None)
+        if left and after is not None and round(after, 2) in index and after >= left[0]:
+            need.append((left[1], index[round(after, 2)], 10))
 
 # 本線2本の間の前後関係。境界・転てつ器・端の全部について、図の左右の順番(線形の順番)を入れ替えない
 along = sorted({(round(e["x_km"], 1), index[round(e["x"], 2)], lane(e["y"]))
@@ -750,28 +765,42 @@ for x, (_, text, w) in zip(starts, titles):
     d.text((x, 1), text, font=font, fill=WHITE, anchor="la")
     d.line([(x - 2, 10), (x + w + 1, 10)], fill=WHITE)
 
-# ---- ARC要求の窓: 運行番号2桁と、緑・橙の灯 ----
 lever_x = {n: px(m["x"]) for m in masts for a in m["arms"] for x in a["names"] for n in expand(x)}
-for st in data["stations"]:
-    own = [w for w in data["windows"] if w["station"] == st["code"]]
-    own.sort(key=lambda w: sum(lever_x[l] for l in w["levers"]) / len(w["levers"]))
-    center = sum(lever_x[l] for w in own for l in w["levers"]) // sum(len(w["levers"]) for w in own)
-    total = 13 * len(own)
-    x = max(2, min(center - total // 2, width - total - 2))
-    for shift in sorted(range(-200, 201), key=abs):
-        q = x + shift
-        if 2 <= q <= width - total - 2 and image.crop((q - 2, window_top - 1, q + total, HEIGHT)).getbbox() is None:
-            x = q
-            break
-    else:
-        print(f"{st['code']} の窓を、重ならずに置く場所がありません")
-    for k, w in enumerate(own):
-        label(x + 13 * k + 2, window_top, "00")
-        for dx, color in ((0, GREEN), (5, ORANGE)):
-            lx, ly = x + 13 * k + dx, window_top + 5
-            d.rectangle([lx + 1, ly, lx + 2, ly + 3], fill=GRAY)
-            d.rectangle([lx, ly + 1, lx + 3, ly + 2], fill=GRAY)
-            d.rectangle([lx + 1, ly + 1, lx + 2, ly + 2], fill=color)
+
+# ---- 転てつ器の開通方向表示: 番号と、緑・橙の灯(下段。並びは図の左右の順) ----
+def point_x(switch):
+    xs = [px(p["x"]) for p in kinds("point") if re.sub(r"(?<=\d)[A-D]$", "", p["name"]) == switch]
+    return sum(xs) // len(xs)
+
+
+indicators = sorted((point_x(i), i) for t, i in data["items"] if t == "switch" and not i.endswith("_FR"))
+starts = []
+for x, _ in indicators:     # 左から順に、重ならない位置にする
+    starts.append(max(2, x - 5, starts[-1] + 13 if starts else 0))
+limit = width - 2
+for i in range(len(starts) - 1, -1, -1):
+    starts[i] = min(starts[i], limit - 9)
+    limit = starts[i] - 4
+for x, (_, switch) in zip(starts, indicators):
+    label(x + 2, window_top, re.sub(r"\D", "", switch))
+    for dx, color in ((0, GREEN), (5, ORANGE)):
+        lx, ly = x + dx, window_top + 5
+        d.rectangle([lx + 1, ly, lx + 2, ly + 3], fill=GRAY)
+        d.rectangle([lx, ly + 1, lx + 3, ly + 2], fill=GRAY)
+        d.rectangle([lx + 1, ly + 1, lx + 2, ly + 2], fill=color)
+
+# ---- 方向てこの矢印: 掘戸町・北港間。消灯の色で描く。形はNonaの指定(右向きは左右反転) ----
+# 駅間の軌道回路 HLT_NHB1T の下に、左向き(上り)と右向き(下り)を並べる
+ARROW = ["..#.....", ".#......", "########"]
+ends = [lever_x[n] for n in ("HLT1R", "NHB2R")]
+middle = sum(ends) // 2
+spots = [(middle - 10 + dx, LANE_Y[1] + dy) for dy in (13, 15, 17) for dx in sorted(range(-10, 11), key=abs)]
+ax, ay = next(q for q in spots if image.crop((q[0] - 1, q[1] - 2, q[0] + 21, q[1] + 5)).getbbox() is None)
+for k, art in enumerate((ARROW, [row[::-1] for row in ARROW])):
+    for j, row in enumerate(art):
+        for i, c in enumerate(row):
+            if c == "#":
+                d.point((ax + 12 * k + i, ay + j), fill=GRAY)
 
 os.makedirs(out, exist_ok=True)
 image.save(os.path.join(out, "ctc-panel.png"))
@@ -786,7 +815,7 @@ missing = [i for t, i in data["items"] if (t.startswith("track") and i not in tr
 count = lambda pre: sum(1 for t, _ in data["items"] if t.startswith(pre))
 print(f"大きさ {image.width}x{image.height}")
 print("境界や転てつ器との順番が崩れた斜めの線:", problems or "なし")
-print(f"割り当て: 軌道回路 {count('track')}、信号機 {sum(count(k) for k in ('main', 'shunt', 'call_on', 'auto'))}、転てつ器 {count('switch')}、窓 {len(data['windows'])}")
+print(f"割り当て: 軌道回路 {count('track')}、信号機 {sum(count(k) for k in ('main', 'shunt', 'call_on', 'auto'))}、転てつ器 {count('switch')}")
 print("原稿にない項目:", "、".join(missing) or "なし")
 
 # ---- 検査: 本線2本の間で、前後が入れ替わっていないか ----
