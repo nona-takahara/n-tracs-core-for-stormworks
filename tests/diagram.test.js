@@ -244,14 +244,15 @@ const line3 = () => {
 };
 const names = (svg) => new Set([...svg.matchAll(/<text [^>]*class="(?:track|signal|switch)"[^>]*>([^<]+)</g)].map((m) => m[1]));
 
-test("隣り合う連動駅の組ごとに、外側の軌道回路を1つ付けて図を作る", () => {
+test("連動駅の構内と、隣り合う連動駅の間の図を作る", () => {
     const { source, signals } = line3();
     const { figures, warnings } = generateDiagram(source, signals);
-    assert.deepEqual(figures.map((f) => [f.id, f.title]), [["K-O", "甲〜乙"], ["O-H", "乙〜丙"]]);
-    const [first, second] = figures.map((f) => names(f.svg));
-    for (const id of ["K1T", "K_O1T", "M1T", "M1R", "O1T", "O_H2T"]) assert.ok(first.has(id), `甲〜乙に ${id} がありません`);
-    for (const id of ["O_H1T", "H1T", "O_H1"]) assert.ok(!first.has(id), `甲〜乙に ${id} があります`);
-    assert.ok(second.has("M1T") && !second.has("K_O1T") && !second.has("K1T"));
+    assert.deepEqual(figures.map((f) => [f.id, f.title]), [["K", "甲駅構内"], ["O", "乙駅構内"], ["H", "丙駅構内"], ["K-O", "甲〜乙"], ["O-H", "乙〜丙"]]);
+    const [first, second] = figures.slice(3).map((f) => names(f.svg));
+    // 甲からは出発だけ、乙へは場内だけ。範囲を決めた信号機の進路より先は描かない
+    for (const id of ["K1T", "K_O1T", "M1T", "M1R", "O1R", "O1T"]) assert.ok(first.has(id), `甲〜乙に ${id} がありません`);
+    for (const id of ["O_H1T", "H1T", "O_H1", "O_H2T", "O2R"]) assert.ok(!first.has(id), `甲〜乙に ${id} があります`);
+    assert.ok(second.has("O2R") && second.has("H1T") && !second.has("M1T"));
     assert.deepEqual(warnings, []);
 });
 
@@ -260,15 +261,61 @@ test("両端の連動駅を、略号か駅名で指定できる", () => {
     const { figures } = generateDiagram(source, signals, { from: "丙", to: "K" });
     assert.deepEqual(figures.map((f) => f.id), ["K-H"]);
     for (const id of ["K1T", "M1T", "O1T", "H1T"]) assert.ok(names(figures[0].svg).has(id));
+    assert.deepEqual(generateDiagram(source, signals, { station: "乙駅" }).figures.map((f) => f.id), ["O"]);
+    assert.throws(() => generateDiagram(source, signals, { station: "O", from: "K", to: "H" }), /一緒に使えません/);
     assert.throws(() => generateDiagram(source, signals, { from: "K", to: "丁" }), /連動駅ではありません.*K\(甲\)・O\(乙\)・H\(丙\)/);
     assert.throws(() => generateDiagram(source, signals, { from: "K" }), /両方を指定/);
+});
+
+test("駅構内の図は、近いほうの、閉そく信号機3つか隣駅の信号機で切る", () => {
+    // 複線。甲と乙の間に、右向き・左向きとも閉そく信号機が count 基ある
+    const figure = (count) => {
+        const signals = {
+            K1R: route("right", "K1T", [], "KO0T", {}, 'u.next("KO1")'),
+            O1R: route("right", `KO${count}T`, [], "O1T"),
+            O2L: route("left", "O2T", [], "OK0T", {}, 'u.next("OK1")'),
+            K2L: route("left", `OK${count}T`, [], "K2T"),
+        };
+        for (let i = 1; i <= count; i++) {
+            signals[`KO${i}`] = { auto: true, direction: "right", signal_track: [`KO${i}T`], update_callback: `u.next("${i < count ? `KO${i + 1}` : "O1R"}")` };
+            signals[`OK${i}`] = { auto: true, direction: "left", signal_track: [`OK${i}T`], update_callback: `u.next("${i < count ? `OK${i + 1}` : "K2L"}")` };
+        }
+        return generateDiagram("### 甲駅 ###\n[K1R]\n[K2L]\n### 乙駅 ###\n[O1R]\n[O2L]", signals, { station: "K" }).figures[0];
+    };
+    const cut = (count) => names(figure(count).svg);
+    const two = cut(2);
+    assert.ok(two.has("O1R") && two.has("O2L"), "隣駅の信号機まで入っていません");
+    assert.ok(!two.has("O1T"));
+    // 3つ目の閉そく信号機と隣駅の場内が同じ軌道回路にあるときは、手前に立つ閉そく信号機で切る
+    const three = cut(3);
+    assert.ok(three.has("KO3") && !three.has("O1R"));
+    assert.ok(three.has("OK1") && !three.has("O2L"));
+    const five = cut(5);
+    assert.ok(five.has("KO3") && !five.has("KO4") && five.has("OK3") && !five.has("OK2"));
+    assert.match(figure(5).range.join(), /閉そく信号機 KO1・KO2・KO3 まで/);
+});
+
+test("車止めは diagram.toml に書いたものだけを置く", () => {
+    const signals = { R1: route("right", "A", ["P"], "B"), R2: route("right", "B", [], "C") };
+    const make = (track_end) => render.generateDiagram("", signals, { config: { track_end } });
+    const rails = (r) => r.figures[0].svg.split('class="rail').length - 1;
+    const plain = make(undefined);
+    assert.match(plain.html, /車止め<\/b>: 書かれていないので、軌道回路の終点までを描きました: A・C/);
+    assert.equal(rails(make([{ track: "C", stop: "at" }])), rails(plain));
+    const beyond = make([{ track: "C", stop: "beyond", sign: true }]);
+    assert.equal(rails(beyond), rails(plain) + 1);
+    assert.match(beyond.html, /終点までを描きました: A。/);
+    assert.match(make([{ track: "P", stop: "at" }]).warnings.join(), /P は行き止まりではない/);
+    assert.match(make([{ track: "OLD", stop: "at" }]).warnings.join(), /OLD.*使いません/);
+    assert.throws(() => make([{ track: "C", stop: "none" }]), /"at".*"beyond"/);
+    assert.throws(() => make([{ track: "C", stop: "at", sign: "はい" }]), /sign は true か false/);
 });
 
 test("転てつ器の A・B は switch.lua の順で付け、設定を優先する", () => {
     const { source, signals } = line3();
     const switches = readSwitches('sw:create_switch("K21", { "K21a", "K21b" }, { "K21AT", "K21BT" }) -- create_switch("X", {}, {})');
     assert.deepEqual([...switches.keys()], ["K21"]);
-    const shown = (config) => [...names(render.generateDiagram(source, signals, { switches, config }).figures[0].svg)].filter((n) => n.startsWith("K21") && !n.endsWith("T"));
+    const shown = (config) => [...names(render.generateDiagram(source, signals, { switches, config, from: "K", to: "O" }).figures[0].svg)].filter((n) => n.startsWith("K21") && !n.endsWith("T"));
     assert.deepEqual(shown({}).sort(), ["K21A", "K21B"]);
     assert.deepEqual(shown({ switch: [{ name: "K21", on: "K21BT", letter: "D" }] }).sort(), ["K21A", "K21D"]);
     assert.throws(() => shown({ switch: [{ name: "K21", letter: "D" }] }), /on を文字列で/);
@@ -277,7 +324,7 @@ test("転てつ器の A・B は switch.lua の順で付け、設定を優先す�
 test("本線は自動で太くし、設定を優先する", () => {
     const { source, signals } = line3();
     const rails = (line) => {
-        const { figures, warnings } = render.generateDiagram(source, signals, { config: { shunt_max_aspect: 1, line } });
+        const { figures, warnings } = render.generateDiagram(source, signals, { config: { shunt_max_aspect: 1, line }, from: "K", to: "O" });
         const count = (cls) => figures[0].svg.split(`class="${cls}"`).length - 1;
         return { thin: count("rail side"), slant: count("rail side reverse"), thickSlant: count("rail reverse"), warnings };
     };
@@ -290,11 +337,11 @@ test("本線は自動で太くし、設定を優先する", () => {
     assert.throws(() => rails([{ track: "K1T", main: "太く" }]), /true か false/);
 });
 
-test("本番の図は4枚で、すべての軌道回路と信号機が、はみ出さずに入る", () => {
+test("本番の図は、5駅の構内と4つの駅間で、すべての軌道回路と信号機が、はみ出さずに入る", () => {
     const source = read("res/signal.toml");
     const signals = toml.parse(source);
     const { figures, warnings } = generateDiagram(source, signals, { switches: readSwitches(read("res/switch.lua")) });
-    assert.deepEqual(figures.map((f) => f.id), ["HLT-NHB", "NHB-TKM", "TKM-SNH", "SNH-NMC"]);
+    assert.deepEqual(figures.map((f) => f.id), ["HLT", "NHB", "TKM", "SNH", "NMC", "HLT-NHB", "NHB-TKM", "TKM-SNH", "SNH-NMC"]);
     const all = new Set(figures.flatMap((f) => [...names(f.svg)]));
     for (const id of [...Object.keys(signals), ...buildTopology(signals).nodes.keys(), "NHB22A", "NHB22B", "SNH21A", "TKM23B"]) assert.ok(all.has(id), `${id} がありません`);
     assert.ok(!warnings.some((w) => /どの図にも|決められません/.test(w)), warnings.join("\n"));
@@ -331,12 +378,9 @@ test("軌道回路の終点の先の、線路の端を探す", () => {
         const result = ends(to);
         assert.equal(of(result, "B").state, "apart");
         assert.ok(Math.abs(of(result, "B").distance - distance) < 1e-6);
-        const at = Object.fromEntries(result.figures[0].check.map((e) => [e.name, e.x]));
-        assert.ok(at["B の先の線路の端"] > at["B の端"]);
     }
     const whole = ends("0#R");
     assert.deepEqual(whole.railEnds.map((e) => [e.track, e.state]), [["A", "same"], ["B", "same"]]);
-    assert.ok(!whole.figures[0].check.some((e) => e.name.includes("先の線路の端")));
 
     const lower = [{ points: [{ x: 50, z: -5 }, { x: 100, z: -10 }, { x: 130, z: -10 }] }];
     assert.equal(find(lower, { x: 130, z: -10 }).state, "through");
@@ -345,5 +389,4 @@ test("軌道回路の終点の先の、線路の端を探す", () => {
     // 線形がなければ、推測せずに知らせる
     const plain = render.generateDiagram("", { R1: route("right", "A", [], "B") });
     assert.deepEqual(plain.railEnds.map((e) => e.state), ["unknown", "unknown"]);
-    assert.match(plain.html, /セグメントDBの線形がないと分かりません: A・B/);
 });

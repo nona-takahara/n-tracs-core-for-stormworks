@@ -1,29 +1,25 @@
 // 図に置くもの(線路・転てつ器・信号機・名前)と、その場所を決める。見た目は symbols.js が決める。
-const { chainOf, maxAspect } = require("./topology");
+const { chainOf } = require("./topology");
 const { assignLanes, routeTo } = require("./layout");
 const { comparator } = require("./geometry");
-const { schematicPositions, surveyedPositions } = require("./positions");
+const { schematicPositions, surveyedPositions, stopX } = require("./positions");
 const { textWidth, METRICS } = require("./symbols");
 
 /**
  * @param {object} allSignals signal.toml のすべての信号機。図には、受け持つ軌道回路が topology に入るものだけを立てる
  * @param {object} topology 図に描く範囲のつながり
  */
-function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, overrides, switchName, shuntMaxAspect }) {
+function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, overrides, switchName, isShunt, required = new Set() }) {
     const { nodes } = topology;
     const nameWidth = (id) => textWidth(id);
     const signals = Object.fromEntries(Object.entries(allSignals).filter(([, d]) => nodes.has(chainOf(d)[0])));
-    const isShunt = (def) => {
-        const max = maxAspect(def);
-        return shuntMaxAspect !== null && max !== null && max <= shuntMaxAspect;
-    };
     // 本線は、入換でない信号機の進路に入る軌道回路とする
     const mainTracks = new Set(Object.values(allSignals).filter((d) => !isShunt(d)).flatMap(chainOf));
     const isMainTrack = (id) => overrides.mainTrack(id) ?? mainTracks.has(id);
     const at = tracks
-        ? surveyedPositions(topology, tracks, allSignals, nameWidth, adjust.widthOf, findRailEnd)
-        : schematicPositions(topology, nameWidth, adjust.widthOf);
-    const { laneOf, laneCount, main, lineOf } = assignLanes(topology, at.extent ?? at.span, signals, chainOf, {
+        ? surveyedPositions(topology, tracks, allSignals, nameWidth, adjust.widthOf, overrides.trackEnd, findRailEnd)
+        : schematicPositions(topology, nameWidth, adjust.widthOf, overrides.trackEnd);
+    const { laneOf, laneCount, main, lineOf } = assignLanes(topology, at.extent, signals, chainOf, {
         above: adjust.above.filter((pair) => pair.every((id) => nodes.has(id))), compare: tracks ? comparator(tracks, nodes) : null,
     });
 
@@ -38,7 +34,10 @@ function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, over
         const first = chainOf(def)[0];
         if (!first) continue;
         const right = def.direction === "right";
-        const x = endX(first, Boolean(def.auto) === right ? "left" : "right");
+        // 図の端に立ち、外へ向かう信号機は、範囲を決めたもの(required)だけを立てる
+        const side = Boolean(def.auto) === right ? "left" : "right";
+        if (!def.auto && nodes.get(first).continues?.[side] && !required.has(name)) continue;
+        const x = endX(first, side);
         const key = `${laneOf(first)} ${def.direction} ${x}`;
         const order = stacks.get(key) || 0;
         stacks.set(key, order + 1);
@@ -96,16 +95,25 @@ function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, over
             if (group.length === 0) {
                 put(n.continues?.[side] ? "boundary" : "end", { x: edge, y: ty });
                 if (!n.continues?.[side]) {
-                    const { state, distance, x = edge } = at.railEnd(id, side);
-                    if (state === "apart") rail([{ x: Math.min(x, edge), y: ty }, { x: Math.max(x, edge), y: ty }], false, isMainTrack(id));
-                    if (state === "apart" || state === "same") put("railEnd", { x, y: ty, side, apart: state === "apart" });
-                    railEnds.push({ track: id, state, distance });
+                    const stop = overrides.trackEnd(id);
+                    if (stop) {
+                        const x = stopX(edge, side, stop);
+                        if (x !== edge) rail([{ x: Math.min(x, edge), y: ty }, { x: Math.max(x, edge), y: ty }], false, isMainTrack(id));
+                        put("trackStop", { x, y: ty, side, apart: x !== edge, sign: stop.sign });
+                    }
+                    const { state, distance } = at.railEnd(id, side);
+                    railEnds.push({ track: id, state, distance, stop: stop?.stop ?? null });
                 }
             } else if (own === undefined) {
                 const xs = group.map((nb) => leave(id, side, nb).x);
                 ends[side] = side === "left" ? Math.min(...xs) : Math.max(...xs);
             } else {
-                if (side === "right") put("boundary", { x: edge, y: ty });
+                if (side === "right") {
+                    put("boundary", { x: edge, y: ty });
+                    // 隣の軌道回路が、列をそろえるために離れて置かれたときは、間をつなぐ
+                    const next = endX(own, "left");
+                    if (next > edge) rail([{ x: edge, y: ty }, { x: next, y: ty }], false, isMainTrack(id) && isMainTrack(own));
+                }
                 const from = leave(id, side, own);
                 if (from.reverse) {
                     ends[side] = from.x;
@@ -178,7 +186,7 @@ function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, over
 
     /** 左右の範囲に入る線の、上端と下端 */
     const verticalRange = (x0, x1) => {
-        const lanes = [...(at.extent ?? at.span)].filter(([, s]) => s.to >= x0 && s.from <= x1).map(([id]) => laneOf(id));
+        const lanes = [...at.extent].filter(([, s]) => s.to >= x0 && s.from <= x1).map(([id]) => laneOf(id));
         const [first, last] = [Math.min(...lanes), Math.max(...lanes)];
         return { top: laneY[first] - room(first, true) - adjust.reach.up, bottom: laneY[last] + room(last, false) + adjust.reach.down };
     };

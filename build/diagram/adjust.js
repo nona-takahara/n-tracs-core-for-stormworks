@@ -59,10 +59,10 @@ function readAdjustments(list, above, topology, signals) {
 }
 
 /**
- * 転てつ器の A・B([[switch]])と、本線の太い線([[line]])の指定を読む。
+ * 転てつ器の A・B([[switch]])と、本線の太い線([[line]])、車止め([[track_end]])の指定を読む。
  * 書き方の誤りは止め、名前が signal.toml にない指定は、知らせて使わない。
  */
-function readOverrides(switches = [], lines = [], topology, signals) {
+function readOverrides({ switch: switches = [], line: lines = [], track_end: trackEnds = [] }, topology, signals) {
     const warnings = [];
     const isTrack = (id) => topology.nodes.has(id);
     const known = new Set(Object.values(signals).flatMap((d) => (d.switches || []).map((s) => s.sw)));
@@ -93,12 +93,25 @@ function readOverrides(switches = [], lines = [], topology, signals) {
         main[kind].set(id, e.main);
         return [];
     });
+    const stops = new Map();
+    check(trackEnds, "track_end", ["track", "stop", "sign"], (e, where) => {
+        if (typeof e.track !== "string") throw new Error(`${where} に track を文字列で書いてください`);
+        if (!["at", "beyond"].includes(e.stop)) throw new Error(`${where} の stop は "at"(終点と同じ位置)か "beyond"(終点の先)にしてください`);
+        if (e.sign !== undefined && typeof e.sign !== "boolean") throw new Error(`${where} の sign は true か false にしてください`);
+        if (!isTrack(e.track)) return [e.track];
+        const n = topology.nodes.get(e.track);
+        if (n.left.size > 0 && n.right.size > 0) warnings.push(`${e.track} は行き止まりではないので、${where} は使いません`);
+        else stops.set(e.track, { stop: e.stop, sign: e.sign ?? false });
+        return [];
+    });
     return {
         warnings,
+        /** 行き止まりの軌道回路に書かれた車止め。書かれていなければ undefined */
+        trackEnd: (id) => stops.get(id),
         letter: (sw, track) => letters.get(JSON.stringify([sw, track])),
         mainTrack: (id) => main.track.get(id),
         mainSwitch: (sw) => main.switch.get(sw),
-        count: letters.size + main.track.size + main.switch.size,
+        count: letters.size + main.track.size + main.switch.size + stops.size,
     };
 }
 

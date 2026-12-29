@@ -14,6 +14,12 @@ shunt_max_aspect = 1
 # track = "NHB6LT"
 # main = true
 
+# 車止め。書いたものだけを図に入れる。例:
+# [[track_end]]
+# track = "NHB14LT"
+# stop = "at"        # 終点の先にあるときは "beyond"
+# sign = true        # 車止標識も立てる
+
 # 手動補正。自動の配置で足りない所だけを書く。例:
 # above = [["NMC2RT", "NMC1RT"]]
 #

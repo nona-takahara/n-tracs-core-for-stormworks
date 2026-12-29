@@ -1,5 +1,5 @@
 // signal.toml から、配置の略図と進路表を作る。
-// 使い方: pnpm diagram [--segments=<セグメントDB>] [--project=<プロジェクト>] [--from=<駅> --to=<駅>] [--signal=<signal.toml>] [--switch=<switch.lua>] [--config=<diagram.toml>] [--out=<フォルダー>] [--width=<折り返す幅>]
+// 使い方: pnpm diagram [--segments=<セグメントDB>] [--project=<プロジェクト>] [--station=<駅> | --from=<駅> --to=<駅>] [--signal=<signal.toml>] [--switch=<switch.lua>] [--config=<diagram.toml>] [--out=<フォルダー>] [--width=<折り返す幅>]
 // 詳しくは docs/usage/diagram.md
 const fs = require("fs");
 const path = require("path");
@@ -15,7 +15,7 @@ const text = { type: "string" };
 function main() {
     const { values } = parseArgs({
         args: process.argv.slice(2).filter((a) => a !== "--"),
-        options: { signal: text, config: text, project: text, segments: text, out: text, width: text, switch: text, from: text, to: text },
+        options: { signal: text, config: text, project: text, segments: text, out: text, width: text, switch: text, station: text, from: text, to: text },
     });
     const at = (given, fallback) => (given ? path.resolve(given) : path.join(__dirname, fallback));
     const parse = (file) => {
@@ -36,10 +36,10 @@ function main() {
     // 転てつ器の登録は、signal.toml と同じ場所の switch.lua から読む。なくても図は作れる
     const switchPath = values.switch ? path.resolve(values.switch) : path.join(path.dirname(signalPath), "switch.lua");
     const switches = values.switch || fs.existsSync(switchPath) ? readSwitches(fs.readFileSync(switchPath, "utf8")) : undefined;
-    const result = generateDiagram(signal.body, signal.data, { tracks, findRailEnd, switches, config, maxWidth, from: values.from, to: values.to });
+    const result = generateDiagram(signal.body, signal.data, { tracks, findRailEnd, switches, config, maxWidth, station: values.station, from: values.from, to: values.to });
     fs.mkdirSync(out, { recursive: true });
     // 前に作った図を残すと、今の signal.toml と合わないものが混ざる
-    for (const f of fs.readdirSync(out)) if (/^diagram(-[A-Za-z]+-[A-Za-z]+)?\.svg$|^diagram\.tracks\.csv$/.test(f)) fs.rmSync(path.join(out, f));
+    for (const f of fs.readdirSync(out)) if (/^diagram(-[A-Za-z]+){0,2}\.svg$|^diagram\.tracks\.csv$/.test(f)) fs.rmSync(path.join(out, f));
     const files = {
         "diagram.html": result.html,
         ...Object.fromEntries(result.figures.map((f) => [f.id ? `diagram-${f.id}.svg` : "diagram.svg", f.svg])),

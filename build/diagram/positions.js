@@ -8,6 +8,8 @@ const { locate, ruler, reference, edgeKey } = require("./survey");
 const PLAIN = 100;      // 分岐のない軌道回路の最小の幅
 const POINT = 55;       // 軌道回路の端から転てつ器まで
 const POINT_STEP = 50;  // 続く転てつ器どうしの間
+const STOP_GAP = 30;    // 軌道回路の終点から、その先の車止めまで
+const SIGN_ROOM = 17;   // 車止めの先に、車止標識を置く幅
 
 const depthOf = (tree) => (!tree || tree.leaf ? 0 : tree.unknown ? 1 : 1 + Math.max(depthOf(tree.normal), depthOf(tree.reverse)));
 const extent = (n, side) => {
@@ -15,8 +17,23 @@ const extent = (n, side) => {
     return d ? POINT + POINT_STEP * (d - 1) : 0;
 };
 
-/** @param {(id: string) => number} nameWidth 軌道回路の名前の幅  @param {(id: string) => number} minWidth 手動補正の幅 */
-function schematicPositions(topology, nameWidth, minWidth) {
+/** 車止めの位置。終点の先にあるときは、STOP_GAP だけ離す */
+const stopX = (x, side, { stop }) => (stop === "at" ? x : x + (side === "left" ? -STOP_GAP : STOP_GAP));
+/** 線路が占める範囲。終点の先の車止めと、その標識まで含める */
+const withStops = (topology, span, trackEnd) => new Map([...span].map(([id, { from, to }]) => {
+    const n = topology.nodes.get(id);
+    const end = trackEnd(id);
+    const tail = end ? (end.stop === "beyond" ? STOP_GAP : 0) + (end.sign ? SIGN_ROOM : 0) : 0;
+    const at = (side) => (n[side].size === 0 && !n.continues?.[side] ? tail : 0);
+    return [id, { from: from - at("left"), to: to + at("right") }];
+}));
+
+/**
+ * @param {(id: string) => number} nameWidth 軌道回路の名前の幅
+ * @param {(id: string) => number} minWidth 手動補正の幅
+ * @param {(id: string) => object|undefined} trackEnd 行き止まりに書かれた車止め
+ */
+function schematicPositions(topology, nameWidth, minWidth, trackEnd) {
     const { nodes } = topology;
     const crossing = (n) => n.groups.length > 1;
     const span = assignColumns(nodes, (id) => {
@@ -42,6 +59,7 @@ function schematicPositions(topology, nameWidth, minWidth) {
             const { from, to } = span.get(id);
             return crossing(n) ? to - nameWidth(id) / 2 - 12 : (from + extent(n, "left") + to - extent(n, "right")) / 2;
         },
+        extent: withStops(topology, span, trackEnd),
         railEnd: () => ({ state: "unknown" }),
         warnings: [],
     };
@@ -49,9 +67,9 @@ function schematicPositions(topology, nameWidth, minWidth) {
 
 const SAME = 2.5;       // 並び順の差がこれ以下[m]の点は、同じ位置にそろえる
 const FAR = 100;        // 基準の線からこれより離れた点[m]は、自分の線に沿って測る
-const GAP = { edgePoint: 45, pointPoint: 45, crossing: 40, order: 12, railEnd: 36 };
+const GAP = { edgePoint: 45, pointPoint: 45, crossing: 40, order: 12 };
 
-function surveyedPositions(topology, tracks, signals, nameWidth, minWidth, findRailEnd) {
+function surveyedPositions(topology, tracks, signals, nameWidth, minWidth, trackEnd, findRailEnd) {
     const { nodes, edges } = topology;
     const place = locate(topology, tracks, signals, findRailEnd);
     const { chains, chainOfNode, main } = buildChains(nodes);
@@ -61,22 +79,12 @@ function surveyedPositions(topology, tracks, signals, nameWidth, minWidth, findR
     const add = (name, at) => events.push({ name, at }) - 1;
     const edgeEvent = new Map(edges.map((e) => [edgeKey(e.left, e.right), add(`${e.left} と ${e.right} の境目`, place.edges.get(edgeKey(e.left, e.right)))]));
     const endEvent = new Map();
-    const railEndEvent = new Map();
-    const beyond = []; // 軌道回路の終点と、その先の線路の端の組。左にあるほうを先に書く
     const pointEvent = new Map();
     const crossEvent = new Map();
     nodes.forEach((n, id) => {
         for (const side of ["left", "right"]) {
             const key = JSON.stringify([id, side]);
-            if (n[side].size === 0) {
-                endEvent.set(key, add(`${id} の端`, place.ends.get(key)));
-                const rail = place.railEnds.get(key);
-                if (rail?.state === "apart") {
-                    railEndEvent.set(key, add(`${id} の先の線路の端`, rail.at));
-                    const pair = [endEvent.get(key), railEndEvent.get(key)];
-                    beyond.push(side === "left" ? pair.reverse() : pair);
-                }
-            }
+            if (n[side].size === 0) endEvent.set(key, add(`${id} の端`, place.ends.get(key)));
             const visit = (tree) => {
                 if (!tree || tree.leaf) return;
                 pointEvent.set(tree, add(`${id} の ${tree.sw || "分岐"}`, place.points.get(tree)));
@@ -131,10 +139,10 @@ function surveyedPositions(topology, tracks, signals, nameWidth, minWidth, findR
     pointEvent.forEach((v) => kind.set(v, "point"));
     crossEvent.forEach((v) => kind.set(v, "cross"));
 
-    const order = orderEvents(events, topology, place, chains, pathsOf, beyond);
+    const order = orderEvents(events, topology, place, chains, pathsOf);
 
     // 点の間に空ける幅
-    const rules = beyond.map(([a, b]) => [a, b, GAP.railEnd]);
+    const rules = [];
     const gapOf = (a, b) => {
         const kinds = [kind.get(a), kind.get(b)];
         if (kinds.includes("cross")) return GAP.crossing;
@@ -159,20 +167,11 @@ function surveyedPositions(topology, tracks, signals, nameWidth, minWidth, findR
         const all = n.groups.flatMap((_, gi) => pathsOf(id, gi).flat()).map((e) => x[e]);
         span.set(id, { from: Math.min(...all), to: Math.max(...all) });
     });
-    // 線路が占める範囲。軌道回路の外にある線路の端まで含める
-    const extent = new Map([...span].map(([id, s]) => {
-        const tails = ["left", "right"].map((side) => railEndEvent.get(JSON.stringify([id, side]))).filter((e) => e !== undefined).map((e) => x[e]);
-        return [id, { from: Math.min(s.from, ...tails), to: Math.max(s.to, ...tails) }];
-    }));
     return {
         span,
-        extent,
-        /** 軌道回路の終点の先にある、線路の端。x は離れているときだけ入る */
-        railEnd: (id, side) => {
-            const key = JSON.stringify([id, side]);
-            const rail = place.railEnds.get(key);
-            return rail ? { state: rail.state, distance: rail.distance, x: x[railEndEvent.get(key)] } : { state: "unknown" };
-        },
+        extent: withStops(topology, span, trackEnd),
+        /** 実際の線路の端との位置関係。車止めを書くときの参考にする */
+        railEnd: (id, side) => place.railEnds.get(JSON.stringify([id, side])) ?? { state: "unknown" },
         endX: (id, side, nb) => x[borderOf(id, side, nb ?? nodes.get(id).groups[main.get(id)][side][0] ?? null)],
         edgeX: (left, right) => x[edgeEvent.get(edgeKey(left, right))],
         pointX: (id, side, tree) => x[pointEvent.get(tree)],
@@ -189,7 +188,7 @@ function surveyedPositions(topology, tracks, signals, nameWidth, minWidth, findR
 }
 
 /** 点を、基準の線に沿った順に並べ、同じ位置の点をまとめる */
-function orderEvents(events, topology, place, chains, pathsOf, beyond) {
+function orderEvents(events, topology, place, chains, pathsOf) {
     const warnings = [];
     const lines = chains.map((c) => reference(c, topology, place));
     const lengthOf = (l) => l.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - l[i].x, p.z - l[i].z), 0);
@@ -220,7 +219,6 @@ function orderEvents(events, topology, place, chains, pathsOf, beyond) {
 
     const next = events.map(() => new Set());
     topology.nodes.forEach((n, id) => n.groups.forEach((_, gi) => pathsOf(id, gi).forEach((path) => path.forEach((e, i) => i > 0 && next[path[i - 1]].add(e)))));
-    beyond.forEach(([a, b]) => next[a].add(b));
     const reach = events.map((_, i) => {
         const seen = new Set();
         const stack = [i];
@@ -280,4 +278,4 @@ function solve(count, rules, groups) {
     return cell.map((c) => Math.round(x.get(c) - min));
 }
 
-module.exports = { schematicPositions, surveyedPositions };
+module.exports = { schematicPositions, surveyedPositions, stopX };
