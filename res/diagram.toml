@@ -1,0 +1,5 @@
+# 図面(pnpm diagram)の見せ方だけを決める設定。省いても図面は作れる。説明は docs/usage/diagram.md
+title = "宗弥急行 信号図面"
+
+# 現示がこの番号までの信号機を、扇形の記号で描く(番号の意味は docs/usage/signal-toml.md)
+shunt_max_aspect = 1

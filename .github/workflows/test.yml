@@ -39,3 +39,5 @@ jobs:
         run: pnpm build --no-deploy
       - name: 軽いテスト
         run: pnpm test
+      - name: 図面のテスト
+        run: pnpm test:diagram
