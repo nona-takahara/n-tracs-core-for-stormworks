@@ -23,6 +23,7 @@ local Arc            = require("src.n_tracs_arc.arc")
 ---@field arc Arc|nil
 ---@field arc_values table<string, number>|nil 採用されている「動き」の信号機ごとのARC指令値(Phase 4で更新)
 ---@field web WebCtc|nil
+---@field ctc GameCtc|nil ゲーム内CTC
 ---@field switch_requests table<string, SetRoute> 次の process の直前に反映する転てつ機の要求
 local SoyaBridge     = {}
 
@@ -245,12 +246,16 @@ end
 
 ---@param vehicle_id number
 function SoyaBridge:load_vehicle(vehicle_id)
-    self.vehicle_table[vehicle_id] = VehicleInfo.new(vehicle_id, self)
+    local info = VehicleInfo.new(vehicle_id, self)
+    self.vehicle_table[vehicle_id] = info
+    -- 部品を取得できなかったとき(info が nil)は、卓の扱いを変えない
+    if self.ctc and info then self.ctc:load_vehicle(vehicle_id, info.is_desk) end
 end
 
 ---@param vehicle_id number
 function SoyaBridge:despawn_vehicle(vehicle_id)
     self.vehicle_table[vehicle_id] = nil
+    if self.ctc then self.ctc:despawn_vehicle(vehicle_id) end
 end
 
 ---@param isCheatBattery boolean

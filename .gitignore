@@ -2,6 +2,7 @@
 res/area_track.lua
 res/area_track_plain.lua
 res/signal.lua
+res/ctc_layout.lua
 res/build_info.lua
 
 /node_modules/

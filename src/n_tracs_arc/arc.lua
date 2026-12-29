@@ -74,6 +74,7 @@ local BookType = require("src.n_tracs_core.track.book_type")
 ---@field reservations table<string, {release: {at: string[], b: number|nil}[], owner: number|nil, missing: number|nil}>
 ---@field takers {name: string, start: string, signal: string, enter: string[], seq: ArcSequence, code: number, locked: boolean}[] 予約資源を取る(take)選択肢
 ---@field prev table<number|string, table<string, boolean>> 前の周期に列車が現れた軌道回路
+---@field observed table 直前の周期に観測した列車
 ---@field clock number 経過時間(tick。process に渡された値の合計)
 local Arc = {}
 
@@ -97,6 +98,7 @@ function Arc.new(config, nt, read, tps)
     self.reservations = {}
     self.takers = {}
     self.prev = {}
+    self.observed = {}
     self.clock = 0
     for name, r in pairs(config.reservations or {}) do
         self.reservations[name] = { release = r.release or {}, owner = nil, missing = nil }
@@ -606,6 +608,59 @@ local function occupants(station, by_track, uses, key)
     return set
 end
 
+---要求が今の周期で採用の候補になる「動き」。候補でなければ nil
+---@param self Arc
+---@param station ArcStation
+---@param req ArcRequest
+---@param obs table 観測した列車
+---@return ArcMove|nil
+---@return boolean pre 先出しの候補
+local function candidate_of(self, station, req, obs)
+    if req.excluded then return nil, false end
+    if req.adopted ~= nil then
+        if req.pre ~= nil then return nil, false end
+        -- 先出し: 今の「動き」が採用されている間に、次の「動き」を候補にする。次の「動き」の制御開始点を過ぎ、時素もたったことが条件。
+        -- 通しの出発は、場内信号を通るときに開いていないと、場内が注意を出す
+        local nxt = req.seq.moves[req.idx + 1]
+        if nxt and start_of(nxt, req.arc) and start_passed(self, req, nxt) then return nxt, true end
+        return nil, false
+    end
+    if not req.passed then return nil, false end
+    local move = req.seq.moves[req.idx]
+    -- 制御開始点のない出発の「動き」は、列車がホームの軌道回路に入っていることが条件
+    if move.from and not start_of(move, req.arc) then
+        local at_home = false
+        local o = obs[req.key]
+        if o then
+            for _, t in ipairs(station.resources[move.from]) do
+                if o.tracks[t] then at_home = true end
+            end
+        end
+        if not at_home then return nil, false end
+    end
+    -- 到着の直後の「動き」は、着線に入ってから wait 秒たつまで待つ
+    local a = station.arriving[req.key]
+    if move.wait and a and (a.at == nil or self.clock - a.at < move.wait * self.tps) then return nil, false end
+    return move, false
+end
+
+---ARCの採用順: 繰り上げ、クラス、着線を空ける補正、登録番号
+---@param station ArcStation
+---@param req ArcRequest
+---@param move ArcMove
+local function sort_key(station, req, move)
+    local correction = (move.from and station.blocked_dest[move.from]) and 0 or 1
+    return req.promote and 0 or 1, move.class, correction, req.reg
+end
+
+---a が b より先かを返す。引数は {sort_key の4値}
+local function key_less(a, b)
+    for i = 1, #a do
+        if a[i] ~= b[i] then return a[i] < b[i] end
+    end
+    return false
+end
+
 ---@param self Arc
 ---@param station ArcStation
 ---@param obs table
@@ -614,48 +669,13 @@ local function judge(self, station, obs, by_track)
     -- 候補を集める
     local cands = {}
     for _, req in pairs(station.requests) do
-        if req.adopted ~= nil and req.pre == nil and not req.excluded then
-            -- 先出し: 今の「動き」が採用されている間に、次の「動き」を候補にする。次の「動き」の制御開始点を過ぎ、時素もたったことが条件。
-            -- 通しの出発は、場内信号を通るときに開いていないと、場内が注意を出す
-            local nxt = req.seq.moves[req.idx + 1]
-            if nxt and start_of(nxt, req.arc) and start_passed(self, req, nxt) then
-                table.insert(cands, { req = req, move = nxt, pre = true })
-            end
-        elseif req.adopted == nil and not req.excluded and req.passed then
-            local move = req.seq.moves[req.idx]
-            local ok = true
-            -- 制御開始点のない出発の「動き」は、列車がホームの軌道回路に入っていることが条件
-            if move.from and not start_of(move, req.arc) then
-                ok = false
-                local o = obs[req.key]
-                if o then
-                    for _, t in ipairs(station.resources[move.from]) do
-                        if o.tracks[t] then ok = true end
-                    end
-                end
-            end
-            -- 到着の直後の「動き」は、着線に入ってから wait 秒たつまで待つ
-            local a = station.arriving[req.key]
-            if ok and move.wait and a and (a.at == nil or self.clock - a.at < move.wait * self.tps) then
-                ok = false
-            end
-            if ok then table.insert(cands, { req = req, move = move, pre = false }) end
-        end
+        local move, pre = candidate_of(self, station, req, obs)
+        if move then table.insert(cands, { req = req, move = move, pre = pre }) end
     end
 
-    -- ソート: 繰り上げ、クラス、着線を空ける補正、登録番号
-    local function sort_key(c)
-        local req, move = c.req, c.move
-        local correction = (move.from and station.blocked_dest[move.from]) and 0 or 1
-        return req.promote and 0 or 1, move.class, correction, req.reg
-    end
+    -- ソート
     table.sort(cands, function(a, b)
-        local a1, a2, a3, a4 = sort_key(a)
-        local b1, b2, b3, b4 = sort_key(b)
-        if a1 ~= b1 then return a1 < b1 end
-        if a2 ~= b2 then return a2 < b2 end
-        if a3 ~= b3 then return a3 < b3 end
-        return a4 < b4
+        return key_less({ sort_key(station, a.req, a.move) }, { sort_key(station, b.req, b.move) })
     end)
 
     -- 鎖錠中とみなす資源・着線: 採用済みの進路 + この周期で採用した進路
@@ -829,6 +849,7 @@ end
 function Arc:process(dt)
     self.clock = self.clock + dt
     local obs, by_track = observe(self)
+    self.observed = obs
     release_reservations(self, obs)
     adopt_reservations(self, obs)
     for _, station in pairs(self.stations) do
@@ -864,6 +885,48 @@ function Arc:adopted_values()
         end
     end
     return values
+end
+
+---てこの集合 levers のどれかの進路を要求している列車を、1本選ぶ(ゲーム内CTCのARC要求の窓)。
+---進路を要求済み・鎖錠済みのもの、採用の条件を満たすもの、それ以外の待ちの順に優先し、同じ中はARCの採用順。
+---先出しした次の進路も数える。列車が内方に入った「動き」と除外した要求は数えない
+---@param levers table<string, boolean>
+---@return number train 列車の識別子。要求がなければ 0
+---@return integer state 0: 要求なし、1: 待ち、2: 進路を要求済み(未鎖錠)、3: 鎖錠済み
+function Arc:window_request(levers)
+    local best, train, state = nil, 0, 0
+    for _, station in pairs(self.stations) do
+        for _, req in pairs(station.requests) do
+            local function offer(tier, move, value)
+                local key = { tier, sort_key(station, req, move) }
+                if not best or key_less(key, best) then
+                    best, train, state = key, req.key, value
+                end
+            end
+            local function targets(move)
+                for _, opt in ipairs(move.options) do
+                    if levers[opt.signal] then return true end
+                end
+                return false
+            end
+            if not req.excluded then
+                local move = req.seq.moves[req.idx]
+                if req.adopted then
+                    if levers[req.opt.signal] then offer(1, move, req.adopted == "locked" and 3 or 2) end
+                elseif targets(move) then
+                    offer(candidate_of(self, station, req, self.observed) and 2 or 3, move, 1)
+                end
+                local nxt = req.seq.moves[req.idx + 1]
+                if req.pre then
+                    if levers[req.pre.opt.signal] then offer(1, nxt, req.pre.adopted == "locked" and 3 or 2) end
+                elseif req.adopted then
+                    local cand = candidate_of(self, station, req, self.observed)
+                    if cand and targets(cand) then offer(2, cand, 1) end
+                end
+            end
+        end
+    end
+    return train, state
 end
 
 -- 外からの操作 -----------------------------------------------------------------

@@ -16,6 +16,7 @@ Lua ファイル名は、別の記載がなければ `src/n_tracs_soyabridge/` �
 | ビークルの部品取得・送信 | `vehicle_info.lua` | 現示・指令値・転換要求などを、ゲーム内の入出力に対応づける |
 | 信号の現示反映 | `soya_bridge.lua` の `before_process()` | 各信号の `before_process()` で、`nextAspect` を `aspect` に反映する |
 | Area へのコールバック | `soya_bridge.lua` の `before_broadcast()` | [送信ルール](area-send-rules.md) を実行し、戻り値を `area.cbdata` に保存する |
+| ゲーム内CTC | `game_ctc.lua` | [卓との送受信](game-ctc.md)。要求を信号のてこ入力と転てつ機の要求にする |
 | 自動進路要求 | `arc_process()` | [ARC](arc.md) を更新し、てこ入力と `arc_values` を更新する |
 
 ## 初期化と設定の適用
@@ -49,11 +50,11 @@ Lua ファイル名は、別の記載がなければ `src/n_tracs_soyabridge/` �
 
 | Phase | 処理 |
 |---|---|
-| 1 | Area の軸一覧を初期化し、ビークルのデータを取得する |
+| 1 | Area の軸一覧を初期化し、ビークルのデータを取得する。ゲーム内CTCの要求を読む |
 | 2 | 軸の Area 探索。在線・転てつ器の実位置・前周期の現示を反映する |
 | 3 | Core 演算、踏切処理 |
 | 4 | Area のコールバック。その後に ARC の更新と進路要求 |
-| 5 | 送信符号を反転して配信し、遅延コマンドを実行する |
+| 5 | 送信符号を反転して配信し、ゲーム内CTCの卓へ状態を送り、遅延コマンドを実行する |
 | 0 | 上の段階処理を行わない |
 
 - バッテリーの充電処理は、全 tick で呼ぶ。

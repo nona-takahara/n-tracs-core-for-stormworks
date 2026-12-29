@@ -2,6 +2,7 @@ const { execSync, spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const toml = require("toml");
+const { generateCtcLayout } = require("./build/generate_ctc_layout");
 const generateAreaTrack = require("./build/generate_area_track");
 const { readAreaTrack } = require("./build/area_track_source");
 const { generateSignal, buildControlsMap, detectControlsCycle } = require("./build/generate_signal");
@@ -144,7 +145,8 @@ async function main() {
 
     await Promise.all([
         writeAreaTrackIfStale(areaTrack),
-        generateIfStale("res/signal.lua", "res/signal.toml", "utf8", (val) => generateSignal(toml.parse(val)))
+        generateIfStale("res/signal.lua", "res/signal.toml", "utf8", (val) => generateSignal(toml.parse(val))),
+        generateIfStale("res/ctc_layout.lua", "res/ctc_layout.json", "utf8", generateCtcLayout)
     ]);
 
     checkArcConfig();
