@@ -1,0 +1,23 @@
+# Web CTC の表示画面(試作)
+
+[文書一覧](../README.md) · [図面の生成](diagram.md)
+
+連動装置の状態を、全線の配線図の上に表示する画面の試作です。サーバーはまだないので、画面の操作で仮の状態を入れて確かめます。
+
+```sh
+pnpm web-ctc          # dist/web_ctc.html を作る
+```
+
+できた HTML は、1つのファイルだけでブラウザーで開けます。図面と同じく、Lua 5.3 が要ります。
+
+線路と信号機の位置は、図面(`pnpm diagram`)の全線の配置をそのまま使います。`signal.toml` や `diagram.toml` を直したら、作り直します。
+
+## 状態の渡し方
+
+`ctc.apply()` に、アドオン(`src/n_tracs_soyabridge/web_ctc.lua`)が送るキーと値を、そのまま渡します。渡したキーだけが変わります。
+
+```js
+ctc.apply({ "track.NHB5LT.short": 1, "switch.NHB21.k": 2, "signal.NHB5R.aspect": 4 });
+```
+
+サーバーと画面の間の通信は、まだ決まっていません。

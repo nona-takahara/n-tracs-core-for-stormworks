@@ -237,4 +237,4 @@ const LEVER = { width: 84, above: 18, below: 18 };
 
 const draw = (element) => SYMBOLS[element.type](element);
 
-module.exports = { draw, textWidth, esc, reachOf, baseFor, METRICS, LEVER, STYLE, FONT };
+module.exports = { draw, textWidth, esc, reachOf, baseFor, frame, lampAt, quadrantAt, forkAt, nameAt, METRICS, LEVER, STYLE, FONT };

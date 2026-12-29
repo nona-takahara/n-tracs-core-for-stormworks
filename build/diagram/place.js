@@ -214,7 +214,8 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
     const elements = [];
     const railEnds = [];
     const put = (type, values) => elements.push({ type, ...values });
-    const rail = (points, thick) => put("rail", { points, main: thick });
+    /** tracks は線が通る軌道回路。2つ以上なら、cuts の x(左から順)が、その間の境界 */
+    const rail = (points, thick, tracks, cuts = []) => put("rail", { points, main: thick, tracks, cuts });
     /** 段の間を渡る線を、本線として太くするか */
     const thickSlant = (ids, ...paths) => {
         const path = paths.flatMap((p) => p.path);
@@ -315,7 +316,7 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
                 border(edge, ty);
                 // 隣の軌道回路が、列をそろえるために離れて置かれたときは、間をつなぐ
                 const next = endX(own, "left");
-                if (next > edge) rail([{ x: edge, y: ty }, { x: next, y: ty }], isMainTrack(id) && isMainTrack(own));
+                if (next > edge) rail([{ x: edge, y: ty }, { x: next, y: ty }], isMainTrack(id) && isMainTrack(own), [own]);
             }
             for (const tree of n.turnouts[side]) putPoints(id, side, tree, 0);
         }
@@ -338,7 +339,7 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
             const passed = cuts.filter((c) => (c.side === "left" ? middle < c.x : middle > c.x)).sort((a, b) => Math.abs(a.x - middle) - Math.abs(b.x - middle));
             return { from: xs[i], to, thick: passed[0]?.thick ?? isMainTrack(id) };
         });
-        for (const s of spans) rail([{ x: s.from, y: ty }, { x: s.to, y: ty }], s.thick);
+        for (const s of spans) rail([{ x: s.from, y: ty }, { x: s.to, y: ty }], s.thick, [id]);
 
         // 転換できない交差は、相手側の線を、交差する場所を通る1本の線にして描く
         n.groups.forEach((g, i) => {
@@ -348,7 +349,7 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
                 const [a, b] = [{ x: p.x, y: y(l) }, { x: q.x, y: y(r) }];
                 const straight = a.y === b.y ? (a.x + b.x) / 2 : a.x + ((b.x - a.x) * (ty - a.y)) / (b.y - a.y);
                 const points = [a, { x: at.crossX(id, straight), y: ty }, b];
-                rail(points, thickSlant([l, id, r], p, q));
+                rail(points, thickSlant([l, id, r], p, q), [l, id, r], [at.edgeX(l, id), at.edgeX(id, r)]);
                 for (const [left, right] of [[l, id], [id, r]]) {
                     const h = onLine(points, at.edgeX(left, right));
                     border(at.edgeX(left, right), h.y, h.slope);
@@ -411,8 +412,8 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
         if (laneOf(e.left) === laneOf(e.right) || !isMain(e.left, e.right)) continue;
         const [p, q] = [leave(e.left, "right", e.right), leave(e.right, "left", e.left)];
         const points = [{ x: p.x, y: y(e.left) }, { x: q.x, y: y(e.right) }];
-        rail(points, thickSlant([e.left, e.right], p, q));
         const x = at.edgeX(e.left, e.right);
+        rail(points, thickSlant([e.left, e.right], p, q), [e.left, e.right], [x]);
         const h = onLine(points, x);
         border(x, h.y, h.slope);
     }
