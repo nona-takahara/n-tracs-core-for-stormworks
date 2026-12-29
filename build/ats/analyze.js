@@ -45,10 +45,10 @@ function simulate(plan, scenes) {
     }
 }
 
-function analyze({ project, signals, db, free, decel }) {
+function analyze({ project, signals, db, free, decel, grades = null }) {
     const plan = readPlan(project);
     const { scenes, topology } = buildScenes(signals);
-    const geometry = createGeometry(db, project, topology, signals);
+    const geometry = createGeometry(db, project, topology, signals, grades);
     const { values, closed } = simulate(plan, scenes);
     const rows = new Map();
     const notes = new Set();

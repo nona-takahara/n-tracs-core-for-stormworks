@@ -78,7 +78,10 @@ function createHeights(db) {
     };
 }
 
-function createGeometry(db, project, topology, signals) {
+/**
+ * @param table 高さのないセグメントDBで使う、勾配の表。キーは gradeKey、値は軌道回路の端からの [from, to, ‰]
+ */
+function createGeometry(db, project, topology, signals, table = null) {
     const heights = createHeights(db);
     const { segments, position } = readSegments(db);
     const tracks = measureTracks(db, project);
@@ -144,15 +147,17 @@ function createGeometry(db, project, topology, signals) {
             const [a, b] = [heights(m.point(s)), heights(m.point(end))];
             if (a !== null && b !== null) grades.push([s - from, end - from, ((b - a) / (end - s)) * 1000]);
         }
+        const key = JSON.stringify([prev, id, next, direction]);
         return {
-            grades,
+            key,
+            grades: heights || !table ? grades : (table[key] ?? []),
             locateCheck,
             length: to - from,
             pieces,
             kilometer: (s) => tracks.get(id) && kilometerAt(tracks.get(id), m.point(from + s)),
         };
     }
-    return { trackOnPath, graded: !!heights };
+    return { trackOnPath, graded: !!(heights || table) };
 }
 
 /** 場面の通り道の先で、停止させる信号機が受け持つ最初の軌道回路 */
