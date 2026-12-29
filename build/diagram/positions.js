@@ -32,7 +32,11 @@ function schematicPositions(topology, nameWidth, minWidth) {
             const at = extent(nodes.get(id), side) - depth * POINT_STEP;
             return side === "left" ? span.get(id).from + at : span.get(id).to - at;
         },
-        crossX: () => null,
+        /** まっすぐ引いた線が、この軌道回路の外や名前の上で交わるときだけ、交わる場所を寄せる */
+        crossX: (id, straight) => {
+            const { from, to } = span.get(id);
+            return Math.min(Math.max(straight, from + 10), Math.max(from + 10, to - nameWidth(id) - 30));
+        },
         nameX: (id) => {
             const n = nodes.get(id);
             const { from, to } = span.get(id);

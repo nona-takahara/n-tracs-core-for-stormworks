@@ -1,4 +1,4 @@
-// res/diagram.toml の手動補正([[adjust]] と above)を読む。補正は、自動で決めた配置からのずれで書く。
+// res/diagram.toml の手動補正([[adjust]]・above・[[switch]]・[[line]])を読む。補正は、自動で決めた配置からのずれで書く。
 const KINDS = {
     line: ["dy"],
     track: ["width"],
@@ -58,4 +58,48 @@ function readAdjustments(list, above, topology, signals) {
     };
 }
 
-module.exports = { readAdjustments };
+/**
+ * 転てつ器の A・B([[switch]])と、本線の太い線([[line]])の指定を読む。
+ * 書き方の誤りは止め、名前が signal.toml にない指定は、知らせて使わない。
+ */
+function readOverrides(switches = [], lines = [], topology, signals) {
+    const warnings = [];
+    const isTrack = (id) => topology.nodes.has(id);
+    const known = new Set(Object.values(signals).flatMap((d) => (d.switches || []).map((s) => s.sw)));
+    const check = (list, title, keys, use) => {
+        if (!Array.isArray(list)) throw new Error(`${title} は [[${title}]] の形で書いてください`);
+        list.forEach((entry, i) => {
+            const where = `${i + 1} 番目の [[${title}]]`;
+            const wrong = Object.keys(entry).filter((k) => !keys.includes(k));
+            if (wrong.length) throw new Error(`${where} に ${wrong.join("・")} は書けません。書けるのは ${keys.join("・")} です`);
+            const missing = use(entry, where);
+            if (missing.length) warnings.push(`${missing.join("・")} が signal.toml にないので、${where} は使いません`);
+        });
+    };
+    const letters = new Map();
+    check(switches, "switch", ["name", "on", "letter"], (e, where) => {
+        for (const k of ["name", "on", "letter"]) if (typeof e[k] !== "string") throw new Error(`${where} に ${k} を文字列で書いてください`);
+        const missing = [known.has(e.name) ? null : e.name, isTrack(e.on) ? null : e.on].filter((x) => x !== null);
+        if (missing.length === 0) letters.set(JSON.stringify([e.name, e.on]), e.letter);
+        return missing;
+    });
+    const main = { track: new Map(), switch: new Map() };
+    check(lines, "line", ["track", "switch", "main"], (e, where) => {
+        const kinds = ["track", "switch"].filter((k) => k in e);
+        if (kinds.length !== 1) throw new Error(`${where} には、track・switch のどちらか1つを書いてください`);
+        if (typeof e.main !== "boolean") throw new Error(`${where} の main は true か false にしてください`);
+        const [kind, id] = [kinds[0], e[kinds[0]]];
+        if (!(kind === "track" ? isTrack(id) : known.has(id))) return [id];
+        main[kind].set(id, e.main);
+        return [];
+    });
+    return {
+        warnings,
+        letter: (sw, track) => letters.get(JSON.stringify([sw, track])),
+        mainTrack: (id) => main.track.get(id),
+        mainSwitch: (sw) => main.switch.get(sw),
+        count: letters.size + main.track.size + main.switch.size,
+    };
+}
+
+module.exports = { readAdjustments, readOverrides };

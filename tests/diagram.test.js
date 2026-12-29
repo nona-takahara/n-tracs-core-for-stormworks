@@ -8,11 +8,17 @@ const toml = require("toml");
 const { buildTopology, readHeadings, maxAspect } = require("../build/diagram/topology");
 const { assignColumns, assignLanes } = require("../build/diagram/layout");
 const { measureTracks, comparator } = require("../build/diagram/geometry");
-const { generateDiagram } = require("../build/diagram/render");
+const render = require("../build/diagram/render");
+const { readSwitches } = require("../build/diagram/switches");
 const { buildTrackAdjacency } = require("../build/check_route_continuity");
 
 const root = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
+/** 図が何枚あっても、まとめて1つの文字列として調べる */
+const generateDiagram = (source, signals, { above, adjust, ...rest } = {}) => {
+    const result = render.generateDiagram(source, signals, { config: { above, adjust }, ...rest });
+    return { ...result, svg: result.figures.map((f) => f.svg).join("\n"), check: result.figures.flatMap((f) => f.check || []) };
+};
 const route = (direction, start, route_lock, destination, switches = [], callback = "f(2)") => ({
     direction, start, route_lock, destination, update_callback: callback,
     switches: Object.entries(switches).map(([sw, t]) => ({ sw, t })),
@@ -216,4 +222,87 @@ test("本番の signal.toml から求めたつながりが、area_track のつ�
     const { svg } = generateDiagram(source, signals);
     for (const name of Object.keys(signals)) assert.ok(svg.includes(`>${name}</text>`), `${name} が図にありません`);
     assert.ok(!svg.includes("NaN"));
+});
+
+// 甲駅 K と乙駅 O と丙駅 H の間に、てこのない駅 M と駅間の軌道回路がある
+const line3 = () => {
+    const auto = (track, next) => ({ auto: true, direction: "right", signal_track: [track], update_callback: `u.next("${next}")` });
+    const signals = {
+        K1R: route("right", "K1T", ["K21AT"], "K_O2T", { K21: "normal" }, 'u.next("K_O1")'),
+        K2R: route("right", "K2T", ["K21BT", "K21AT"], "K_O2T", { K21: "reverse" }, 'u.next("K_O1")'),
+        K11R: route("right", "K2T", ["K21BT"], "K3T", { K21: "normal" }, "f(1)"),
+        K_O1: auto("K_O1T", "M1R"),
+        M1R: auto("M1T", "O1R"),
+        O1R: route("right", "M1T", [], "O1T", {}, 'u.next("O2R")'),
+        O2R: route("right", "O1T", [], "O_H2T", {}, 'u.next("O_H1")'),
+        O_H1: auto("O_H1T", "H1R"),
+        H1R: route("right", "O_H1T", [], "H1T"),
+    };
+    const source = "### 甲駅 ###\n[K1R]\n[K2R]\n[K11R]\n### 甲乙間 ###\n[K_O1]\n### 丁駅 ###\n[M1R]\n### 乙駅 ###\n[O1R]\n[O2R]\n### 乙丙間 ###\n[O_H1]\n### 丙駅 ###\n[H1R]";
+    return { source, signals };
+};
+const names = (svg) => new Set([...svg.matchAll(/<text [^>]*class="(?:track|signal|switch)"[^>]*>([^<]+)</g)].map((m) => m[1]));
+
+test("隣り合う連動駅の組ごとに、外側の軌道回路を1つ付けて図を作る", () => {
+    const { source, signals } = line3();
+    const { figures, warnings } = generateDiagram(source, signals);
+    assert.deepEqual(figures.map((f) => [f.id, f.title]), [["K-O", "甲〜乙"], ["O-H", "乙〜丙"]]);
+    const [first, second] = figures.map((f) => names(f.svg));
+    for (const id of ["K1T", "K_O1T", "M1T", "M1R", "O1T", "O_H2T"]) assert.ok(first.has(id), `甲〜乙に ${id} がありません`);
+    for (const id of ["O_H1T", "H1T", "O_H1"]) assert.ok(!first.has(id), `甲〜乙に ${id} があります`);
+    assert.ok(second.has("M1T") && !second.has("K_O1T") && !second.has("K1T"));
+    assert.deepEqual(warnings, []);
+});
+
+test("両端の連動駅を、略号か駅名で指定できる", () => {
+    const { source, signals } = line3();
+    const { figures } = generateDiagram(source, signals, { from: "丙", to: "K" });
+    assert.deepEqual(figures.map((f) => f.id), ["K-H"]);
+    for (const id of ["K1T", "M1T", "O1T", "H1T"]) assert.ok(names(figures[0].svg).has(id));
+    assert.throws(() => generateDiagram(source, signals, { from: "K", to: "丁" }), /連動駅ではありません.*K\(甲\)・O\(乙\)・H\(丙\)/);
+    assert.throws(() => generateDiagram(source, signals, { from: "K" }), /両方を指定/);
+});
+
+test("転てつ器の A・B は switch.lua の順で付け、設定を優先する", () => {
+    const { source, signals } = line3();
+    const switches = readSwitches('sw:create_switch("K21", { "K21a", "K21b" }, { "K21AT", "K21BT" }) -- create_switch("X", {}, {})');
+    assert.deepEqual([...switches.keys()], ["K21"]);
+    const shown = (config) => [...names(render.generateDiagram(source, signals, { switches, config }).figures[0].svg)].filter((n) => n.startsWith("K21") && !n.endsWith("T"));
+    assert.deepEqual(shown({}).sort(), ["K21A", "K21B"]);
+    assert.deepEqual(shown({ switch: [{ name: "K21", on: "K21BT", letter: "D" }] }).sort(), ["K21A", "K21D"]);
+    assert.throws(() => shown({ switch: [{ name: "K21", letter: "D" }] }), /on を文字列で/);
+});
+
+test("本線は自動で太くし、設定を優先する", () => {
+    const { source, signals } = line3();
+    const rails = (line) => {
+        const { figures, warnings } = render.generateDiagram(source, signals, { config: { shunt_max_aspect: 1, line } });
+        const count = (cls) => figures[0].svg.split(`class="${cls}"`).length - 1;
+        return { thin: count("rail side"), slant: count("rail side reverse"), thickSlant: count("rail reverse"), warnings };
+    };
+    // 入換だけが使う K3T と、反位で渡る線が細い
+    assert.deepEqual(rails([]), { thin: 1, slant: 1, thickSlant: 0, warnings: [] });
+    assert.equal(rails([{ track: "K3T", main: true }]).thin, 0);
+    assert.equal(rails([{ track: "K1T", main: false }]).thin, 2);
+    assert.deepEqual(rails([{ switch: "K21", main: true }]), { thin: 1, slant: 0, thickSlant: 1, warnings: [] });
+    assert.match(rails([{ track: "OLD", main: true }]).warnings.join(), /OLD.*使いません/);
+    assert.throws(() => rails([{ track: "K1T", main: "太く" }]), /true か false/);
+});
+
+test("本番の図は4枚で、すべての軌道回路と信号機が、はみ出さずに入る", () => {
+    const source = read("res/signal.toml");
+    const signals = toml.parse(source);
+    const { figures, warnings } = generateDiagram(source, signals, { switches: readSwitches(read("res/switch.lua")) });
+    assert.deepEqual(figures.map((f) => f.id), ["HLT-NHB", "NHB-TKM", "TKM-SNH", "SNH-NMC"]);
+    const all = new Set(figures.flatMap((f) => [...names(f.svg)]));
+    for (const id of [...Object.keys(signals), ...buildTopology(signals).nodes.keys(), "NHB22A", "NHB22B", "SNH21A", "TKM23B"]) assert.ok(all.has(id), `${id} がありません`);
+    assert.ok(!warnings.some((w) => /どの図にも|決められません/.test(w)), warnings.join("\n"));
+    for (const { id, svg } of figures) {
+        const [, left, width] = svg.match(/<svg x="0"[^>]*viewBox="([-\d.]+) 0 ([\d.]+)/).map(Number);
+        for (const m of svg.matchAll(/<text x="([-\d.]+)" y="[^"]*" class="signal" text-anchor="(\w+)">([^<]+)/g)) {
+            const reach = m[3].length * 11 * 0.62;
+            const [x0, x1] = m[2] === "end" ? [m[1] - reach, Number(m[1])] : [Number(m[1]), Number(m[1]) + reach];
+            assert.ok(x0 >= left && x1 <= left + width, `${id} の ${m[3]} が図からはみ出します`);
+        }
+    }
 });

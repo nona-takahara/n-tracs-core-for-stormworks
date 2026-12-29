@@ -1,6 +1,7 @@
 // 略図(SVG)と、表を付けた HTML を書き出す。
 const { nextSignals, readHeadings, buildTopology } = require("./topology");
-const { readAdjustments } = require("./adjust");
+const { readAdjustments, readOverrides } = require("./adjust");
+const { readStations, planSections, restrict } = require("./sections");
 const { placeElements } = require("./place");
 const { draw, textWidth, esc, STYLE, LEGEND, shuntLegend } = require("./symbols");
 
@@ -75,9 +76,12 @@ function renderSvg(drawing, headings, maxWidth) {
     const stations = top.list.filter((h) => drawing.stands.some((s) => !s.def.auto && headings.get(s.name) === h.name));
     const bands = splitBands(drawing.width, drawing.elements, layers, stations, maxWidth);
     let y = 0;
-    const width = Math.max(...bands.map((b) => b.to - b.from)) + EDGE * 2;
-    const body = bands.map((b, i) => {
-        const [left, right] = [i === 0 ? b.from - EDGE : b.from, i === bands.length - 1 ? b.to + EDGE : b.to];
+    // 図の両端では、線路の外へはみ出す信号機の名前まで入れる
+    const [first, last] = [Math.min(-EDGE, ...layers.map((it) => it.x0 - 8)), Math.max(drawing.width + EDGE, ...layers.map((it) => it.x1 + 8))];
+    const frames = bands.map((b, i) => ({ ...b, left: i === 0 ? first : b.from, right: i === bands.length - 1 ? last : b.to }));
+    const width = Math.ceil(Math.max(...frames.map((f) => f.right - f.left)));
+    const body = frames.map((b, i) => {
+        const { left, right } = b;
         const range = drawing.verticalRange(b.from, b.to);
         const bandHeight = top.height + range.bottom - range.top;
         const bandY = y;
@@ -92,7 +96,7 @@ function renderSvg(drawing, headings, maxWidth) {
         // 端で切れる文字と記号は描かない。重ねて描く幅があるので、となりの段には全体が入る
         const whole = (it) => (i === 0 || it.from >= left) && (i === bands.length - 1 || it.to <= right);
         const inside = layers.filter((it) => it.x1 >= left && it.x0 <= right && (it.layer < 2 || whole(it))).map((it) => it.svg);
-        return `<svg x="${left - b.from + EDGE}" y="${bandY}" width="${right - left}" height="${bandHeight}" viewBox="${left} 0 ${right - left} ${bandHeight}">` +
+        return `<svg x="0" y="${bandY}" width="${right - left}" height="${bandHeight}" viewBox="${left} 0 ${right - left} ${bandHeight}">` +
             `${heads.join("")}<g transform="translate(0 ${top.height - range.top})">${inside.join("\n")}</g>` +
             (i > 0 ? shade(b.from) : "") + (i < bands.length - 1 ? shade(b.to - OVERLAP) : "") + "</svg>";
     });
@@ -140,34 +144,57 @@ function trackCsv(tracks) {
     return "\ufeff" + rows.map((r) => r.map((v) => cell(String(v))).join(",")).join("\r\n") + "\r\n";
 }
 
+/** 転てつ器の名前。2か所以上を転換するものには、switch.lua に書いた順に A・B… を付ける */
+function switchNames(switches, overrides, warnings) {
+    return (sw, track) => {
+        const given = overrides.letter(sw, track);
+        if (given !== undefined) return sw + given;
+        const { ends = [], tracks = [] } = switches.get(sw) || {};
+        if (ends.length < 2) return sw;
+        const i = ends.length === tracks.length ? tracks.indexOf(track) : -1;
+        if (i < 0) warnings.push(`転てつ器 ${sw} の ${track} にある側が、A・B… のどれかを switch.lua から決められません。[[switch]] で指定できます`);
+        return i < 0 ? sw : sw + String.fromCharCode(65 + i);
+    };
+}
+
 /**
  * @param {string} source signal.toml の中身
  * @param {object} signals それを読んだもの
- * @param {{ tracks?: Map, above?: string[][], adjust?: object[], shuntMaxAspect?: number|null, maxWidth?: number, title?: string }} options
+ * @param {{ tracks?: Map, switches?: Map, config?: object, from?: string, to?: string, maxWidth?: number }} options
+ *   config は diagram.toml を読んだもの。from と to は、図の両端の連動駅
  */
 function generateDiagram(source, signals, options = {}) {
-    const { tracks = null, above = [], adjust = [], shuntMaxAspect = null, maxWidth = 1500, title = "信号図面" } = options;
+    const { tracks = null, switches = new Map(), config = {}, from, to, maxWidth = Infinity } = options;
+    const { title = "信号図面", above = [], adjust = [], shunt_max_aspect: shuntMaxAspect = null } = config;
     const topology = buildTopology(signals);
     if (topology.nodes.size === 0) throw new Error("signal.toml に、図にできる信号機がありません");
     const adjustments = readAdjustments(adjust, above, topology, signals);
-    topology.warnings.push(...adjustments.warnings);
+    const overrides = readOverrides(config.switch, config.line, topology, signals);
+    const warnings = [...topology.warnings, ...adjustments.warnings, ...overrides.warnings];
     if (tracks) for (const id of topology.nodes.keys()) {
-        if (!tracks.has(id)) topology.warnings.push(`${id} はプロジェクトにないので、長さが分かりません`);
+        if (!tracks.has(id)) warnings.push(`${id} はプロジェクトにないので、長さが分かりません`);
     }
     const headings = readHeadings(source);
-    const drawing = placeElements(signals, topology, { tracks, adjust: adjustments, shuntMaxAspect });
-    topology.warnings.push(...drawing.warnings);
-    const svg = renderSvg(drawing, headings, maxWidth);
+    const switchName = switchNames(switches, overrides, warnings);
+    const drawn = new Set();
+    const figures = planSections(topology, readStations(signals, headings), { from, to }).map((section) => {
+        const drawing = placeElements(signals, restrict(topology, section.tracks), { tracks, adjust: adjustments, overrides, switchName, shuntMaxAspect });
+        warnings.push(...drawing.warnings);
+        section.tracks.forEach((id) => drawn.add(id));
+        return { id: section.id, title: section.title, svg: renderSvg(drawing, headings, maxWidth), check: drawing.check };
+    });
+    const left = [...topology.nodes.keys()].filter((id) => !drawn.has(id));
+    if (left.length && from === undefined) warnings.push(`どの図にも入らない軌道回路があります: ${left.join("・")}`);
+    const found = [...new Set(warnings)];
     const missing = [
-        ["線路の端(赤い丸)", "車止めか、図の外へ続くのかは書かれていません。"],
         ["ホームと番線", "書かれていないので、描いていません。"],
         tracks ? ["長さ・上下の並び・転てつ器や交差の並び", "セグメントDBの線形に合わせました。合わせたのは順番で、図の横幅は長さに比例しません。"]
             : ["長さと上下の並び", "書かれていません。横幅は長さを表さず、上下は、右向きの線を上にして線の交わりが少なくなるように選んだものです。"],
         ["信号機の位置", "発点の軌道回路の終わりに置きました。実際に立っている位置は書かれていません。"],
         ...(topology.unlocated.length ? [["図に置けない転てつ器", `${topology.unlocated.join("・")}(分岐のない場所で使われています。運転方向の切り替えなど)`]] : []),
     ];
-    const legend = [...LEGEND, ...(shuntMaxAspect === null ? [] : [shuntLegend(shuntMaxAspect)]), "灰色の背景: 前後の段と重なる部分",
-        ...(adjustments.count ? [`手で補正した所が ${adjustments.count} か所あります(diagram.toml)`] : [])];
+    const legend = [...LEGEND, ...(shuntMaxAspect === null ? [] : [shuntLegend(shuntMaxAspect)]), ...(Number.isFinite(maxWidth) ? ["灰色の背景: 前後の段と重なる部分"] : []),
+        ...(adjustments.count + overrides.count ? [`手で指定した所が ${adjustments.count + overrides.count} か所あります(diagram.toml)`] : [])];
     const html = `<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
 body{font-family:"Yu Gothic UI","Hiragino Sans","Noto Sans JP",sans-serif;margin:24px;color:#222;background:#fff}
@@ -177,15 +204,15 @@ th,td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}t
 @media print{@page{size:A3 landscape}h2{break-before:page}.scroll svg{width:100%;height:auto}}
 </style></head><body><h1>${esc(title)}</h1>
 ${tracks ? '<p class="private">公開していないセグメントDBから求めた長さとキロ程が入っています。公開の場に出さないでください。</p>' : ""}
-<div class="scroll">${svg}</div>
+${figures.map((f) => `${f.title ? `<h2>${esc(f.title)}</h2>` : ""}<div class="scroll">${f.svg}</div>`).join("\n")}
 <ul>${legend.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>
-<h2>確かめてほしいところ</h2>${topology.warnings.length ? `<ul>${topology.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : "<p>見つかりませんでした。</p>"}
+<h2>確かめてほしいところ</h2>${found.length ? `<ul>${found.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : "<p>見つかりませんでした。</p>"}
 <h3>signal.toml に書かれていないこと</h3><ul>${missing.map(([k, v]) => `<li><b>${esc(k)}</b>: ${esc(v)}</li>`).join("")}</ul>
 <h2>進路表</h2><div>${routeTable(signals, headings)}</div>
 ${tracks ? `<h2>軌道回路の長さとキロ程</h2><div>${trackTable(topology, tracks)}</div>` : ""}
 </body></html>
 `;
-    return { svg, html, csv: tracks ? trackCsv(tracks) : null, warnings: topology.warnings, check: drawing.check };
+    return { figures, html, csv: tracks ? trackCsv(tracks) : null, warnings: found };
 }
 
 module.exports = { generateDiagram };

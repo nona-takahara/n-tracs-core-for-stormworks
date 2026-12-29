@@ -1,11 +1,12 @@
 // signal.toml から、配置の略図と進路表を作る。
-// 使い方: pnpm diagram [--segments=<セグメントDB>] [--project=<プロジェクト>] [--signal=<signal.toml>] [--config=<diagram.toml>] [--out=<フォルダー>] [--width=<折り返す幅>]
+// 使い方: pnpm diagram [--segments=<セグメントDB>] [--project=<プロジェクト>] [--from=<駅> --to=<駅>] [--signal=<signal.toml>] [--switch=<switch.lua>] [--config=<diagram.toml>] [--out=<フォルダー>] [--width=<折り返す幅>]
 // 詳しくは docs/usage/diagram.md
 const fs = require("fs");
 const path = require("path");
 const { parseArgs } = require("util");
 const toml = require("toml");
 const { generateDiagram } = require("./build/diagram/render");
+const { readSwitches } = require("./build/diagram/switches");
 const { measureTracks } = require("./build/diagram/geometry");
 
 const text = { type: "string" };
@@ -13,7 +14,7 @@ const text = { type: "string" };
 function main() {
     const { values } = parseArgs({
         args: process.argv.slice(2).filter((a) => a !== "--"),
-        options: { signal: text, config: text, project: text, segments: text, out: text, width: text },
+        options: { signal: text, config: text, project: text, segments: text, out: text, width: text, switch: text, from: text, to: text },
     });
     const at = (given, fallback) => (given ? path.resolve(given) : path.join(__dirname, fallback));
     const parse = (file) => {
@@ -31,19 +32,22 @@ function main() {
 
     const tracks = readTracks(values, at, parse);
     const out = at(values.out, "dist");
-    const result = generateDiagram(signal.body, signal.data, {
-        tracks, maxWidth, title: config.title, above: config.above, adjust: config.adjust, shuntMaxAspect: config.shunt_max_aspect ?? null,
-    });
+    // 転てつ器の登録は、signal.toml と同じ場所の switch.lua から読む。なくても図は作れる
+    const switchPath = values.switch ? path.resolve(values.switch) : path.join(path.dirname(signalPath), "switch.lua");
+    const switches = values.switch || fs.existsSync(switchPath) ? readSwitches(fs.readFileSync(switchPath, "utf8")) : undefined;
+    const result = generateDiagram(signal.body, signal.data, { tracks, switches, config, maxWidth, from: values.from, to: values.to });
     fs.mkdirSync(out, { recursive: true });
-    const files = { "diagram.html": result.html, "diagram.svg": result.svg, "diagram.tracks.csv": result.csv };
+    // 前に作った図を残すと、今の signal.toml と合わないものが混ざる
+    for (const f of fs.readdirSync(out)) if (/^diagram(-[A-Za-z]+-[A-Za-z]+)?\.svg$|^diagram\.tracks\.csv$/.test(f)) fs.rmSync(path.join(out, f));
+    const files = {
+        "diagram.html": result.html,
+        ...Object.fromEntries(result.figures.map((f) => [f.id ? `diagram-${f.id}.svg` : "diagram.svg", f.svg])),
+        ...(result.csv === null ? {} : { "diagram.tracks.csv": result.csv }),
+    };
     for (const [name, body] of Object.entries(files)) {
         const file = path.join(out, name);
-        if (body !== null) {
-            fs.writeFileSync(file, body);
-            console.log(`書き出しました: ${file}`);
-        } else {
-            fs.rmSync(file, { force: true }); // 前にセグメントDBを使って作った、古い表を残さない
-        }
+        fs.writeFileSync(file, body);
+        console.log(`書き出しました: ${file}`);
     }
     if (tracks) console.log("注意: セグメントDBから求めた長さとキロ程が入っています。公開の場に出さないでください");
     result.warnings.forEach((w) => console.warn(`確認: ${w}`));

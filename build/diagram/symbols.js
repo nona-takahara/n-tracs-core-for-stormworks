@@ -2,11 +2,11 @@
 // 記号を変えるときは、このファイルだけを直せばよい。
 //
 // draw(element) が受け取るもの(x・y は図の座標、name は表示する文字):
-//   rail       { points: [{x, y}, ...], reverse }  線路。reverse は反位で通る線
-//   boundary   { x, y }                            軌道回路の境目
-//   end        { x, y }                            線路の端(車止めかどうかは分からない)
+//   rail       { points: [{x, y}, ...], reverse, main }  線路。reverse は反位で通る線、main は本線
+//   boundary   { x, y }                            軌道回路の境目。線路が図の外へ続く所にも置く
+//   end        { x, y }                            軌道回路の終点
 //   point      { x, y, name, known }               転てつ器の場所。known が false なら、どの転てつ器か分からない
-//   crossing   { x, y, name }                      転換できない交差。セグメントDBがあるときだけ来る
+//   crossing   { x, y, name }                      転換できない交差
 //   trackName  { x, y, name }                      軌道回路の名前
 //   switchName { x, y, name, known }               転てつ器の名前
 //   signal     { x, y, name, direction, auto, shunt }  信号機。x は軌道回路の境目、direction は "left" か "right"
@@ -24,8 +24,8 @@ const METRICS = {
 };
 
 const STYLE = `
-text{font-family:"Yu Gothic UI","Hiragino Sans","Noto Sans JP",sans-serif;font-size:11px;fill:#222}
-.rail{fill:none;stroke:#111;stroke-width:3;stroke-linecap:round}.reverse{stroke:#8a8a8a;stroke-dasharray:5 5}
+text{font-family:"Yu Gothic UI","Hiragino Sans","Noto Sans JP",sans-serif;font-size:11px;fill:#222;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round}
+.rail{fill:none;stroke:#111;stroke-width:3;stroke-linecap:round}.side{stroke-width:1.4}.reverse{stroke:#8a8a8a;stroke-dasharray:5 5}
 .cut{stroke:#111;stroke-width:1.5}.plate{fill:#fff}.track{fill:#555}
 .switch{fill:#0b57a4;font-weight:bold}.point{fill:#0b57a4}.missing{fill:#c00;font-weight:bold}.unknown{fill:#c00}
 .end{fill:#fff;stroke:#c00;stroke-width:1.5}
@@ -33,7 +33,8 @@ text{font-family:"Yu Gothic UI","Hiragino Sans","Noto Sans JP",sans-serif;font-s
 `;
 
 const LEGEND = [
-    "黒い線: 定位で通る線、灰色の破線: 反位で通る線、青: 転てつ器",
+    "太い線: 本線、細い線: 側線と、反位で隣の線へ渡る線",
+    "黒い線: 定位で通る線、灰色の破線: 反位で通る線、青: 転てつ器、赤い丸: 軌道回路の終点",
     "緑の丸: 自動の信号機、白い丸: 半自動の信号機",
 ];
 const shuntLegend = (max) => `扇形: 現示が ${max} までの信号機(入換信号機など)`;
@@ -47,9 +48,9 @@ function text(x, y, s, cls, anchor = "middle") {
 }
 
 const SYMBOLS = {
-    rail: ({ points, reverse }) => {
+    rail: ({ points, reverse, main }) => {
         const xs = points.map((p) => p.x);
-        return [part(Math.min(...xs), Math.max(...xs), 0, `<polyline points="${points.map((p) => `${p.x},${p.y}`).join(" ")}" class="rail${reverse ? " reverse" : ""}"/>`)];
+        return [part(Math.min(...xs), Math.max(...xs), 0, `<polyline points="${points.map((p) => `${p.x},${p.y}`).join(" ")}" class="rail${main ? "" : " side"}${reverse ? " reverse" : ""}"/>`)];
     },
     boundary: ({ x, y }) => [part(x, x, 1, `<line x1="${x}" y1="${y - 6}" x2="${x}" y2="${y + 6}" class="cut"/>`)],
     end: ({ x, y }) => [part(x - 5, x + 5, 2, `<circle cx="${x}" cy="${y}" r="4" class="end"/>`)],

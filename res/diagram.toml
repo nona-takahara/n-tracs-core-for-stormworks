@@ -4,6 +4,16 @@ title = "宗弥急行 信号図面"
 # 現示がこの番号までの信号機を、扇形の記号で描く(番号の意味は docs/usage/signal-toml.md)
 shunt_max_aspect = 1
 
+# 転てつ器の A・B と、本線の太い線。自動で決めたものと違うときだけ書く。例:
+# [[switch]]
+# name = "NHB22"
+# on = "NHB23T"
+# letter = "B"
+#
+# [[line]]
+# track = "NHB6LT"
+# main = true
+
 # 手動補正。自動の配置で足りない所だけを書く。例:
 # above = [["NMC2RT", "NMC1RT"]]
 #
