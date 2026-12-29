@@ -146,6 +146,32 @@ function addMast(e) {
     });
 }
 
+const GAP = 15; // 切り口と、開通している側の線の中心との間
+const rails = elements.filter((e) => e.type === "rail").flatMap(splitRail);
+/** その場所を通る線の軌道回路 */
+function trackAt(x, y) {
+    let best = { distance: Infinity };
+    for (const rail of rails) for (let i = 1; i < rail.points.length; i++) {
+        const [[ax, ay], [bx, by]] = [rail.points[i - 1], rail.points[i]];
+        const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1)));
+        const distance = Math.hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * t);
+        if (distance < best.distance) best = { distance, track: rail.track };
+    }
+    return best.track;
+}
+const through = [];
+/** 転てつ器から出る斜めの線の向き。図面の normal・reverse は大まかな向きなので、実際の線路から取る */
+function slantFrom(point, v) {
+    for (const rail of elements) {
+        if (rail.type !== "rail") continue;
+        const i = rail.points.findIndex((q) => Math.abs(q.x - point.x) < 0.5 && Math.abs(q.y - point.y) < 0.5);
+        const next = i < 0 ? undefined : [rail.points[i - 1], rail.points[i + 1]].find((q) => q && (q.y - point.y) * v.y > 0);
+        if (next) return { x: next.x - point.x, y: next.y - point.y };
+    }
+    return v;
+}
+const names = []; // 転てつ器の名前は、線路にかからない場所を最後に選ぶ
+
 for (const e of elements) {
     if (e.type === "rail") {
         for (const part of splitRail(e)) {
@@ -154,13 +180,23 @@ for (const e of elements) {
         }
     } else if (e.type === "point") {
         const id = e.name.replace(/(?<=\d)[A-Z]$/, "");
-        for (const [leg, v] of [["normal", e.normal], ["reverse", e.reverse]]) {
-            const len = Math.hypot(v.x, v.y);
-            const to = (d) => [e.x + (v.x / len) * d, e.y + (v.y / len) * d];
-            layers[1].push(`<polyline class="gap" data-switch="${id}" data-leg="${leg}" points="${pts([to(5), to(22)])}"/>`);
+        // 開通していない側は、開通している側の線から離れるまで切る。
+        // いったん切り口を黒で塗り、その上に開通している側を描き直すので、開通している側は欠けない
+        const unit = (v) => ({ x: v.x / Math.hypot(v.x, v.y), y: v.y / Math.hypot(v.x, v.y) });
+        const leg_ = (v) => unit(v.y ? slantFrom(e, v) : v);
+        const legs = { normal: leg_(e.normal), reverse: leg_(e.reverse) };
+        const cos = legs.normal.x * legs.reverse.x + legs.normal.y * legs.reverse.y;
+        const length = Math.min(46, Math.max(18, GAP / Math.sqrt(1 - cos * cos)));
+        const to = (v, d) => [e.x + v.x * d, e.y + v.y * d];
+        const stem = { x: -Math.sign(e.normal.x), y: 0 };
+        for (const [leg, v] of Object.entries(legs)) {
+            layers[1].push(`<polyline class="gap" data-switch="${id}" data-leg="${leg}" points="${pts([to(v, 0), to(v, length)])}"/>`);
         }
-        const up = e.reverse.y > 0 || e.normal.y > 0;
-        text(e.x + (e.dx || 0), e.y + (up ? -10 : 21) + (e.dy || 0), e.name, "switch", "middle", ` data-switch="${id}"`);
+        for (const [leg, v] of Object.entries(legs)) {
+            const track = trackAt(...to(v, 6));
+            through.push(`<polyline class="rail through" data-track="${track}" data-switch="${id}" data-leg="${leg}" points="${pts([to(stem, 12), to(v, 0), to(v, length + 3)])}"/>`);
+        }
+        names.push({ point: e, id });
     } else if (e.type === "trackName") {
         const track = e.name.replace(/^\(|\)$/g, "");
         // 列車がいれば、軌道回路の位置に運行番号の札を出す
@@ -180,6 +216,27 @@ for (const e of elements) {
             layers[Math.min(part.layer, 2)].push(`<g class="still">${part.svg}</g>`);
         }
     }
+}
+
+layers[1].push(...through);
+
+// 転てつ器の名前。上下と左右にずらした候補から、線路にも他の名前にもかからないものを選ぶ
+const taken = [];
+for (const { point: e, id } of names) {
+    const w = textWidth(e.name, 14);
+    const up = e.reverse.y > 0 || e.normal.y > 0;
+    const spots = [0, -24, 24, -48, 48, -72, 72].flatMap((dx) => (up ? [-10, 21] : [21, -10]).map((dy) => ({ x: e.x + (e.dx || 0) + dx, y: e.y + (e.dy || 0) + dy })));
+    const clear = ({ x, y }) => {
+        const box = [x - w / 2 - 2, y - 12, x + w / 2 + 2, y + 3];
+        const inside = (X, Y) => X > box[0] && Y > box[1] && X < box[2] && Y < box[3];
+        const onRail = rails.some((r) => r.points.slice(1).some(([bx, by], i) => {
+            const [ax, ay] = r.points[i];
+            return Array.from({ length: 101 }, (_, k) => k / 100).some((t) => inside(ax + (bx - ax) * t, ay + (by - ay) * t));
+        }));
+        return !onRail && taken.every((t) => t[2] < box[0] || t[0] > box[2] || t[3] < box[1] || t[1] > box[3]) && (taken.push(box), true);
+    };
+    const spot = spots.find(clear) || spots[0];
+    text(spot.x, spot.y, e.name, "switch", "middle", ` data-switch="${id}"`);
 }
 
 const xs = boundsOf.map((p) => p[0]);
