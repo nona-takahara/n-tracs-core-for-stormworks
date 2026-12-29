@@ -45,21 +45,69 @@ signals = ["SNH4R", "SNH12R"]
 [[shared_mast]]
 signals = ["NMC2R", "NMC1R"]
 
-# 転てつ器の A・B と、本線の太い線。自動で決めたものと違うときだけ書く。例:
+# 本線の太い線。自動で決めたものと違うところだけを書く。
+# 北港の上りは、22号の渡りを通って 5LT へ入る線を本線とする
+[[line]]
+switch = "NHB22"
+main = true
+
+[[line]]
+track = "NHB23T"
+beyond = "NHB22" # 22号で分かれた先の、まっすぐな側
+main = false
+
+[[line]]
+track = "NHB4LT"
+main = false
+
+# 転てつ器の A・B。自動で決めたものと違うときだけ書く。例:
 # [[switch]]
 # name = "NHB22"
 # on = "NHB23T"
 # letter = "B"
-#
-# [[line]]
-# track = "NHB6LT"
-# main = true
 
 # 車止め。書いたものだけを図に入れる。例:
 # [[track_end]]
 # track = "NHB14LT"
 # stop = "at"        # 終点の先にあるときは "beyond"
 # sign = true        # 車止標識も立てる
+
+# ホームを置く軌道回路。ホームが入るように、少し長めに描く
+[[adjust]]
+track = "HLT1LT"
+width = 150
+
+[[adjust]]
+track = "NHB4LT"
+width = 150
+
+[[adjust]]
+track = "NHB5LT"
+width = 150
+
+[[adjust]]
+track = "TKM1RT"
+width = 150
+
+[[adjust]]
+track = "TKM2T"
+width = 150
+
+[[adjust]]
+track = "SNH1RT"
+width = 150
+
+[[adjust]]
+track = "SNH4LT"
+width = 150
+
+[[adjust]]
+track = "NMC2RT"
+width = 150
+
+[[adjust]]
+track = "NMC1RT"
+width = 150
 
 # 手動補正。自動の配置で足りない所だけを書く。例:
 # [[adjust]]

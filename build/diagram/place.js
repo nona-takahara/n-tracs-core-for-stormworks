@@ -318,7 +318,26 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
             }
             for (const tree of n.turnouts[side]) putPoints(id, side, tree, 0);
         }
-        rail([{ x: ends.left, y: ty }, { x: ends.right, y: ty }], isMainTrack(id));
+        // 転てつ器で分かれた先だけ太さの指定が違えば、そこで線を分ける
+        const cuts = [];
+        for (const side of ["left", "right"]) {
+            const visit = (tree, depth) => {
+                if (!tree || tree.leaf || tree.unknown) return;
+                const thick = overrides.mainBeyond(id, tree.sw);
+                if (thick !== undefined) cuts.push({ side, x: at.pointX(id, side, tree, depth), thick });
+                visit(tree.normal, depth + 1);
+                visit(tree.reverse, depth + 1);
+            };
+            n.turnouts[side].forEach((t) => visit(t, 0));
+        }
+        const xs = [ends.left, ...cuts.map((c) => c.x).filter((x) => x > ends.left && x < ends.right).sort((a, b) => a - b), ends.right];
+        const spans = xs.slice(1).map((to, i) => {
+            const middle = (xs[i] + to) / 2;
+            // いくつも越えていれば、いちばん近い転てつ器の指定を使う
+            const passed = cuts.filter((c) => (c.side === "left" ? middle < c.x : middle > c.x)).sort((a, b) => Math.abs(a.x - middle) - Math.abs(b.x - middle));
+            return { from: xs[i], to, thick: passed[0]?.thick ?? isMainTrack(id) };
+        });
+        for (const s of spans) rail([{ x: s.from, y: ty }, { x: s.to, y: ty }], s.thick);
 
         // 転換できない交差は、相手側の線を、交差する場所を通る1本の線にして描く
         n.groups.forEach((g, i) => {

@@ -83,12 +83,22 @@ function readOverrides({ switch: switches = [], line: lines = [], track_end: tra
         if (missing.length === 0) letters.set(JSON.stringify([e.name, e.on]), e.letter);
         return missing;
     });
-    const main = { track: new Map(), switch: new Map() };
-    check(lines, "line", ["track", "switch", "main"], (e, where) => {
+    const main = { track: new Map(), switch: new Map(), beyond: new Map() };
+    check(lines, "line", ["track", "switch", "beyond", "main"], (e, where) => {
         const kinds = ["track", "switch"].filter((k) => k in e);
         if (kinds.length !== 1) throw new Error(`${where} には、track・switch のどちらか1つを書いてください`);
         if (typeof e.main !== "boolean") throw new Error(`${where} の main は true か false にしてください`);
         const [kind, id] = [kinds[0], e[kinds[0]]];
+        if (e.beyond !== undefined) {
+            if (kind !== "track" || typeof e.beyond !== "string") throw new Error(`${where} の beyond は、track と一緒に、転てつ器の名前で書いてください`);
+            const missing = [isTrack(id) ? null : id, known.has(e.beyond) ? null : e.beyond].filter((x) => x !== null);
+            if (missing.length) return missing;
+            const has = (t) => Boolean(t) && !t.leaf && !t.unknown && (t.sw === e.beyond || has(t.normal) || has(t.reverse));
+            const { left, right } = topology.nodes.get(id).turnouts;
+            if (![...left, ...right].some(has)) throw new Error(`${where} の ${e.beyond} は、${id} にありません`);
+            main.beyond.set(JSON.stringify([id, e.beyond]), e.main);
+            return [];
+        }
         if (!(kind === "track" ? isTrack(id) : known.has(id))) return [id];
         main[kind].set(id, e.main);
         return [];
@@ -110,8 +120,10 @@ function readOverrides({ switch: switches = [], line: lines = [], track_end: tra
         trackEnd: (id) => stops.get(id),
         letter: (sw, track) => letters.get(JSON.stringify([sw, track])),
         mainTrack: (id) => main.track.get(id),
+        /** 軌道回路 id のまっすぐな線のうち、転てつ器 sw で分かれた先の指定 */
+        mainBeyond: (id, sw) => main.beyond.get(JSON.stringify([id, sw])),
         mainSwitch: (sw) => main.switch.get(sw),
-        count: letters.size + main.track.size + main.switch.size + stops.size,
+        count: letters.size + main.track.size + main.switch.size + main.beyond.size + stops.size,
     };
 }
 

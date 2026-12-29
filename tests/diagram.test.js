@@ -447,6 +447,22 @@ test("1本の柱に付く信号機を、書いた順の高さで描く", () => {
     assert.throws(() => make({ merge_shunts: "yes" }), /true か false/);
 });
 
+test("本線の太い線を、転てつ器で分かれた先だけ変えられる", () => {
+    const signals = {
+        R1: route("right", "A", ["P"], "B", { S1: "normal" }), R2: route("right", "A", ["P"], "C", { S1: "reverse" }),
+    };
+    const make = (line) => render.generateDiagram("", signals, { config: { line } }).figures[0].elements;
+    const flat = (elements) => {
+        const x = elements.find((e) => e.type === "point").x;
+        const y = elements.find((e) => e.type === "trackName" && e.name === "(P)").y;
+        return elements.filter((e) => e.type === "rail" && e.points.every((p) => p.y === y) && (e.points[0].x === x || e.points[1].x === x)).map((e) => [e.points[0].x === x ? "先" : "手前", e.main]);
+    };
+    assert.deepEqual(flat(make([])), []);
+    assert.deepEqual(flat(make([{ track: "P", beyond: "S1", main: false }])), [["手前", true], ["先", false]]);
+    assert.throws(() => make([{ track: "A", beyond: "S1", main: false }]), /A にありません/);
+    assert.throws(() => make([{ switch: "S1", beyond: "S1", main: false }]), /track と一緒に/);
+});
+
 test("本番の連動表に、方向てこ・総括・過走・2動を書く", () => {
     const { source, signals, config, facts } = production();
     const { figures } = render.generateDiagram(source, signals, { config, facts });
@@ -459,6 +475,7 @@ test("本番の連動表に、方向てこ・総括・過走・2動を書く", (
     assert.deepEqual(rowsOf("TKM", "1R"), ["場内信号機|下1T－1RT|1R|21|1RT|(21AT 但30秒)|下1T ((15秒))", "同　上|同上（警戒信号現示）|1R|1RT|下1T ((15秒))"]);
     assert.equal(figures[1].remarks, "〔　〕は掘戸町駅の所属であることを示す。");
     assert.equal(figures[2].remarks, "");
+    assert.match(figures[1].html, /<h3 class="table-title">北港駅（NHB）連動表</);
 });
 
 test("現示は update_callback から求め、設定にないコードは止める", () => {

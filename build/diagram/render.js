@@ -253,7 +253,7 @@ function generateDiagram(source, signals, options = {}) {
         const range = describeCuts(section);
         const sheet = `<section class="sheet">${section.title ? `<h2>${esc(section.title)}</h2>` : ""}<div class="scroll">${picture.svg}</div>` +
             (range.length ? `<p class="range">図の範囲 — ${range.map(esc).join(" ／ ")}</p>` : "") +
-            (rows ? `<h3 class="table-title">${esc(names.nameOf(section.station))}駅連動表</h3>${renderTable(rows)}` : "") +
+            (rows ? `<h3 class="table-title">${esc(names.nameOf(section.station))}駅（${esc(section.station)}）連動表</h3>${renderTable(rows)}` : "") +
             (remarks ? `<p class="remarks">備考　${esc(remarks)}</p>` : "") + "</section>";
         return { id: section.id, title: section.title, range, ...picture, elements: [...drawing.elements, ...outer], rows, remarks, sheet, check: drawing.check, html: page(section.title || title, sheet) };
     });
