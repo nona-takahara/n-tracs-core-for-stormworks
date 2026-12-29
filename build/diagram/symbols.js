@@ -225,11 +225,8 @@ const SYMBOLS = {
         const [nx, ny] = at(-26, 13);
         return [line(2, [at(-38, 0), at(-38, 13), at(-14, 13)]), line(2, [at(-20, 17), at(-14, 13), at(-20, 9)]), text(nx, direction === "right" ? ny - 6 : ny + 15, name)];
     },
-    platform: ({ x0, x1, y }) => [rect(2, x0, y - METRICS.platform / 2, x1 - x0, METRICS.platform), text((x0 + x1) / 2, y + 4, "ホーム")],
-    platformShape: ({ points, labels }) => [
-        part(2, points, `<polygon points="${points.map((p) => p.map(round).join(",")).join(" ")}" class="shape"/>`),
-        ...labels.map(([x, y]) => text(x, y + 4, "ホーム")),
-    ],
+    platform: ({ x0, x1, y }) => [rect(2, x0, y - METRICS.platform / 2, x1 - x0, METRICS.platform)],
+    platformShape: ({ points }) => [part(2, points, `<polygon points="${points.map((p) => p.map(round).join(",")).join(" ")}" class="shape"/>`)],
     clearance: ({ x, y }) => [line(2, [[x - 3, y - 3], [x + 3, y + 3]]), line(2, [[x - 3, y + 3], [x + 3, y - 3]])],
     roadCrossing: ({ x, top, bottom, name }) => [
         line(2, [[x, top - 22], [x, bottom + 22]]),

@@ -2,7 +2,7 @@
 const { chainOf } = require("./topology");
 const { assignLanes, routeTo } = require("./layout");
 const { comparator } = require("./geometry");
-const { schematicPositions, surveyedPositions, stopX } = require("./positions");
+const { schematicPositions, surveyedPositions, stopX, STOP_GAP } = require("./positions");
 const { draw, textWidth, reachOf, baseFor, METRICS } = require("./symbols");
 const { formatKilometer } = require("./mileage");
 
@@ -88,6 +88,8 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
         return [{ track, next, at: s.at, direction: s.direction, arm, shift: 0 }];
     });
 
+    const deadSide = (id) => (nodes.get(id).left.size === 0 ? "left" : "right");
+
     const reach = (s) => Math.max(0, s.shift) + reachOf(s.arm) + CLEAR;
     /** 線路の上側に描くか。右へ進むものは上が基本で、opposite_side の指定は逆にする */
     const isAbove = (s) => (s.direction === "right") !== Boolean(s.flip);
@@ -99,7 +101,12 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
     const autoRoom = (id, side, above) => Math.max(0, ...standing.filter((s) => s.def.auto && s.track === id && s.side === side && (above === undefined || isAbove(s) === above)).map(reach));
     const ahead = (id, side) => Math.max(autoRoom(id, side), ...[...nodes.get(id)[side]].map((nb) => roomFrom(nb, outside[side])));
 
-    const needs = { nameWidth, minWidth: adjust.widthOf, trackEnd: overrides.trackEnd, ahead, marks, markGap: (m) => markGaps.get(m) ?? {} };
+    const keep = equipment.platforms.filter((p) => p.wrap !== undefined && p.wrap !== p.track && drawn(p.wrap) && drawn(p.track)).map((p) => {
+        const side = deadSide(p.wrap);
+        const stop = overrides.trackEnd(p.wrap);
+        return { track: p.track, end: p.wrap, side, gap: (stop?.stop === "beyond" ? STOP_GAP : 0) + (stop?.sign ? STOP_CLEAR : 8) + WRAP_WIDTH + 4 };
+    });
+    const needs = { nameWidth, minWidth: adjust.widthOf, trackEnd: overrides.trackEnd, ahead, marks, markGap: (m) => markGaps.get(m) ?? {}, keep };
     const at = tracks ? surveyedPositions(topology, needs, tracks, allSignals, findRailEnd) : schematicPositions(topology, needs);
     const inRange = Object.fromEntries(Object.entries(allSignals).filter(([, d]) => nodes.has(chainOf(d)[0])));
     const { laneOf, laneCount, main, lineOf } = assignLanes(topology, at.extent, inRange, chainOf, {
@@ -223,11 +230,13 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
         const blocked = tallest(boxes[own][up ? "up" : "down"], x - 5, x + 5) > 26;
         reserve(blocked ? other : own, blocked ? !up : up, x, x, METRICS.clearance + 9);
     }
-    /** 両側の線に箱を置くホームの左右の位置。2本の線が並ぶ範囲のうち、信号機がなく、いちばん広く空く所にする */
+    /** ホームの箱の左右の位置。軌道回路(両側なら、2本が並ぶ範囲)のうち、信号機がなく、いちばん広く空く所にする */
     function clearSpan(p, x0, x1) {
-        const lo = Math.max(x0, endX(p.opposite, "left"));
-        const hi = Math.min(x1, endX(p.opposite, "right"));
-        const taken = [p.track, p.opposite].flatMap((id) => [...boxes[laneOf(id)].up, ...boxes[laneOf(id)].down])
+        const up = p.side === "above";
+        const sides = [[p.track, up], ...(p.opposite === undefined ? [] : [[p.opposite, !up]])];
+        const lo = Math.max(x0, ...sides.map(([id]) => endX(id, "left")));
+        const hi = Math.min(x1, ...sides.map(([id]) => endX(p.to_track ?? id, "right")));
+        const taken = sides.flatMap(([id, above]) => boxes[laneOf(id)][above ? "up" : "down"])
             .filter((b) => b.h > SIGNAL_HEIGHT && b.x0 < hi && b.x1 > lo).sort((a, b) => a.x0 - b.x0);
         let best = [lo, lo];
         let from = lo;
@@ -238,24 +247,27 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
         const [left, right] = [best[0] + (p.crossing === "left" ? CROSSING_GAP + 6 : 0), best[1] - (p.crossing === "right" ? CROSSING_GAP + 6 : 0)];
         const width = Math.min(right - left, PLATFORM_WIDTH);
         if (width < PLATFORM_MIN && tracks) {
-            at.warnings.push(`${p.track} と ${p.opposite} のホームは、信号機の間に入りません。diagram.toml の [[adjust]] で軌道回路の width を広げてください`);
+            at.warnings.push(`${sides.map(([id]) => id).join(" と ")} のホームは、信号機の間に入りません。diagram.toml の [[adjust]] で軌道回路の width を広げてください`);
         }
         const middle = (left + right) / 2;
         const half = Math.max(width, PLATFORM_MIN) / 2;
-        return [middle - half, middle + half];
+        return [Math.max(lo, middle - half), Math.min(hi, middle + half)];
     }
     const platforms = equipment.platforms.filter((p) => [p.track, p.to_track, p.opposite, p.wrap].every((id) => id === undefined || drawn(id))).map((p) => {
         let [x0, x1] = [along(p.track, p.from), along(p.to_track ?? p.track, p.to)].sort((a, b) => a - b);
         // 行き止まりの軌道回路を回り込むホームは、車止めの先まで延ばす
         let wrap = null;
-        if (p.opposite !== undefined) [x0, x1] = clearSpan(p, x0, x1);
-        if (p.wrap !== undefined) {
-            const side = nodes.get(p.wrap).left.size === 0 ? "left" : "right";
+        if (p.wrap === undefined) [x0, x1] = clearSpan(p, x0, x1);
+        else {
+            const side = deadSide(p.wrap);
             const d = side === "left" ? -1 : 1;
             const stop = overrides.trackEnd(p.wrap);
             const edge = stop ? stopX(endX(p.wrap, side), side, stop) : endX(p.wrap, side);
             const near = edge + d * (stop?.sign ? STOP_CLEAR : 8);
-            const far = near + d * WRAP_WIDTH;
+            // 回り込む部分も、自分の軌道回路の外には出さない
+            const limit = p.wrap === p.track ? (side === "left" ? -Infinity : Infinity) : endX(p.track, side);
+            const far = side === "left" ? Math.max(near + d * WRAP_WIDTH, limit) : Math.min(near + d * WRAP_WIDTH, limit);
+            if ((far - near) * d < 8) at.warnings.push(`${p.track} のホームは、その軌道回路の中では ${p.wrap} を回り込めません`);
             wrap = { side, near, far, track: p.wrap };
             [x0, x1] = side === "left" ? [far, x1] : [x0, far];
         }
@@ -513,8 +525,7 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
                 const [a, b] = [c, c2].sort((m, n) => m - n);
                 points = [[inner, a - half], [far, a - half], [far, b + half], [inner, b + half], [inner, b - half], [near, b - half], [near, a + half], [inner, a + half]];
             }
-            const label = (near + inner) / 2;
-            put("platformShape", { points, labels: centers.map((cy) => [label, cy]) });
+            put("platformShape", { points });
         }
         if (p.crossing) {
             const x = p.crossing === "left" ? p.x0 - CROSSING_GAP : p.x1 + CROSSING_GAP;
