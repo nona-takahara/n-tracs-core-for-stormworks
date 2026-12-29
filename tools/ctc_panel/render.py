@@ -532,6 +532,12 @@ def diagonal(x0, y0, x1, y1, path):
     slant_dots.append([(start + offset(k, dy, run), y0 + sy * k) for k in range(dy + 1)])
     if bad:
         problems.append((x0, y0, x1, y1, bad))
+    flats.extend([(x0, start, y0), (start + run, x1, y1)])
+    pixels = []
+    for k in range(dy + 1):
+        left = start + offset(k, dy, run)
+        pixels += [(x, y0 + sy * k) for x in range(left, min(left + (1 if run == 2 * dy else 0), start + run) + 1)]
+    strokes.append(pixels)
     d.line([(x0, y0), (start, y0)], fill=WHITE)
     d.line([(start + run, y1), (x1, y1)], fill=WHITE)
     for k in range(dy + 1):
@@ -540,6 +546,7 @@ def diagonal(x0, y0, x1, y1, path):
     return (start, y0), (start + run, y1), run
 
 
+flats, strokes, joints = [], [], []      # 線路の画素(持ち上げる前の座標): 水平の区間、斜めの線、斜めの線の上の境界
 problems = []
 NEAR = 4        # 境界の印と斜めの線が、横にこの画素数以内だと、印が目立たない
 ticks = [(px(b["x"]), py(b["y"])) for b in kinds("boundary") if abs(b["y"] - lanes[lane(b["y"])]) <= 1]
@@ -564,6 +571,7 @@ for r in rails:
     for a, b in zip(pts, pts[1:]):
         if a[1] == b[1]:
             d.line([a[:2], b[:2]], fill=WHITE)
+            flats.append((a[0], b[0], a[1]))
             continue
         a, b = sorted((a, b))
         lo, hi = sorted((a[3], b[3]))
@@ -584,6 +592,7 @@ for b in kinds("boundary"):
             y = round(sy0 + (ey - sy0) * (b["y"] - first) / (last - first))
             dy, sy = abs(ey - sy0), 1 if ey > sy0 else -1
             x = sx + offset(abs(y - sy0), dy, run)
+            joints.append((x, y))
             if run > dy:
                 tick = [(x, y - 1), (x, y - 2), (x, y + 1), (x, y + 2)]
             else:
