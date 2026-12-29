@@ -11,11 +11,30 @@ const $ = (s, from = document) => [...from.querySelectorAll(s)];
 const map = document.getElementById("map");
 const value = (key, fallback = 0) => state[key] ?? fallback;
 
+/** 分岐器のある軌道回路ごとに、点ける区切り。幹の側から、開通している向きへたどる。不明(0)なら両側をたどる */
+function lit() {
+    return Object.fromEntries(Object.entries(DATA.graph).map(([track, { seeds, links }]) => {
+        const found = new Set(seeds);
+        for (let grew = true; grew;) {
+            grew = false;
+            for (const [a, b, id, leg] of links) {
+                const k = id ? value(`switch.${id}.k`) : 0;
+                if (k !== 0 && k !== (leg === "normal" ? 1 : 2)) continue;
+                for (const [from, to] of [[a, b], [b, a]]) if (found.has(from) && !found.has(to)) { found.add(to); grew = true; }
+            }
+        }
+        return [track, found];
+    }));
+}
+
 function render() {
+    const open = lit();
     for (const el of $("[data-track]", map)) {
         const id = el.dataset.track;
-        el.classList.toggle("locked", !!value(`track.${id}.locked`));
-        el.classList.toggle("short", !!value(`track.${id}.short`));
+        // 開通していない側の区切りは点けない
+        const on = el.dataset.piece === undefined || !open[id] || open[id].has(Number(el.dataset.piece));
+        el.classList.toggle("locked", on && !!value(`track.${id}.locked`));
+        el.classList.toggle("short", on && !!value(`track.${id}.short`));
     }
     for (const el of $("[data-arc]", map)) {
         const id = el.dataset.arc;

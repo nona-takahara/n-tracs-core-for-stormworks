@@ -16,6 +16,7 @@ const { draw, esc, textWidth, frame } = require("../../build/diagram/symbols");
 
 const { warp } = require("./warp");
 const { windows } = require("./windows");
+const { branches } = require("./branches");
 
 const root = path.join(__dirname, "../..");
 const at = (f) => path.join(root, f);
@@ -230,13 +231,12 @@ function slantFrom(point, v) {
     return v;
 }
 const names = []; // 転てつ器の名前は、線路にかからない場所を最後に選ぶ
+const joints = []; // 分かれ目
 
 for (const e of elements) {
     if (e.type === "rail") {
-        for (const part of splitRail(e)) {
-            part.points.forEach((p) => see(...p));
-            layers[0].push(`<polyline class="rail${e.main ? "" : " side"}" data-track="${part.track}" points="${pts(part.points)}"/>`);
-        }
+        // 線路は、分かれ目がそろってから描く
+        e.points.forEach((p) => see(p.x, p.y));
     } else if (e.type === "point") {
         const id = e.name.replace(/(?<=\d)[A-Z]$/, "");
         // 開通していない側は、開通している側の線から離れるまで切る。
@@ -256,6 +256,8 @@ for (const e of elements) {
             through.push(`<polyline class="rail through" data-track="${track}" data-switch="${id}" data-leg="${leg}" points="${pts([to(stem, 12), to(v, 0), to(v, length + 3)])}"/>`);
         }
         names.push({ point: e, id });
+        const way = (v) => [v.x, v.y];
+        joints.push({ id, at: [e.x, e.y], legs: { stem: way(stem), normal: way(legs.normal), reverse: way(legs.reverse) } });
     } else if (e.type === "trackName") {
         const track = e.name.replace(/^\(|\)$/g, "");
         // 列車がいれば、軌道回路の位置に運行番号の札を出す
@@ -289,6 +291,11 @@ for (const e of elements) {
 }
 
 layers[1].push(...through);
+
+const lines = branches(elements.filter((e) => e.type === "rail").flatMap((e) => splitRail(e).map((part) => ({ ...part, main: e.main }))), joints);
+lines.pieces.forEach((part, i) => {
+    layers[0].push(`<polyline class="rail${part.main ? "" : " side"}" data-track="${part.track}" data-piece="${i}" points="${pts(part.points)}"/>`);
+});
 
 // 転てつ器の名前。上下と左右にずらした候補から、線路にも他の名前にもかからないものを選ぶ
 const taken = [];
@@ -343,6 +350,7 @@ const svg = `<svg id="map" xmlns="http://www.w3.org/2000/svg" viewBox="${view.jo
 const data = {
     view,
     jumps,
+    graph: lines.graph,
     directions: [...facts.switches.directions.keys()],
     // 手で切り替えるときに使う、てこごとの現示の候補
     aspects: Object.fromEntries(elements.filter((e) => e.type === "mast").flatMap((e) => e.arms.flatMap((arm) =>
