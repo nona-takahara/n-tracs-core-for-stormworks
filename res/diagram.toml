@@ -1,0 +1,116 @@
+# 図面(pnpm diagram)の設定。信号の動作には関係しない。説明は docs/usage/diagram.md
+title = "宗弥急行 信号図面"
+
+# 下りの列車が進む向き。駅間の軌道回路の名前に「下」「上」を付けるときに使う
+down = "right"
+
+# 車両接触限界標識を置く、線路の中心の間隔[m]
+clearance_distance = 4
+
+# 同じ位置に並ぶ入換信号機を、進路表示機の付いた1基にまとめる
+merge_shunts = true
+
+# 線の上下を入れ替えるときだけ書く。[aspect] より前に書くこと。例:
+# above = [["NMC2RT", "NMC1RT"]]
+
+# 現示コードの意味。図の灯の線と、連動表に使う。書けるのは 警戒・注意・減速・進行
+[aspect]
+1 = "警戒"
+2 = "注意"
+3 = "減速"
+4 = "進行"
+
+# 1本の柱に付く信号機。高い順に書く
+[[shared_mast]]
+signals = ["NHB5L", "NHB4L"]
+
+[[shared_mast]]
+signals = ["NHB4R", "NHB11R"]
+
+[[shared_mast]]
+signals = ["NHB5R", "NHB12R"]
+
+[[shared_mast]]
+signals = ["TKM3R", "TKM11R"]
+
+[[shared_mast]]
+signals = ["SNH2L", "SNH13L"]
+
+[[shared_mast]]
+signals = ["SNH3R", "SNH11R"]
+
+[[shared_mast]]
+signals = ["SNH4R", "SNH12R"]
+
+[[shared_mast]]
+signals = ["NMC2R", "NMC1R"]
+
+# 本線の太い線。自動で決めたものと違うところだけを書く。
+# 北港の上りは、22号の渡りを通って 5LT へ入る線を本線とする
+[[line]]
+switch = "NHB22"
+main = true
+
+[[line]]
+track = "NHB23T"
+beyond = "NHB22" # 22号で分かれた先の、まっすぐな側
+main = false
+
+[[line]]
+track = "NHB4LT"
+main = false
+
+# 転てつ器の A・B。自動で決めたものと違うときだけ書く。例:
+# [[switch]]
+# name = "NHB22"
+# on = "NHB23T"
+# letter = "B"
+
+# 車止め。書いたものだけを図に入れる。例:
+# [[track_end]]
+# track = "NHB14LT"
+# stop = "at"        # 終点の先にあるときは "beyond"
+# sign = true        # 車止標識も立てる
+
+# ホームを置く軌道回路。ホームが入るように、少し長めに描く
+[[adjust]]
+track = "HLT1LT"
+width = 150
+
+[[adjust]]
+track = "NHB4LT"
+width = 150
+
+[[adjust]]
+track = "NHB5LT"
+width = 150
+
+[[adjust]]
+track = "TKM1RT"
+width = 150
+
+[[adjust]]
+track = "TKM2T"
+width = 150
+
+[[adjust]]
+track = "SNH1RT"
+width = 150
+
+[[adjust]]
+track = "SNH4LT"
+width = 150
+
+[[adjust]]
+track = "NMC2RT"
+width = 150
+
+[[adjust]]
+track = "NMC1RT"
+width = 150
+
+# 手動補正。自動の配置で足りない所だけを書く。例:
+# [[adjust]]
+# signal = "NHB5R"
+# dx = -10
+# dy = 5

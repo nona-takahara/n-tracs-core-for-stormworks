@@ -6,6 +6,7 @@ const generateAreaTrack = require("./build/generate_area_track");
 const { readAreaTrack } = require("./build/area_track_source");
 const { generateSignal, buildControlsMap, detectControlsCycle } = require("./build/generate_signal");
 const { checkRouteTrackContinuity } = require("./build/check_route_continuity");
+const { findLua } = require("./build/find_lua");
 const { MINIFY_FLAGS } = require("./minify_flags");
 const { checkInlineTableDuplicateKeys, checkSwitchReferences } = require("./build/check_switch_config");
 require('dotenv').config();
@@ -14,15 +15,6 @@ process.chdir(__dirname);
 
 // 検証用ビルドでは dist への出力だけ行い、ゲームへの自動配置を省く。
 const noDeploy = process.argv.slice(2).includes("--no-deploy");
-
-function findLua() {
-    for (const cmd of ["lua53", "lua5.3", "lua"]) {
-        try {
-            if (/Lua 5\.3/.test(execSync(`${cmd} -v`, { stdio: "pipe" }).toString())) return cmd;
-        } catch { /* 次の候補へ */ }
-    }
-    return null;
-}
 
 function checkLuaSyntax(filePath, lua) {
     try {

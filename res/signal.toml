@@ -72,6 +72,7 @@ update_callback = 'u.StandardAspectCallback_3rd_G_Y_R("NHB5R")'
 start = "NHB4LT"
 destination = "NHB13RT"
 direction = "right"
+kind = "shunt"
 switches = [{ sw = "NHB21", t = "reverse" }, { sw = "NHB22", t = "reverse" }]
 route_lock = ["NHB21T", "NHB22AT", "NHB23T"]
 
@@ -89,6 +90,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "NHB5LT"
 destination = "NHB13RT"
 direction = "right"
+kind = "shunt"
 switches = [{ sw = "NHB21", t = "normal" }, { sw = "NHB22", t = "reverse" }]
 route_lock = ["NHB21T", "NHB22AT", "NHB23T"]
 
@@ -106,6 +108,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "NHB6LT"
 destination = "NHB13RT"
 direction = "right"
+kind = "shunt"
 switches = [{ sw = "NHB23", t = "normal" }, { sw = "NHB22", t = "normal" }]
 route_lock = ["NHB23T"]
 
@@ -123,6 +126,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "NHB14LT"
 destination = "NHB13RT"
 direction = "right"
+kind = "shunt"
 switches = [{ sw = "NHB23", t = "reverse" }, { sw = "NHB22", t = "normal" }]
 route_lock = ["NHB23T"]
 
@@ -174,6 +178,7 @@ update_callback = 'u.StandardAspectCallback_3rd_G_Y_R("NHB2L")'
 start = "NHB13RT"
 destination = "NHB4LT"
 direction = "left"
+kind = "shunt"
 switches = [{ sw = "NHB22", t = "reverse" }, { sw = "NHB21", t = "reverse" }]
 route_lock = ["NHB23T", "NHB22AT", "NHB21T"]
 
@@ -191,6 +196,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "NHB13RT"
 destination = "NHB5LT"
 direction = "left"
+kind = "shunt"
 switches = [{ sw = "NHB22", t = "reverse" }, { sw = "NHB21", t = "normal" }]
 route_lock = ["NHB23T", "NHB22AT", "NHB21T"]
 
@@ -208,6 +214,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "NHB13RT"
 destination = "NHB6LT"
 direction = "left"
+kind = "shunt"
 switches = [{ sw = "NHB22", t = "normal" }, { sw = "NHB23", t = "normal" }]
 route_lock = ["NHB23T"]
 
@@ -225,6 +232,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "NHB13RT"
 destination = "NHB14LT"
 direction = "left"
+kind = "shunt"
 switches = [{ sw = "NHB22", t = "normal" }, { sw = "NHB23", t = "reverse" }]
 route_lock = ["NHB23T"]
 
@@ -452,6 +460,7 @@ update_callback = 'u.StandardAspectCallback_3rd_G_Y_R("TKM_NHB4")'
 start = "TKM1RT"
 destination = "TKM11RT"
 direction = "right"
+kind = "shunt"
 switches = [{ sw = "TKM21", t = "reverse" }]
 route_lock = ["TKM21AT", "TKM21BT"]
 
@@ -469,6 +478,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "TKM11RT"
 destination = "TKM1RT"
 direction = "left"
+kind = "shunt"
 switches = [{ sw = "TKM21", t = "reverse" }]
 route_lock = ["TKM21BT", "TKM21AT"]
 
@@ -486,6 +496,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "TKM2T"
 destination = "TKM12RT"
 direction = "right"
+kind = "shunt"
 switches = [{ sw = "TKM22", t = "reverse" }]
 route_lock = ["TKM22T"]
 
@@ -503,6 +514,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "TKM12RT"
 destination = "TKM2T"
 direction = "left"
+kind = "shunt"
 switches = [{ sw = "TKM22", t = "reverse" }]
 route_lock = ["TKM22T"]
 
@@ -520,6 +532,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "TKM11RT"
 destination = "TKM13RT"
 direction = "right"
+kind = "shunt"
 switches = [{ sw = "TKM23", t = "normal" }]
 route_lock = ["TKM23AT"]
 
@@ -537,6 +550,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "TKM13RT"
 destination = "TKM11RT"
 direction = "left"
+kind = "shunt"
 switches = [{ sw = "TKM23", t = "normal" }]
 route_lock = ["TKM23AT"]
 
@@ -554,6 +568,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "TKM11RT"
 destination = "TKM15RT"
 direction = "right"
+kind = "shunt"
 switches = [{ sw = "TKM23", t = "reverse" }]
 route_lock = ["TKM23AT", "TKM23BT"]
 
@@ -571,6 +586,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "TKM15RT"
 destination = "TKM11RT"
 direction = "left"
+kind = "shunt"
 switches = [{ sw = "TKM23", t = "reverse" }]
 route_lock = ["TKM23BT", "TKM23AT"]
 
@@ -588,6 +604,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "TKM12RT"
 destination = "TKM15RT"
 direction = "right"
+kind = "shunt"
 switches = [{ sw = "TKM23", t = "normal" }]
 route_lock = ["TKM23BT"]
 
@@ -605,6 +622,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "TKM15RT"
 destination = "TKM12RT"
 direction = "left"
+kind = "shunt"
 switches = [{ sw = "TKM23", t = "normal" }]
 route_lock = ["TKM23BT"]
 
@@ -858,6 +876,7 @@ update_callback = 'u.StandardAspectCallback_2nd(2)'
 start = "SNH1RT"
 destination = "SNH3RT"
 direction = "right"
+kind = "shunt"
 switches = [{ sw = "SNH21", t = "normal" }]
 route_lock = ["SNH21AT"]
 
@@ -875,6 +894,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "SNH3RT"
 destination = "SNH1RT"
 direction = "left"
+kind = "shunt"
 switches = [{ sw = "SNH21", t = "normal" }]
 route_lock = ["SNH21AT"]
 
@@ -891,6 +911,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "SNH4LT"
 destination = "SNH3RT"
 direction = "right"
+kind = "shunt"
 switches = [{ sw = "SNH21", t = "reverse" }]
 route_lock = ["SNH21BT", "SNH21AT"]
 
@@ -909,6 +930,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "SNH3RT"
 destination = "SNH4LT"
 direction = "left"
+kind = "shunt"
 switches = [{ sw = "SNH21", t = "reverse" }]
 route_lock = ["SNH21AT", "SNH21BT"]
 
@@ -926,6 +948,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "SNH3RT"
 destination = "SNH4LT"
 direction = "left"
+kind = "shunt_call_on"
 switches = [{ sw = "SNH21", t = "reverse" }]
 route_lock = ["SNH21AT", "SNH21BT"]
 
@@ -951,6 +974,7 @@ end
 start = "SNH13LT"
 destination = "SNH4LT"
 direction = "right"
+kind = "shunt"
 switches = [{ sw = "SNH22", t = "reverse" }]
 route_lock = ["SNH22T"]
 
@@ -968,6 +992,7 @@ update_callback = 'u.StandardAspectCallback_2nd(1)'
 start = "SNH13LT"
 destination = "SNH4LT"
 direction = "right"
+kind = "shunt_call_on"
 switches = [{ sw = "SNH22", t = "reverse" }]
 route_lock = ["SNH22T"]
 
@@ -993,6 +1018,7 @@ end
 start = "SNH4LT"
 destination = "SNH13LT"
 direction = "left"
+kind = "shunt"
 switches = [{ sw = "SNH22", t = "reverse" }]
 route_lock = ["SNH22T"]
 
