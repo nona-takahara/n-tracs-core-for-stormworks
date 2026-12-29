@@ -11,4 +11,63 @@ function requiredDecel(v0, v1, freeSeconds, distance) {
     return room > 0 ? (a * a - b * b) / (2 * room) : null;
 }
 
-module.exports = { brakingDistance, requiredDecel };
+/** grades([from, to, ‰]。上りが正)の、位置 x の勾配 */
+function gradeAt(grades, x) {
+    for (const [from, to, g] of grades) if (x >= from && x < to) return g;
+    return 0;
+}
+
+const G = 9.81;
+const DX = 1;
+
+/**
+ * 位置 x0 から、速度の段 steps([from, to, km/h])に沿って列車を進める。
+ * 速度が段の値より低ければ、その値まで出す。超えていれば、空走の後に減速する(減速中に値が下がっても、空走し直さない)。
+ * 減速度には勾配(上りが正)を足す。段の終わりより先は、beyond の値とみなす。
+ * @param done (x, v) が真を返したら終える。v は m/s
+ */
+function run({ steps, grades, free, decel, beyond }, x0, v0, done) {
+    let v = v0, x = x0, waiting = null, i = 0;
+    while (!done(x, v) && x < x0 + 20000) {
+        while (i < steps.length && steps[i][1] <= x) i++;
+        const target = (i < steps.length ? steps[i][2] : beyond) / 3.6;
+        if (v <= target + 1e-9) {
+            v = target;
+            waiting = null;
+            if (v === 0) break;
+        } else {
+            waiting ??= v * free;
+            if (waiting > 0) waiting -= DX;
+            else v = Math.sqrt(Math.max(target * target, v * v - 2 * Math.max(0.01, decel + (G * gradeAt(grades, x)) / 1000) * DX));
+        }
+        x += DX;
+    }
+    return { x, v };
+}
+
+/** 勾配も入れて、x0 で速度 v0 の列車が v1 まで落とすのに要る距離[m] */
+function gradedDistance(v0, v1, free, decel, grades, x0 = 0) {
+    if (!grades?.length) return brakingDistance(v0, v1, free, decel);
+    const out = run({ steps: [], grades, free, decel, beyond: v1 }, x0, v0 / 3.6, (x, v) => v <= v1 / 3.6 + 1e-9);
+    return out.x - x0;
+}
+
+/**
+ * 停止へ向かう通り道を走らせる。位置は停止限界が 0。
+ * @returns {{ over: number|null, limitSpeed: number, curve: number[][] }}
+ *   over は停止限界を越える距離[m](負は手前で止まる余裕)。停止の値が出ない通り道では null
+ */
+function stopRun({ steps, grades }, free, decel) {
+    const stops = steps.length > 0 && steps.at(-1)[2] === 0;
+    const curve = [];
+    let limit = null;
+    const out = run({ steps, grades, free, decel, beyond: stops ? 0 : (steps.at(-1)?.[2] ?? 0) }, steps[0]?.[0] ?? 0, (steps[0]?.[2] ?? 0) / 3.6, (x, v) => {
+        curve.push([x, v * 3.6]);
+        if (limit === null && x >= 0) limit = v * 3.6;
+        return !stops && x >= 0;
+    });
+    curve.push([out.x, out.v * 3.6]);
+    return { over: stops ? out.x : null, limitSpeed: limit ?? 0, curve };
+}
+
+module.exports = { brakingDistance, requiredDecel, gradedDistance, stopRun };

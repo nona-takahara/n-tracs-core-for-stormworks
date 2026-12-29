@@ -48,7 +48,38 @@ function sampled(points) {
     return out;
 }
 
+const CELL = 50;       // 高さを引くための升目[m]
+const GRADE_STEP = 20; // 勾配を求める間隔[m]
+
+/** 平面の位置から、いちばん近い線路の高さ y を返す。高さがどこも同じなら null */
+function createHeights(db) {
+    const points = new Map(db.raw_nodes.map((n) => [n.id, n.point]));
+    if (new Set(db.raw_nodes.map((n) => n.point.y)).size < 2) return null;
+    const cells = new Map();
+    for (const e of db.raw_edges) {
+        const [a, b] = [points.get(e.start_node_id), points.get(e.end_node_id)];
+        for (let i = Math.floor((Math.min(a.x, b.x) - NEAR) / CELL); i <= Math.floor((Math.max(a.x, b.x) + NEAR) / CELL); i++) {
+            for (let k = Math.floor((Math.min(a.z, b.z) - NEAR) / CELL); k <= Math.floor((Math.max(a.z, b.z) + NEAR) / CELL); k++) {
+                const key = `${i} ${k}`;
+                if (!cells.has(key)) cells.set(key, []);
+                cells.get(key).push([a, b]);
+            }
+        }
+    }
+    return (p) => {
+        let best = null;
+        for (const [a, b] of cells.get(`${Math.floor(p.x / CELL)} ${Math.floor(p.z / CELL)}`) || []) {
+            const len = dist(a, b);
+            const t = len ? Math.min(1, Math.max(0, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / len ** 2)) : 0;
+            const d = dist(p, { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+            if (!best || d < best.d) best = { d, y: a.y + (b.y - a.y) * t };
+        }
+        return best && best.d <= NEAR ? best.y : null;
+    };
+}
+
 function createGeometry(db, project, topology, signals) {
+    const heights = createHeights(db);
     const { segments, position } = readSegments(db);
     const tracks = measureTracks(db, project);
     const subs = measureTracks(db, {
@@ -106,14 +137,22 @@ function createGeometry(db, project, topology, signals) {
             const q = m2(pointAt(segment.line, position(segment, m[1])));
             return q.d <= NEAR ? q.s - from : null;
         };
+        // 勾配[‰]。進む向きで上りが正
+        const grades = [];
+        for (let s = from; heights && s < to - 0.5; s += GRADE_STEP) {
+            const end = Math.min(to, s + GRADE_STEP);
+            const [a, b] = [heights(m.point(s)), heights(m.point(end))];
+            if (a !== null && b !== null) grades.push([s - from, end - from, ((b - a) / (end - s)) * 1000]);
+        }
         return {
+            grades,
             locateCheck,
             length: to - from,
             pieces,
             kilometer: (s) => tracks.get(id) && kilometerAt(tracks.get(id), m.point(from + s)),
         };
     }
-    return { trackOnPath };
+    return { trackOnPath, graded: !!heights };
 }
 
 /** 場面の通り道の先で、停止させる信号機が受け持つ最初の軌道回路 */

@@ -7,8 +7,11 @@ const { findLua } = require("../find_lua");
 const { readPlan } = require("./plan");
 const { buildScenes } = require("./scenes");
 const { createGeometry, layout, steps, STOP_MAX } = require("./profile");
-const { brakingDistance, requiredDecel } = require("./braking");
+const { requiredDecel, gradedDistance, stopRun } = require("./braking");
 const { formatKilometer } = require("../diagram/mileage");
+
+const APPROACH = 3000; // 停止限界の手前、この距離[m]から走らせる
+const pick = ({ over, limitSpeed }) => ({ over, limitSpeed });
 
 const ROOT = path.join(__dirname, "..", "..");
 
@@ -53,9 +56,24 @@ function analyze({ project, signals, db, free, decel }) {
     const silent = new Map();
     for (const name of new Set(closed.map((c) => c.signal))) notes.add(`${name} は、列車が発点にいても開かない場面があります(その場面の値は、停止の場合のものです)`);
 
+    const approaches = new Map();
+    // 通り道の勾配を、位置 at を 0 にして並べる
+    const gradesFrom = (route, at, lo, hi) => {
+        const out = [];
+        for (const t of route) for (const [a, b, g] of t.grades) {
+            const [from, to, v] = [Math.round(t.start + a - at), Math.round(t.start + b - at), Math.round(g)];
+            if (to <= lo || from >= hi || !v) continue;
+            const last = out.at(-1);
+            if (last && last[2] === v && last[1] === from) last[1] = to;
+            else out.push([from, to, v]);
+        }
+        return out;
+    };
+
     const add = (scene, row, at, list, route) => {
-        const need = brakingDistance(row.v0, row.v1, free, decel);
-        const full = { ...row, need, margin: row.available - need, required: requiredDecel(row.v0, row.v1, free, row.available), stop: scene.stop, route: scene.signals.join(" → ") };
+        const grades = gradesFrom(route, at, 0, 3000);
+        const need = gradedDistance(row.v0, row.v1, free, decel, grades);
+        const full = { ...row, need, margin: row.available - need, required: requiredDecel(row.v0, row.v1, free, row.available), grades, stop: scene.stop, route: scene.signals.join(" → ") };
         // 同じ境界と速度の組は、使える距離がいちばん短い場面を残す
         const key = [full.direction, full.kind, full.track, full.sub, full.v0, full.v1].join("|");
         const old = rows.get(key);
@@ -86,6 +104,20 @@ function analyze({ project, signals, db, free, decel }) {
             silent.set(key, Math.max(silent.get(key) ?? 0, m.length));
         }
         const list = profile.steps;
+        const last = list.at(-1);
+        // 停止へ向かう通り道。停止させる信号機があるか、終端で停止の値が出るもの
+        if (last && (scene.stop || last.h0 === 0)) {
+            const stop = scene.stop ?? "(通り道の終わり)";
+            const rel = (v) => Math.round(v - profile.end);
+            const steps = list.filter((s) => rel(s.to) > -APPROACH).map((s) => [Math.max(-APPROACH, rel(s.from)), rel(s.to), s.h0]);
+            const grades = gradesFrom(route, profile.end, -APPROACH, APPROACH);
+            const track = route.at(-1).id;
+            const key = JSON.stringify([direction, stop, track, steps, grades]);
+            if (!approaches.has(key)) approaches.set(key, {
+                direction, stop, track, steps, grades, route: scene.signals.join(" → "),
+                tracks: route.map((t) => [rel(t.start), rel(t.start + t.length), t.id]).filter((t) => t[1] > -APPROACH),
+            });
+        }
         list.forEach((s, i) => {
             const before = list[i - 1];
             if (!before || s.h0 >= before.h0) return;
@@ -96,7 +128,6 @@ function analyze({ project, signals, db, free, decel }) {
                 available: (lower ? lower.from : profile.end) - s.from, toLimit: profile.end - s.from,
             }, s.from, list, route);
         });
-        const last = list.at(-1);
         if (last && last.h0 > 0 && scene.stop) unguarded.set(`${scene.stop}|${last.track}|${last.h0}`, { stop: scene.stop, track: last.track, sub: last.sub, h0: last.h0, route: scene.signals.join(" → ") });
 
         // 照査点。越えた速度がしきい値以上なら、停止の値になる
@@ -128,6 +159,8 @@ function analyze({ project, signals, db, free, decel }) {
         rows: [...rows.values()].sort((a, b) => a.margin - b.margin || String(order(a)).localeCompare(String(order(b)))),
         notes: [...notes],
         unguarded: [...unguarded.values()],
+        approaches: [...approaches.values()].map((a) => ({ ...a, ...pick(stopRun(a, free, decel)) })),
+        graded: geometry.graded,
         scenes: scenes.length,
         free, decel,
     };
