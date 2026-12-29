@@ -26,8 +26,8 @@ function render() {
     }
     for (const el of $("[data-switch]", map)) {
         const k = value(`switch.${el.dataset.switch}.k`);
-        if (el.dataset.leg) el.classList.toggle("closed", k === 0 || k === (el.dataset.leg === "normal" ? 2 : 1));
-        else el.classList.toggle("unknown", k === 0);
+        // 開通方向が分からないときは、どちらも切らずに描く。異常の表示にはしない
+        if (el.dataset.leg) el.classList.toggle("closed", k === (el.dataset.leg === "normal" ? 2 : 1));
     }
     for (const el of $("[data-lever]", map)) {
         const levers = el.dataset.lever.split(" ");
