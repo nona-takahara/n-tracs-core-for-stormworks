@@ -263,7 +263,8 @@ for (const e of elements) {
             see(e.x + textWidth(e.name, 30) / 2, e.y);
         }
         // ホームに「ホーム」の文字は入れない
-        for (const part of draw(e).filter((p) => !(e.type === "platform" && p.svg.startsWith("<text")))) {
+        // 駅名の下線は図面の文字の幅で引かれているので、画面では CSS で引く
+        for (const part of draw(e).filter((p) => !(e.type === "platform" && p.svg.startsWith("<text")) && !(e.type === "stationName" && p.svg.startsWith("<polyline")))) {
             see(part.x0, part.y0);
             see(part.x1, part.y1);
             layers[Math.min(part.layer, 2)].push(`<g class="still ${e.type}">${part.svg}</g>`);
