@@ -237,7 +237,7 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
         }
         const [left, right] = [best[0] + (p.crossing === "left" ? CROSSING_GAP + 6 : 0), best[1] - (p.crossing === "right" ? CROSSING_GAP + 6 : 0)];
         const width = Math.min(right - left, PLATFORM_WIDTH);
-        if (width < PLATFORM_MIN) {
+        if (width < PLATFORM_MIN && tracks) {
             at.warnings.push(`${p.track} と ${p.opposite} のホームは、信号機の間に入りません。diagram.toml の [[adjust]] で軌道回路の width を広げてください`);
         }
         const middle = (left + right) / 2;
