@@ -38,6 +38,16 @@ SYMBOLS = {
 }
 
 
+# 数字は SW-JNPS の 2x4 フォント(Asme Nanaha さん)。2 は Nona の指定で右上の1ドットを削ってある。R・L・Z は Nona の指定
+GLYPHS = {
+    "0": ["##", "#.", "#.", "##"], "1": [".#", ".#", ".#", ".#"], "2": ["#.", ".#", "#.", "##"],
+    "3": ["##", ".#", ".#", "##"], "4": [".#", "#.", "##", ".#"], "5": ["##", "#.", ".#", "##"],
+    "6": ["##", "#.", "##", "##"], "7": ["##", ".#", ".#", ".#"], "8": ["##", "##", "##", "##"],
+    "9": ["##", "##", ".#", "##"],
+    "R": ["##.", "#.#", "##.", "#.#"], "L": ["#..", "#..", "#..", "###"], "Z": ["###", "..#", "#..", "###"],
+}
+
+
 def symbol_of(arms):
     """1本の柱に付く信号機の組から、使う図記号を選ぶ"""
     lamps = sum(a["type"] == "lamp" for a in arms)
@@ -202,9 +212,12 @@ font = ImageFont.truetype(FONT, FONT_SIZE)
 
 
 def label(x, y, text):
-    """名前の場所。前の原稿にならい、字の代わりに1字=1本の縦棒で描く"""
-    for w in widths(text):
-        d.rectangle([x, y, x + w - 1, y + 3], fill=WHITE)
+    """名前を、2x4の数字と3x4の英字で書く"""
+    for c, w in zip(text, widths(text)):
+        for j, row in enumerate(GLYPHS[c]):
+            for i, dot in enumerate(row):
+                if dot == "#":
+                    d.point((x + i, y + j), fill=WHITE)
         x += w + 1
 
 
