@@ -810,18 +810,21 @@ for k, art in enumerate((ARROW, [row[::-1] for row in ARROW])):
                 d.point((ax + 12 * k + i, ay + j), fill=GRAY)
 
 # ---- ARC要求の窓: 進行方向を指す三角+四角の中に、運行番号2桁。状態は地の色で表す(消灯は灰) ----
-def arc_window(draw, x, y, right, color, number="00"):
-    """左上が (x, y) の 11x6 の窓。四角は 8x6、三角は 3x6"""
+def arc_window(draw, x, y, right, color, number=None):
+    """左上が (x, y) の 11x6 の窓。四角は 8x6、三角は 3x6。number がなければ(要求なし)、枠だけにする。
+    塗りつぶすと、同じ灰色のホームと紛らわしいため"""
     box = x if right else x + 3
-    draw.rectangle([box, y, box + 7, y + 5], fill=color)
-    for k in range(3):
-        col = box + 8 + k if right else box - 1 - k
-        draw.line([(col, y + k), (col, y + 5 - k)], fill=color)
+    shape = {(box + i, y + j) for i in range(8) for j in range(6)}
+    shape |= {(box + 8 + k if right else box - 1 - k, y + j) for k in range(3) for j in range(k, 6 - k)}
+    if number is None:
+        shape = {(i, j) for i, j in shape if not {(i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)} <= shape}
+    for dot in shape:
+        draw.point(dot, fill=color)
     cx = box + 1
-    for c in number:
+    for c in number or "":
         for j, row in enumerate(GLYPHS[c]):
-            for i, dot in enumerate(row):
-                if dot == "#":
+            for i, bit in enumerate(row):
+                if bit == "#":
                     draw.point((cx + i + (1 if len(row) < 2 else 0), y + 1 + j), fill=(0, 0, 0))
         cx += 3
 
