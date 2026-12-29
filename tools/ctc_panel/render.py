@@ -7,8 +7,9 @@ WHITE, GRAY, GREEN, ORANGE = (255, 255, 255), (89, 89, 89), (0, 255, 0), (255, 1
 FONT = os.environ.get("CTC_FONT", "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc")
 FONT_SIZE = int(os.environ.get("CTC_FONT_SIZE", "10"))
 HEIGHT = 96                 # 原稿の高さ。前の原稿と同じ
-LANE_Y = [23, 38, 52, 66, 78]   # 上から順の、線の高さ
-MIN_GAP, MARGIN = 9, 16     # 境界どうしの最小間隔と、左右の余白
+LANE_Y = [22, 36, 53, 66, 78]   # 上から順の、線の高さ
+WIDTH = 960                 # 原稿の幅。160 の倍数
+MIN_GAP, MARGIN = 8, 8
 
 HEADS = {
     "lamp": ["..###..", ".#...#.", "#.....#", "#.....#", "#.....#", ".#...#.", "..###.."],
@@ -62,16 +63,40 @@ py = lambda y: LANE_Y[lane(y)]
 
 # ---- 信号機1基が占める場所(柱の x を0とした左右と、上下) ----
 for m in masts:
-    cy = py(m["y"]) + (-6 if m["direction"] == "right" else 6)
+    # ふつうは右行きを線の上、左行きを線の下に描く。そちら側を斜めの線が通る場所では、反対側に描く
+    side = -1 if m["direction"] == "right" else 1
+    for r in rails:
+        for a, b in zip(r["points"], r["points"][1:]):
+            other = [q["y"] for q in (a, b) if abs(q["y"] - m["y"]) > 1]
+            if (a["y"] != b["y"] and min(a["x"], b["x"]) < m["x"] < max(a["x"], b["x"]) and other
+                    and min(a["y"], b["y"]) - 1 <= m["y"] <= max(a["y"], b["y"]) + 1
+                    and (other[0] - m["y"]) * side > 0):
+                side = -1 if m["direction"] != "right" else 1
+    # 反対側の同じ場所に別の信号機があれば、動かさない
+    if side != (-1 if m["direction"] == "right" else 1) and any(
+            o is not m and round(o["x"]) == round(m["x"]) and o["y"] == m["y"] and (-1 if o["direction"] == "right" else 1) == side
+            for o in masts):
+        side = -side
+    m["side"] = side
+    cy = py(m["y"]) + 6 * side
     m["cy"] = cy
     w = m["width"]
     m["span"] = (0, w) if m["direction"] == "right" else (-w, 0)
     top, bottom = cy - 3, cy + 3
     if m["auto"]:
-        top, bottom = (cy - 8, bottom) if m["direction"] == "right" else (top, cy + 8)
+        top, bottom = (cy - 8, bottom) if side < 0 else (top, cy + 8)
     elif len(m["rows"]) > 1:
         top, bottom = cy - 4, cy + 4
     m["v"] = (top, bottom)
+
+# 同じ柱の位置で、となりの線の信号機と向かい合って重なるときは、下の線の方を線の下へ逃がす
+for a in masts:
+    for b in masts:
+        if (round(a["x"]) == round(b["x"]) and py(a["y"]) < py(b["y"]) and a["side"] > 0 > b["side"]
+                and a["v"][1] >= b["v"][0] and not any(
+                    o is not b and round(o["x"]) == round(b["x"]) and o["y"] == b["y"] and o["side"] > 0 for o in masts)):
+            d_y = 12
+            b["side"], b["cy"], b["v"] = 1, b["cy"] + d_y, (b["v"][0] + d_y, b["v"][1] + d_y)
 
 # ---- 横方向: 図の x を、記号がぶつからない画素の x に直す ----
 anchors = sorted({round(v, 1) for v in [p["x"] for r in rails for p in r["points"]]
@@ -115,7 +140,10 @@ def px(x):
     return X[-1]
 
 
-width = max(X) + MARGIN + 24
+if max(X) + 2 * MARGIN > WIDTH:
+    sys.exit(f"幅 {WIDTH} に入りません(いまの間隔では {max(X) + 2 * MARGIN})。MIN_GAP を小さくしてください")
+X = [x + (WIDTH - max(X) - MARGIN) // 2 for x in X]
+width = WIDTH
 window_top = HEIGHT - 9
 image = Image.new("RGB", (width, HEIGHT), (0, 0, 0))
 d = ImageDraw.Draw(image)
@@ -138,31 +166,69 @@ boxes = [(px(m["x"]) + m["span"][0], m["v"][0], px(m["x"]) + m["span"][1], m["v"
 boxed = lambda x, y: any(a - 1 <= x <= c + 1 and b <= y <= e for a, b, c, e in boxes)
 
 
-def diagonal(x0, y0, x1, y1):
+def offset(k, dy, run):
+    """斜めの線の、k 段目の画素が始まる横位置"""
+    return 2 * k if run == 2 * dy else k if run == dy else k // 2
+
+
+def separators(y):
+    """その高さの線の上にある、順番が入れ替わってはいけないもの(図の x, 画素の x)"""
+    own = [e["x"] for e in kinds("boundary") + kinds("point") if py(e["y"]) == y and abs(e["y"] - lanes[lane(e["y"])]) <= 1]
+    return [(x, px(x)) for x in own]
+
+
+def covered(x, y):
+    return any(a["y"] == b["y"] and py(a["y"]) == y and min(a["x"], b["x"]) < x < max(a["x"], b["x"])
+               for r in rails for a, b in zip(r["points"], r["points"][1:]))
+
+
+def disorder(path, y0, sy, dy, run, s0):
+    """分かれる点や交差する点が、境界や転てつ器を越えてずれる数。path は図の上の折れ線"""
+    bad = 0
+    for k in range(dy + 1):
+        y = y0 + sy * k
+        if y not in LANE_Y:
+            continue
+        for a, b in zip(path, path[1:]):
+            lo, hi = sorted((py(a["y"]), py(b["y"])))
+            if lo <= y <= hi:
+                ya, yb = lanes[lane(a["y"])], lanes[lane(b["y"])]
+                x = a["x"] + (b["x"] - a["x"]) * (lanes[LANE_Y.index(y)] - ya) / (yb - ya)
+                break
+        if 0 < k < dy and not covered(x, y):
+            continue
+        at = s0 + offset(k, dy, run)
+        bad += sum((sx < x - 1 and not sp < at) or (sx > x + 1 and not sp > at) for sx, sp in separators(y))
+    return bad
+
+
+def diagonal(x0, y0, x1, y1, path):
     """(x0,y0) から (x1,y1) へ。斜めは 1:1・2:1・1:2 だけで描き、余りは水平にする"""
     dx, dy, sy = x1 - x0, abs(y1 - y0), 1 if y1 > y0 else -1
-    run = 2 * dy if dx >= 2 * dy else dy if dx >= dy else (dy + 1) // 2
     at0 = any(abs(x0 - x) <= 1 and y0 == y for x, y in switches)
     at1 = any(abs(x1 - x) <= 1 and y1 == y for x, y in switches)
-    start = x0 if at0 and not at1 else x1 - run if at1 and not at0 else x0 + (dx - run) // 2
-    # 信号機の記号と名前にかかるなら、分かれる場所を水平方向にずらす
-    cost = lambda s0: (sum(boxed(s0 + (2 * k if run == 2 * dy else k if run == dy else k // 2), y0 + sy * k)
-                           for k in range(dy + 1)), abs(s0 - start))
-    start = min(range(x0, x1 - run + 1), key=cost)
+    spots = []
+    for run in (2 * dy, dy, (dy + 1) // 2):
+        if run > dx:
+            continue
+        start = x0 if at0 and not at1 else x1 - run if at1 and not at0 else x0 + (dx - run) // 2
+        for s0 in range(x0, x1 - run + 1):
+            hit = sum(boxed(s0 + offset(k, dy, run), y0 + sy * k) for k in range(dy + 1))
+            spots.append((disorder(path, y0, sy, dy, run, s0), hit, -run, abs(s0 - start), s0, run))
+    bad, _, _, _, start, run = min(spots)
+    if bad:
+        problems.append((x0, y0, x1, y1, bad))
     d.line([(x0, y0), (start, y0)], fill=WHITE)
     d.line([(start + run, y1), (x1, y1)], fill=WHITE)
     for k in range(dy + 1):
-        if run == 2 * dy:
-            d.line([(start + 2 * k, y0 + sy * k), (start + min(2 * k + 1, run), y0 + sy * k)], fill=WHITE)
-        elif run == dy:
-            d.point((start + k, y0 + sy * k), fill=WHITE)
-        else:
-            d.point((start + k // 2, y0 + sy * k), fill=WHITE)
-    return (start, y0), (start + run, y1)
+        left = start + offset(k, dy, run)
+        d.line([(left, y0 + sy * k), (min(left + (1 if run == 2 * dy else 0), start + run), y0 + sy * k)], fill=WHITE)
+    return (start, y0), (start + run, y1), run
 
 
+problems = []
 for r in rails:
-    pts = [(px(p["x"]), py(p["y"]), p["x"]) for p in r["points"]]
+    pts = [(px(p["x"]), py(p["y"]), p["x"], k) for k, p in enumerate(r["points"])]
     # 同じ向きに続く斜めは、1本にまとめる
     k = 1
     while k < len(pts) - 1:
@@ -176,16 +242,31 @@ for r in rails:
             d.line([a[:2], b[:2]], fill=WHITE)
             continue
         a, b = sorted((a, b))
-        slants.append((a[2], b[2], *diagonal(a[0], a[1], b[0], b[1])))
+        lo, hi = sorted((a[3], b[3]))
+        path = r["points"][lo:hi + 1]
+        start, end, run = diagonal(a[0], a[1], b[0], b[1], path)
+        ys = sorted((lanes[lane(path[0]["y"])], lanes[lane(path[-1]["y"])]))
+        slants.append((a[2], b[2], start, end, ys, run))
 
 for b in kinds("boundary"):
     x, y = px(b["x"]), py(b["y"])
-    if abs(b["y"] - lanes[lane(b["y"])]) > 1:      # 斜めの線の上の境界
-        for x0, x1, (sx, sy), (ex, ey) in slants:
-            if x0 < b["x"] < x1:
-                t = (b["x"] - x0) / (x1 - x0)
-                x, y = round(sx + (ex - sx) * t), round(sy + (ey - sy) * t)
-    d.line([(x, y - 1), (x, y + 1)], fill=WHITE)
+    if abs(b["y"] - lanes[lane(b["y"])]) <= 1:
+        d.line([(x, y - 1), (x, y + 1)], fill=WHITE)
+        continue
+    for x0, x1, (sx, sy0), (ex, ey), (top, bottom), run in slants:     # 斜めの線の上の境界は、線と交わる向きに描く
+        if x0 < b["x"] < x1 and top < b["y"] < bottom:
+            first = lanes[LANE_Y.index(sy0)]
+            last = lanes[LANE_Y.index(ey)]
+            y = round(sy0 + (ey - sy0) * (b["y"] - first) / (last - first))
+            dy, sy = abs(ey - sy0), 1 if ey > sy0 else -1
+            x = sx + offset(abs(y - sy0), dy, run)
+            if run == dy:
+                tick = [(x + 1, y - sy), (x + 2, y - 2 * sy), (x - 1, y + sy), (x - 2, y + 2 * sy)]
+            elif run > dy:
+                tick = [(x, y - 1), (x, y - 2), (x, y + 1), (x, y + 2)]
+            else:
+                tick = [(x - 2, y), (x - 1, y), (x + 1, y), (x + 2, y)]
+            d.point(tick, fill=WHITE)
 for e in kinds("circuitEnd"):
     x, y, s = px(e["x"]), py(e["y"]), 1 if e["side"] == "left" else -1
     d.line([(x, y - 2), (x, y + 2)], fill=WHITE)
@@ -211,7 +292,7 @@ for m in masts:
         cur += 1
     if m["auto"]:
         text = m["rows"][0]
-        label(x + s * 6 - label_width(text) // 2, cy - 8 if right else cy + 5, text)
+        label(x + s * 6 - label_width(text) // 2, cy - 8 if m["side"] < 0 else cy + 5, text)
         continue
     # 名前は2段まで。3つ以上は、前の原稿と同じように横に並べる
     offset = cur + 1
@@ -226,7 +307,7 @@ for m in masts:
 for p in kinds("point"):
     x, y = px(p["x"]), py(p["y"])
     up = p["reverse"]["y"] < 0          # 分かれる線が上にあれば、番号は下から先に試す
-    near = [q for _, _, a, b in slants for q in (a, b) if q[1] == y]
+    near = [q for _, _, a, b, *_ in slants for q in (a, b) if q[1] == y]
     if near:
         x = min(near, key=lambda q: abs(q[0] - x))[0]
     number = re.sub(r"\D", "", short(p["name"]))
@@ -280,5 +361,6 @@ missing = [i for t, i in data["items"] if (t.startswith("track") and i not in tr
            or (not t.startswith(("track", "arc")) and i not in drawn)]
 count = lambda pre: sum(1 for t, _ in data["items"] if t.startswith(pre))
 print(f"大きさ {image.width}x{image.height}")
+print("境界や転てつ器との順番が崩れた斜めの線:", problems or "なし")
 print(f"割り当て: 軌道回路 {count('track')}、信号機 {sum(count(k) for k in ('main', 'shunt', 'call_on', 'auto'))}、転てつ器 {count('switch')}、窓 {len(data['windows'])}")
 print("原稿にない項目:", "、".join(missing) or "なし")
