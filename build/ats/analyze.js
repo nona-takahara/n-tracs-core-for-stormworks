@@ -53,14 +53,20 @@ function analyze({ project, signals, db, free, decel }) {
     const silent = new Map();
     for (const name of new Set(closed.map((c) => c.signal))) notes.add(`${name} は、列車が発点にいても開かない場面があります(その場面の値は、停止の場合のものです)`);
 
-    const add = (scene, row) => {
+    const add = (scene, row, at, list, route) => {
         const need = brakingDistance(row.v0, row.v1, free, decel);
         const full = { ...row, need, margin: row.available - need, required: requiredDecel(row.v0, row.v1, free, row.available), stop: scene.stop, route: scene.signals.join(" → ") };
         // 同じ境界と速度の組は、使える距離がいちばん短い場面を残す
         const key = [full.direction, full.kind, full.track, full.sub, full.v0, full.v1].join("|");
         const old = rows.get(key);
         const count = (old?.scenes ?? 0) + 1;
-        rows.set(key, { ...(!old || full.available < old.available - 0.05 ? full : old), scenes: count });
+        const worst = !old || full.available < old.available - 0.05;
+        // 図に使う、この場面の値の段と軌道回路。位置は境界からの距離[m]
+        if (worst) full.chart = {
+            steps: list.map((s) => [Math.round(s.from - at), Math.round(s.to - at), s.h0]),
+            tracks: route.map((t) => [Math.round(t.start - at), Math.round(t.start + t.length - at), t.id]),
+        };
+        rows.set(key, { ...(worst ? full : old), scenes: count });
     };
 
     for (const scene of scenes) {
@@ -88,7 +94,7 @@ function analyze({ project, signals, db, free, decel }) {
                 direction, kind: s.h0 === 0 ? "停止" : "減速", track: s.track, sub: s.sub, km: s.km,
                 v0: before.h0, fromName: before.name, v1: s.h0, toName: s.name,
                 available: (lower ? lower.from : profile.end) - s.from, toLimit: profile.end - s.from,
-            });
+            }, s.from, list, route);
         });
         const last = list.at(-1);
         if (last && last.h0 > 0 && scene.stop) unguarded.set(`${scene.stop}|${last.track}|${last.h0}`, { stop: scene.stop, track: last.track, sub: last.sub, h0: last.h0, route: scene.signals.join(" → ") });
@@ -112,7 +118,7 @@ function analyze({ project, signals, db, free, decel }) {
                     direction, kind: `照査 ${check.name}(${check.over})`, track: t.id, sub: piece.sub, km: t.kilometer(local),
                     v0: now.h0, fromName: now.name, v1: 0, toName: after.name,
                     available: profile.end - at, toLimit: profile.end - at,
-                });
+                }, at, list, route);
             }
         }
     }
