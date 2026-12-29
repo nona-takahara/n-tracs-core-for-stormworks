@@ -209,7 +209,8 @@ const page = (title, body) => `<!DOCTYPE html>
  */
 function generateDiagram(source, signals, options = {}) {
     const { tracks = null, findRailEnd = null, facts = NO_FACTS, config = {}, station, from, to, maxWidth = Infinity, kilometers = true } = options;
-    const { title = "信号図面", above = [], adjust = [], clearance_distance: clearanceDistance = 4 } = config;
+    const { title = "信号図面", above = [], adjust = [], clearance_distance: clearanceDistance = 4, merge_shunts: mergeShunts = false } = config;
+    if (typeof mergeShunts !== "boolean") throw new Error("merge_shunts は true か false で書いてください");
     if (!(Number.isFinite(clearanceDistance) && clearanceDistance > 0)) throw new Error("clearance_distance は 0 より大きい数で書いてください");
     const topology = buildTopology(signals);
     if (topology.nodes.size === 0) throw new Error("signal.toml に、図にできる信号機がありません");
@@ -217,7 +218,7 @@ function generateDiagram(source, signals, options = {}) {
     const overrides = readOverrides(config, topology, signals);
     const equipment = readEquipment(config, topology, signals);
     const aspectsOf = aspectNamer(facts.aspects, readAspectNames(config.aspect));
-    const { heads, warnings: headWarnings } = buildHeads(signals, aspectsOf, equipment.signs);
+    const { heads, warnings: headWarnings } = buildHeads(signals, aspectsOf, equipment.signs, mergeShunts);
     const mileage = tracks && kilometers ? signalMileage(topology, tracks, signals, equipment.masts) : null;
     const clearance = tracks ? clearanceMarks(topology, tracks, signals, clearanceDistance) : { marks: [], warnings: [] };
     const warnings = [...topology.warnings, ...clearance.warnings, ...adjustments.warnings, ...overrides.warnings, ...equipment.warnings, ...headWarnings, ...(mileage?.warnings || [])];

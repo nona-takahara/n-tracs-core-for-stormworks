@@ -9,7 +9,7 @@
 //   trackStop  { x, y, side, sign }                車止め。sign なら車止標識も立てる
 //   point      { x, y, normal, reverse, name, known, dx, dy }  転てつ器。normal・reverse は、それぞれの線路の向き {x, y}
 //   trackName  { x, y, name, number }              軌道回路の名前と、番線の数字
-//   mast       { x, y, direction, l, arms }        1本の柱。arms は { offset, type: "lamp"|"shunt"|"sign", ... }
+//   mast       { x, y, direction, l, arms }        1本の柱。arms は { offset, type: "lamp"|"shunt"|"sign", ... }。trunk なら、主信号機の柱の途中に付く
 //   kilometer  { x, y, direction, from, to, text } キロ程の引き出し線。from・to は線路からの距離
 //   lever      { x, y, direction, name, opposite } 方向てこ。x は左端
 //   opening    { x, y, direction, name }           開通てこ。x は軌道回路の境界
@@ -28,12 +28,14 @@ const METRICS = {
     shuntOffset: 22, // 線路から、入換信号機の柱まで
     lampRow: 17,     // 腕どうしの間
     callOnRow: 24,   // 誘導信号機の付いた腕との間
+    lampRise: 12,    // 1本の柱から枝分かれする主信号機の、1段ぶんの高低差
+    nameRow: 12,     // 主信号機の柱の途中に付く入換信号機の、名前の1行
     mastGap: 20,     // 同じ境界に立つ、別の柱との間
     mastShift: 20,   // 柱の実際の位置が書かれているときに、図の上で動かす幅
     leader: 34,      // いちばん外の腕から、キロ程の横線まで
     platform: 26,    // ホームの高さ
     clearance: 15,   // 線路から、車両接触限界標識まで
-    leaving: 20,     // 図の範囲の外へ出る線を、コの字の先に描く長さ
+    leaving: 20,     // 図の範囲の外へ出る線を、境界の先に描く長さ
 };
 
 const FONT = 'IPAexGothic,"IPAexゴシック",IPAGothic,"IPAゴシック",sans-serif';
@@ -63,17 +65,23 @@ const S = Math.SQRT1_2;
 /** 円の中の線。立てた形では、水平が警戒、反時計回りに45度ずつ、注意・減速・進行。図では90度倒す */
 const ASPECT_LINES = { 警戒: [0, 1], 注意: [S, S], 減速: [1, 0], 進行: [S, -S] };
 
-/** 腕の長さ。柱から灯の中心まで */
-const lampAt = (arm) => 26 + (arm.indicator ? 7 : 0) + (arm.auto && arm.forecast ? 8 : 0);
+/**
+ * 腕の長さ。柱の根元から灯の中心まで。
+ * arm.base は、同じ柱の途中に付く入換信号機をよけて柱を伸ばす長さ、arm.rise は、枝分かれした主信号機の高低差
+ */
+const lampAt = (arm) => 26 + (arm.base || 0) + (arm.rise || 0) + (arm.indicator ? 7 : 0) + (arm.auto && arm.forecast ? 8 : 0);
 const quadrantAt = (arm) => (arm.callOn?.length ? 18 : 8) + (arm.indicator ? 7 : 0);
 /** 名前を書き始める位置。柱からの距離 */
 function nameAt(arm) {
+    if (arm.trunk) return 8;
     if (arm.type === "lamp") return lampAt(arm) + 11;
     if (arm.type === "shunt") return quadrantAt(arm) + 18;
     return arm.kind === "repeater" ? lampAt(arm) + 11 : 28;
 }
 /** 2つ目からの腕を分ける位置 */
-const forkAt = (arm) => (arm.type === "shunt" ? 4 : 9);
+const forkAt = (arm) => (arm.type === "shunt" ? 4 : 9 + (arm.base || 0));
+/** 入換信号機を途中に付ける柱を、伸ばす長さ */
+const baseFor = (shunt) => quadrantAt(shunt) + 6;
 /** 柱から先に占める長さ */
 const reachOf = (arm) => nameAt(arm) + Math.max(0, ...arm.names.map((n) => textWidth(n)));
 
@@ -107,7 +115,7 @@ function drawArm(arm, l, x, y, direction) {
     } else {
         const f = arm.type === "lamp" || arm.kind === "repeater" ? lampAt(arm) : 18;
         reach(f - (arm.indicator ? 15 : arm.type === "sign" && arm.kind !== "repeater" ? 6 : 8));
-        if (arm.auto) out.push(circle(...at(10, l - 3.5), 3));
+        if (arm.auto) out.push(circle(...at(10 + (arm.base || 0), l - 3.5), 3));
         if (arm.forecast) for (const d of [3.65, -3.65]) out.push(circle(...at(f - (arm.indicator ? 20 : 13), l + d), 3));
         if (arm.indicator) indicator(f - 15);
         const [cx, cy] = at(f, l);
@@ -125,6 +133,12 @@ function drawArm(arm, l, x, y, direction) {
             inner(6, [0, 1]);
             inner(6, [1, 0]);
         }
+    }
+    if (arm.trunk) {
+        // 柱の先に主信号機があるので、名前は記号の外側(線路と反対の側)に書く
+        const [nx, ny] = at(nameAt(arm), l + 10);
+        arm.names.forEach((n, i) => out.push(text(nx, right ? ny - (arm.names.length - 1 - i) * METRICS.nameRow : ny + 8 + i * METRICS.nameRow, n, right ? "start" : "end")));
+        return out;
     }
     const [nx, ny] = at(nameAt(arm), l);
     const first = ny + 4 - (arm.names.length - 1) * 6;
@@ -212,4 +226,4 @@ const LEVER = { width: 84, above: 18, below: 18 };
 
 const draw = (element) => SYMBOLS[element.type](element);
 
-module.exports = { draw, textWidth, esc, reachOf, METRICS, LEVER, STYLE, FONT };
+module.exports = { draw, textWidth, esc, reachOf, baseFor, METRICS, LEVER, STYLE, FONT };

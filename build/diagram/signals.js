@@ -35,9 +35,10 @@ function aspectNamer(facts, names) {
 
 /**
  * 図に描く1基ごとにまとめる。進路表示機は複数の進路を1基にし、誘導信号機は同じ進路の入換信号機に付ける。
+ * @param {boolean} mergeShunts 同じ位置に同じ向きで立つ入換信号機を、進路表示機の付いた1基にまとめるか
  * @returns {{ heads: object[], warnings: string[] }}
  */
-function buildHeads(signals, aspectsOf, signs) {
+function buildHeads(signals, aspectsOf, signs, mergeShunts = false) {
     const warnings = [];
     const heads = new Map();
     const indicators = new Map(signs.filter((s) => s.kind === "route_indicator").map((s) => [s.on, s]));
@@ -54,6 +55,20 @@ function buildHeads(signals, aspectsOf, signs) {
             absorbed.add(name);
         }
         if (absorbed.has(on)) throw new Error(`${on} が、2つの進路表示機に書かれています`);
+    }
+    if (mergeShunts) {
+        const written = new Set([...indicators].flatMap(([on, s]) => [on, ...(s.with || [])]));
+        const spots = new Map();
+        for (const [name, def] of Object.entries(signals)) {
+            if (def.opening_lever || def.auto || written.has(name) || kindOf(name, def) !== "shunt") continue;
+            const key = JSON.stringify([def.start, def.direction]);
+            spots.set(key, [...(spots.get(key) || []), name]);
+        }
+        for (const [on, ...rest] of spots.values()) {
+            if (rest.length === 0) continue;
+            indicators.set(on, { on, with: rest });
+            rest.forEach((name) => absorbed.add(name));
+        }
     }
     const callOns = [];
     for (const [name, def] of Object.entries(signals)) {

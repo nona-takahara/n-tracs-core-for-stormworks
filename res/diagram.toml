@@ -7,6 +7,9 @@ down = "right"
 # 車両接触限界標識を置く、線路の中心の間隔[m]
 clearance_distance = 4
 
+# 同じ位置に並ぶ入換信号機を、進路表示機の付いた1基にまとめる
+merge_shunts = true
+
 # 線の上下を入れ替えるときだけ書く。[aspect] より前に書くこと。例:
 # above = [["NMC2RT", "NMC1RT"]]
 
@@ -17,11 +20,27 @@ clearance_distance = 4
 3 = "減速"
 4 = "進行"
 
-# 進路表示機で1基にまとめる信号機
-[[sign]]
-kind = "route_indicator"
-on = "NHB11L"
-with = ["NHB12L", "NHB13L", "NHB14L"]
+# 1本の柱に付く信号機。高い順に書く
+[[shared_mast]]
+signals = ["NHB5L", "NHB4L"]
+
+[[shared_mast]]
+signals = ["NHB4R", "NHB11R"]
+
+[[shared_mast]]
+signals = ["NHB5R", "NHB12R"]
+
+[[shared_mast]]
+signals = ["TKM3R", "TKM11R"]
+
+[[shared_mast]]
+signals = ["SNH2L", "SNH13L"]
+
+[[shared_mast]]
+signals = ["SNH3R", "SNH11R"]
+
+[[shared_mast]]
+signals = ["SNH4R", "SNH12R"]
 
 # 転てつ器の A・B と、本線の太い線。自動で決めたものと違うときだけ書く。例:
 # [[switch]]

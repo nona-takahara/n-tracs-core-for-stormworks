@@ -59,6 +59,20 @@ function readEquipment(config, topology, signals) {
         if (!Number.isFinite(e.distance)) throw new Error(`${where} の distance は数で書いてください`);
         return lost([e.signal], isSignal);
     });
+    const seen = new Set();
+    const sharedMasts = read("shared_mast", ["signals"], ["signals"], (e, where) => {
+        names(e, "signals", where);
+        const missing = lost(e.signals, isSignal);
+        if (missing.length) return missing;
+        if (e.signals.length < 2) throw new Error(`${where} の signals には、2つ以上の信号機を書いてください`);
+        const spot = (id) => JSON.stringify([chainOf(signals[id])[0], signals[id].direction, Boolean(signals[id].auto)]);
+        for (const id of e.signals) {
+            if (spot(id) !== spot(e.signals[0])) throw new Error(`${where} の ${e.signals[0]} と ${id} は、同じ位置に同じ向きで立っていないので、1本の柱にできません`);
+            if (seen.has(id)) throw new Error(`${id} が、[[shared_mast]] に2回書かれています`);
+            seen.add(id);
+        }
+        return [];
+    });
     const crossings = read("crossing", ["name", "track", "at", "to"], ["name", "track", "at"], (e, where) => {
         text(e, "name", where), text(e, "track", where), ratio(e, "at", where);
         if (e.to !== undefined) text(e, "to", where);
@@ -92,7 +106,7 @@ function readEquipment(config, topology, signals) {
         if (e.kind === "repeater") names(e, "for", where);
         return missing;
     });
-    return { warnings, platforms, numbers, masts: new Map(masts.map((m) => [m.signal, m.distance])), crossings, signs };
+    return { warnings, platforms, numbers, masts: new Map(masts.map((m) => [m.signal, m.distance])), sharedMasts, crossings, signs };
 }
 
 module.exports = { readEquipment };

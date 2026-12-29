@@ -175,7 +175,7 @@ test("セグメントDBがあれば、転てつ器・交差・境目を実際の
         R3: route("right", "C", ["X"], "E"),
     };
     const { check, warnings, svg } = generateDiagram("", signals, { tracks });
-    assert.deepEqual(warnings, []);
+    assert.deepEqual(warnings.filter((w) => !w.includes("高さの順")), []);
     const at = Object.fromEntries(check.map((e) => [e.name, e]));
     const names = ["P の S1", "P と X の境目", "X の交差", "X と D の境目", "P と B の境目", "X と E の境目"];
     for (let i = 1; i < names.length; i++) assert.ok(at[names[i - 1]].x < at[names[i]].x, `${names[i - 1]} が ${names[i]} より左にありません`);
@@ -377,11 +377,12 @@ test("本番の図は、5駅の構内と4つの駅間で、すべての軌道回
     for (const [id, d] of Object.entries(signals)) if (d.auto) assert.ok(all.has(id), `${id} がありません`);
     // 駅の図には、進路ごとの行と、信号機がすべてある
     const own = (code) => Object.keys(signals).filter((id) => new RegExp(`^${code}\\d`).test(id)).map((id) => id.slice(3));
+    const merged = { NHB: [["11〜14L", ["11L", "12L", "13L", "14L"]]], TKM: [["13〜14R", ["13R", "14R"]], ["14〜15L", ["14L", "15L"]]], SNH: [["11〜12L", ["11L", "12L"]]] };
     for (const f of figures.slice(0, 5)) {
         const shown = names(f.svg);
         for (const id of own(f.id)) {
             assert.ok(f.rows.some((r) => r.number === id), `${f.id} の表に ${id} がありません`);
-            assert.ok(shown.has(id) || (f.id === "NHB" && /^1[1-4]L$/.test(id) && shown.has("11〜14L")), `${f.id} の図に ${id} がありません`);
+            assert.ok(shown.has(id) || merged[f.id]?.some(([group, ids]) => ids.includes(id) && shown.has(group)), `${f.id} の図に ${id} がありません`);
         }
     }
     for (const { id, svg } of figures) {
@@ -393,6 +394,45 @@ test("本番の図は、5駅の構内と4つの駅間で、すべての軌道回
             for (const b of list.slice(i + 1)) assert.ok(a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0, `${id} の ${a.name} と ${b.name} が重なります`);
         });
     }
+});
+
+test("図の範囲の切れ目は、軌道回路の終点の記号にしない", () => {
+    const { source, signals, config, facts } = production();
+    const { figures } = render.generateDiagram(source, signals, { config, facts });
+    const ends = (id) => figures.find((f) => f.id === id).elements.filter((e) => e.type === "circuitEnd").length;
+    // 終点の記号は、行き止まりの線だけに付く
+    assert.deepEqual(["NHB", "TKM", "NMC", "NHB-TKM"].map(ends), [3, 2, 2, 1]);
+});
+
+test("1本の柱に付く信号機を、書いた順の高さで描く", () => {
+    const signals = {
+        R1: route("right", "A", ["P"], "B", { S1: "normal" }), R2: route("right", "A", ["P"], "C", { S1: "reverse" }),
+        R11: { ...route("right", "A", ["P"], "B", { S1: "normal" }), kind: "shunt" }, R12: { ...route("right", "A", ["P"], "C", { S1: "reverse" }), kind: "shunt" },
+        L1: route("left", "B", ["P"], "A", { S1: "normal" }),
+    };
+    const make = (config) => render.generateDiagram("", signals, { config });
+    const masts = (config) => make(config).figures[0].elements.filter((e) => e.type === "mast" && e.direction === "right");
+    const arm = (list, name) => list.flatMap((m) => m.arms).find((a) => a.names[0] === name);
+
+    assert.match(make({}).warnings.join(), /R1・R2 .*高さの順が書かれていない|R2・R1 .*高さの順が書かれていない/);
+    assert.equal(masts({}).length, 2);
+    // 高低差を付けても、左右の並びは変わらない
+    const high = masts({ shared_mast: [{ signals: ["R2", "R1"] }] });
+    assert.ok(arm(high, "R2").rise > (arm(high, "R1").rise || 0));
+    assert.deepEqual(high[0].arms.map((a) => a.names[0]), masts({})[0].arms.map((a) => a.names[0]));
+    assert.doesNotMatch(make({ shared_mast: [{ signals: ["R2", "R1"] }] }).warnings.join(), /高さの順/);
+
+    // 入換信号機は、まとめてから、主信号機の柱の途中に付ける
+    assert.deepEqual(masts({ merge_shunts: true })[1].arms.map((a) => [a.names, a.indicator]), [[["R11〜12"], 2]]);
+    const [one, ...rest] = masts({ merge_shunts: true, shared_mast: [{ signals: ["R2", "R1", "R11"] }] });
+    assert.equal(rest.length, 0);
+    assert.ok(arm([one], "R11〜12").trunk && arm([one], "R1").base > 0 && arm([one], "R1").base === arm([one], "R2").base);
+
+    assert.throws(() => make({ shared_mast: [{ signals: ["R1", "L1"] }] }), /1本の柱にできません/);
+    assert.throws(() => make({ shared_mast: [{ signals: ["R1", "R11"] }, { signals: ["R2", "R11"] }] }), /2回書かれています/);
+    assert.throws(() => make({ shared_mast: [{ signals: ["R1", "R11", "R12"] }] }), /入換信号機は1基/);
+    assert.throws(() => make({ shared_mast: [{ signals: ["R11", "R1"] }] }), /主信号機より後/);
+    assert.throws(() => make({ merge_shunts: "yes" }), /true か false/);
 });
 
 test("本番の連動表に、方向てこ・総括・過走・2動を書く", () => {
