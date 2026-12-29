@@ -135,7 +135,11 @@ function addMast(e) {
     for (const arm of arms) {
         const shunt = arm.type === "shunt";
         const size = arm.auto ? "block" : "home";
-        const head = shunt ? (arm.trunk ? 18 : 22) : (trunk ? 50 : 28);
+        // 入換信号機の柱と記号の間には、連動図表の図記号と同じ順で、誘導信号機、進路表示機が並ぶ
+        const callOnAt = shunt && arm.callOn.length ? 11 : 0;
+        const indicatorAt = shunt && arm.indicator ? (callOnAt ? 29 : 17) : 0;
+        const head = shunt ? (indicatorAt ? indicatorAt + 20 : callOnAt ? 26 : arm.trunk ? 18 : 22) : (trunk ? 50 : 28);
+        arm.head = head;
         const start = arm.l !== base ? 10 : 0;
         if (!arm.trunk) line([at_(start, arm.l), at_(head, arm.l)]);
         if (shunt) {
@@ -149,10 +153,14 @@ function addMast(e) {
             circle(head, arm.l, RADIUS[size], "head lamp", lever(arm.main));
             if (arm.auto) circle(head - RADIUS.block - 7, arm.l - side * 3, 2.5, "dot");
         }
-        if (arm.callOn.length) circle(shunt ? head + 17 : head - 21, arm.l, 5, "head callon", lever(arm.callOn));
-        if (shunt && arm.main.length > 1) {
+        if (arm.callOn.length) {
+            const f = shunt ? callOnAt : head - 21;
+            circle(f, arm.l, 6, "head callon", lever(arm.callOn));
+            circle(f, arm.l, 2.2, "dot");
+        }
+        if (indicatorAt) {
             // まとめた入換信号機の進路表示器。開通している進路の番号を出す
-            const [cx, cy] = at_(head + (arm.callOn.length ? 36 : 22), arm.l);
+            const [cx, cy] = at_(indicatorAt, arm.l);
             see(...zoom(cx - 11, cy - 11));
             see(...zoom(cx + 11, cy + 11));
             symbols_.push(`<rect class="indicator" x="${n(cx - 11)}" y="${n(cy - 11)}" width="22" height="22"/>`);
@@ -176,7 +184,7 @@ function addMast(e) {
     const spots = labels.map((_, i) => [nx, above ? ny - radius * ZOOM - 7 - i * LINE : ny + radius * ZOOM + 24 + i * LINE]);
     // となりの線の信号機の名前と重なる1行の名前は、記号の先へ寄せる(CTC ビークル版と同じ)
     if (labels.length === 1 && hits(boxOf(...spots[0], short(labels[0]), anchor))) {
-        const [x, y] = zoom(...at_(Math.max(...arms.map((a) => (a.type === "shunt" ? 22 : 45))) + 13, base));
+        const [x, y] = zoom(...at_(Math.max(...arms.map((a) => (a.type === "shunt" ? a.head : 45))) + 13, base));
         spots[0] = [x, y + 9];
     }
     labels.forEach((label, i) => {
