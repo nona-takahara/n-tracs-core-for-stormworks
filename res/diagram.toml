@@ -92,23 +92,23 @@ width = 150
 
 [[adjust]]
 track = "NHB5LT"
-width = 150
+width = 270
 
 [[adjust]]
 track = "TKM1RT"
-width = 150
+width = 220
 
 [[adjust]]
 track = "TKM2T"
-width = 150
+width = 220
 
 [[adjust]]
 track = "SNH1RT"
-width = 150
+width = 220
 
 [[adjust]]
 track = "SNH4LT"
-width = 150
+width = 220
 
 [[adjust]]
 track = "NMC2RT"
@@ -117,6 +117,141 @@ width = 150
 [[adjust]]
 track = "NMC1RT"
 width = 150
+
+# ホームと主な踏切道。opposite は反対側の線の外側にも同じ位置の箱を描き、crossing は箱の端に踏切を描く。
+# wrap は行き止まりの軌道回路を回り込み、both_sides はその軌道回路の両側に箱を描く
+# 堀戸町
+[[platform]]
+track = "HLT1LT"
+from = 0.3
+to = 0.75
+side = "above"
+
+# 北港
+[[platform]]
+track = "NHB5LT"
+from = 0.3
+to = 0.75
+side = "above"
+wrap = "NHB4LT"
+
+# 赤土
+[[platform]]
+track = "NHB_TKM3T"
+side = "above"
+opposite = "TKM_NHB3T"
+crossing = "right"
+
+# 高見が丘
+[[platform]]
+track = "TKM1RT"
+side = "above"
+opposite = "TKM2T"
+
+# 尾根留
+[[platform]]
+track = "TKM_SGN3T"
+side = "above"
+opposite = "SGN_TKM3T"
+crossing = "left"
+
+# 大熊
+[[platform]]
+track = "TKM_SGN1T"
+side = "above"
+opposite = "SGN_TKM4T"
+crossing = "left"
+
+# 鏡が池
+[[platform]]
+track = "SGN_SNH3T"
+side = "above"
+opposite = "SNH_SGN3T"
+crossing = "right"
+
+# 潮凪浜
+[[platform]]
+track = "SNH1RT"
+side = "above"
+opposite = "SNH4LT"
+crossing = "right"
+
+# 南江街道
+[[platform]]
+track = "SNH_NMC2T"
+side = "above"
+opposite = "NMC_SNH3T"
+crossing = "left"
+
+# 南江町
+[[platform]]
+track = "NMC1RT"
+from = 0.3
+to = 0.75
+side = "above"
+wrap = "NMC1RT"
+both_sides = true
+
+# 潮凪浜の21A号と4Lの間の踏切
+[[crossing]]
+track = "SNH21AT"
+at = 0.78
+to = "SNH21BT"
+
+[[track_end]]
+track = "NHB4LT"
+stop = "beyond"
+sign = true
+
+[[track_end]]
+track = "NMC1RT"
+stop = "at"
+sign = true
+
+[[track_end]]
+track = "NMC2RT"
+stop = "at"
+sign = true
+
+[[adjust]]
+track = "NHB_TKM3T"
+width = 320
+
+[[adjust]]
+track = "TKM_NHB3T"
+width = 320
+
+[[adjust]]
+track = "TKM_SGN3T"
+width = 320
+
+[[adjust]]
+track = "SGN_TKM3T"
+width = 320
+
+[[adjust]]
+track = "TKM_SGN1T"
+width = 320
+
+[[adjust]]
+track = "SGN_TKM4T"
+width = 320
+
+[[adjust]]
+track = "SGN_SNH3T"
+width = 320
+
+[[adjust]]
+track = "SNH_SGN3T"
+width = 320
+
+[[adjust]]
+track = "SNH_NMC2T"
+width = 320
+
+[[adjust]]
+track = "NMC_SNH3T"
+width = 320
 
 # 手動補正。自動の配置で足りない所だけを書く。例:
 # [[adjust]]

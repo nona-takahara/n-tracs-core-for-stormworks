@@ -202,6 +202,19 @@ to_track = "NHB4LT" # 右の端が別の軌道回路にあるときだけ書く
 to = 0.9
 side = "below"      # 線路の上側なら "above"
 
+[[platform]]        # 上下線の外側に、同じ左右の位置の箱を描く
+track = "NHB_TKM3T"
+side = "above"      # もう一方の箱は、opposite の線の逆の側
+opposite = "TKM_NHB3T"
+crossing = "right"  # 箱の右端に踏切道を描く。"left" なら左端
+
+[[platform]]        # 行き止まりの軌道回路を回り込む L 字
+track = "NHB5LT"
+from = 0.3
+to = 0.75
+side = "above"
+wrap = "NHB4LT"
+
 [[track_number]]
 track = "NHB4LT"
 number = "1"
@@ -210,6 +223,12 @@ number = "1"
 signal = "NHB2R"
 distance = -12.5    # 境界から柱までの距離[m]。進行方向が正
 ```
+
+`opposite` を書くホームは、2本の線が並ぶ範囲のうち、信号機がなくいちばん広く空く所に置くので、`from` と `to` は省けます。入らないときは知らせるので、`[[adjust]]` で軌道回路の幅を広げてください。
+
+`wrap` のホームは、その行き止まりの先(車止めを書いていれば車止めの先)まで延びます。`from`・`to` のうち、行き止まりの側の値は使いません。`both_sides = true` も書くと、`wrap` の軌道回路の両側に箱を置いて、行き止まりの先でつなぐ(コの字)ようになります。
+
+踏切の `[[crossing]]` は、`name` を省くと名前を書きません。
 
 `[[mast]]` を書くと、柱をその向きへ少し動かして描き、柱の場所のキロ程を書きます。図の上だけで動かしたいときは、次の節の `[[adjust]]` を使います。こちらは、キロ程が境界の値のまま変わりません。
 

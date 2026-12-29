@@ -9,6 +9,12 @@ const { formatKilometer } = require("./mileage");
 const CLEAR = 6; // 信号機の名前の先に空ける幅
 const SLANT_LIMIT = 190; // 斜めの線を信号機から離すために広げる、段の間の上限
 const CLEARANCE_GAP = 22; // 車両接触限界標識を置く所の、線の間の最小の高さ
+const WRAP_WIDTH = 24; // ホームが行き止まりを回り込む部分の幅
+const STOP_CLEAR = 22; // 車止標識を避けて空ける幅
+const CROSSING_GAP = 10; // ホームの端から踏切まで
+const SIGNAL_HEIGHT = 20; // これより高いものは、信号機や転てつ器として避ける
+const PLATFORM_WIDTH = 130; // 両側の線に置くホームの箱の幅
+const PLATFORM_MIN = 50;
 const outside = { left: "right", right: "left" };
 
 /**
@@ -217,14 +223,59 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
         const blocked = tallest(boxes[own][up ? "up" : "down"], x - 5, x + 5) > 26;
         reserve(blocked ? other : own, blocked ? !up : up, x, x, METRICS.clearance + 9);
     }
-    const platforms = equipment.platforms.filter((p) => drawn(p.track) && drawn(p.to_track ?? p.track)).map((p) => {
-        const [x0, x1] = [along(p.track, p.from), along(p.to_track ?? p.track, p.to)].sort((a, b) => a - b);
+    /** 両側の線に箱を置くホームの左右の位置。2本の線が並ぶ範囲のうち、信号機がなく、いちばん広く空く所にする */
+    function clearSpan(p, x0, x1) {
+        const lo = Math.max(x0, endX(p.opposite, "left"));
+        const hi = Math.min(x1, endX(p.opposite, "right"));
+        const taken = [p.track, p.opposite].flatMap((id) => [...boxes[laneOf(id)].up, ...boxes[laneOf(id)].down])
+            .filter((b) => b.h > SIGNAL_HEIGHT && b.x0 < hi && b.x1 > lo).sort((a, b) => a.x0 - b.x0);
+        let best = [lo, lo];
+        let from = lo;
+        for (const b of [...taken, { x0: hi, x1: hi }]) {
+            if (b.x0 - from > best[1] - best[0]) best = [from, b.x0];
+            from = Math.max(from, b.x1);
+        }
+        const [left, right] = [best[0] + (p.crossing === "left" ? CROSSING_GAP + 6 : 0), best[1] - (p.crossing === "right" ? CROSSING_GAP + 6 : 0)];
+        const width = Math.min(right - left, PLATFORM_WIDTH);
+        if (width < PLATFORM_MIN) {
+            at.warnings.push(`${p.track} と ${p.opposite} のホームは、信号機の間に入りません。diagram.toml の [[adjust]] で軌道回路の width を広げてください`);
+        }
+        const middle = (left + right) / 2;
+        const half = Math.max(width, PLATFORM_MIN) / 2;
+        return [middle - half, middle + half];
+    }
+    const platforms = equipment.platforms.filter((p) => [p.track, p.to_track, p.opposite, p.wrap].every((id) => id === undefined || drawn(id))).map((p) => {
+        let [x0, x1] = [along(p.track, p.from), along(p.to_track ?? p.track, p.to)].sort((a, b) => a - b);
+        // 行き止まりの軌道回路を回り込むホームは、車止めの先まで延ばす
+        let wrap = null;
+        if (p.opposite !== undefined) [x0, x1] = clearSpan(p, x0, x1);
+        if (p.wrap !== undefined) {
+            const side = nodes.get(p.wrap).left.size === 0 ? "left" : "right";
+            const d = side === "left" ? -1 : 1;
+            const stop = overrides.trackEnd(p.wrap);
+            const edge = stop ? stopX(endX(p.wrap, side), side, stop) : endX(p.wrap, side);
+            const near = edge + d * (stop?.sign ? STOP_CLEAR : 8);
+            const far = near + d * WRAP_WIDTH;
+            wrap = { side, near, far, track: p.wrap };
+            [x0, x1] = side === "left" ? [far, x1] : [x0, far];
+        }
         const up = p.side === "above";
         const lane = laneOf(p.track);
         const near = tallest(boxes[lane][up ? "up" : "down"], x0, x1);
-        return { x0, x1, up, lane, near };
+        const boxList = [{ lane, up, near }];
+        // 反対側の線の外側(または回り込んだ線の向こう側)の、同じ左右の位置に置く箱
+        const pair = p.opposite ?? (p.both_sides ? p.wrap : undefined);
+        if (pair !== undefined) {
+            const other = { lane: laneOf(pair), up: !up };
+            other.near = tallest(boxes[other.lane][other.up ? "up" : "down"], x0, x1);
+            boxList.push(other);
+        }
+        return { x0, x1, boxList, wrap, crossing: p.crossing, track: p.track, opposite: p.opposite };
     });
-    for (const p of platforms) reserve(p.lane, p.up, p.x0, p.x1, p.near + METRICS.platform + 8);
+    for (const p of platforms) {
+        for (const b of p.boxList) reserve(b.lane, b.up, p.x0, p.x1, b.near + METRICS.platform + 8);
+        if (p.wrap) for (const up of [true, false]) reserve(laneOf(p.wrap.track), up, Math.min(p.wrap.near, p.wrap.far), Math.max(p.wrap.near, p.wrap.far), METRICS.platform / 2 + 6);
+    }
 
     const elements = [];
     const railEnds = [];
@@ -436,12 +487,40 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
     for (const o of openings) put("opening", { x: o.x, y: y(o.track), direction: o.direction, name: o.name });
     for (const p of platforms) {
         // 線路の間にあれば、空いている高さの中央に置く
-        const next = p.up ? p.lane - 1 : p.lane + 1;
-        const other = tallest(boxes[next]?.[p.up ? "down" : "up"] ?? [], p.x0, p.x1);
-        const [own, d] = [laneY[p.lane], p.up ? -1 : 1];
-        const near = own + d * p.near;
-        const least = near + d * (METRICS.platform / 2 + 4);
-        put("platform", { x0: p.x0, x1: p.x1, y: other ? (near + laneY[next] - d * other) / 2 : least });
+        const centers = p.boxList.map((b) => {
+            const next = b.up ? b.lane - 1 : b.lane + 1;
+            const other = tallest(boxes[next]?.[b.up ? "down" : "up"] ?? [], p.x0, p.x1);
+            const [own, d] = [laneY[b.lane], b.up ? -1 : 1];
+            const near = own + d * b.near;
+            const least = near + d * (METRICS.platform / 2 + 4);
+            return other ? (near + laneY[next] - d * other) / 2 : least;
+        });
+        const half = METRICS.platform / 2;
+        if (!p.wrap) for (const c of centers) put("platform", { x0: p.x0, x1: p.x1, y: c });
+        else {
+            const line = y(p.wrap.track);
+            const [c, c2] = centers;
+            const { near, far } = p.wrap;
+            const inner = p.wrap.side === "left" ? p.x1 : p.x0;
+            let points;
+            if (c2 === undefined) {
+                // L字。箱から、行き止まりの線の高さまで延ばす
+                const end = c < line ? line + half : line - half;
+                const [edge, turn] = c < line ? [c - half, c + half] : [c + half, c - half];
+                points = [[far, edge], [inner, edge], [inner, turn], [near, turn], [near, end], [far, end]];
+            } else {
+                // コの字。線の両側の箱を、行き止まりの先でつなぐ
+                const [a, b] = [c, c2].sort((m, n) => m - n);
+                points = [[inner, a - half], [far, a - half], [far, b + half], [inner, b + half], [inner, b - half], [near, b - half], [near, a + half], [inner, a + half]];
+            }
+            const label = (near + inner) / 2;
+            put("platformShape", { points, labels: centers.map((cy) => [label, cy]) });
+        }
+        if (p.crossing) {
+            const x = p.crossing === "left" ? p.x0 - CROSSING_GAP : p.x1 + CROSSING_GAP;
+            const [top, bottom] = [y(p.track), y(p.opposite ?? p.track)].sort((a, b) => a - b);
+            put("roadCrossing", { x, top, bottom });
+        }
     }
     for (const s of equipment.signs) {
         if (s.kind === "clearance" && drawn(s.track)) put("clearance", { x: along(s.track, s.at), y: y(s.track) + (s.side === "above" ? -METRICS.clearance : METRICS.clearance) });
