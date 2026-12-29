@@ -1,5 +1,5 @@
 // 配線図(SVG)と、連動表を付けた HTML を書き出す。
-const { readHeadings, buildTopology, chainOf } = require("./topology");
+const { readHeadings, buildTopology } = require("./topology");
 const { readAdjustments, readOverrides } = require("./adjust");
 const { readStations, planSections, describeCuts, restrict, leftToRight } = require("./sections");
 const { readEquipment } = require("./equipment");
@@ -9,11 +9,10 @@ const { signalMileage } = require("./mileage");
 const { clearanceMarks } = require("./clearance");
 const { placeElements } = require("./place");
 const { interlockingRows, renderTable, TABLE_STYLE } = require("./interlocking");
-const { draw, esc, textWidth, LEVER, STYLE, FONT } = require("./symbols");
+const { draw, esc, LEVER, STYLE, FONT } = require("./symbols");
 
 const OVERLAP = 160;    // 段を折り返すとき、前後の段に重ねて描く幅
 const EDGE = 16;
-const STRIP_WIDTH = 2700; // 線路一覧略図を折り返す幅
 
 /** 同じ見出し(駅)の信号機が立つ、左右の範囲 */
 function stationSpans(stands, headings) {
@@ -169,26 +168,9 @@ function openingTracks(signals, topology) {
 /** 連動駅間の図に書く駅名。信号機のある駅と、diagram.toml の [[station]] の駅 */
 function stationLabels(topology, names, stations, given) {
     const label = (name, code) => `${name}駅${code ? `（${code}）` : ""}`;
-    const codes = [...stations.keys()].filter((code) => !given.some((g) => g.code === code));
-    const list = [...stations].filter(([code]) => codes.includes(code))
+    const list = [...stations].filter(([code]) => !given.some((g) => g.code === code))
         .map(([code, { name }]) => ({ name: label(name, code), tracks: [...topology.nodes.keys()].filter((id) => names.stationOf(id) === code) }));
-    return [...list.map((e, i) => ({ ...e, code: codes[i] })), ...given.map((g) => ({ name: label(g.name, g.code), tracks: [g.track], platform: g.track, code: g.code ?? null }))];
-}
-
-/** 線路一覧略図の駅の見出しに書く、キロ程と信号機の一覧 */
-function stationFacts(entry, code, { topology, signals, names, tracks, down }) {
-    const values = (entry.platform ? [entry.platform] : entry.tracks)
-        .flatMap((id) => (tracks.get(id)?.sections ?? []).flatMap((s) => [s.from, s.to])).filter((v) => v !== null);
-    const km = values.length ? ((Math.min(...values) + Math.max(...values)) / 2000).toFixed(3) : "";
-    const list = code === null ? [] : Object.entries(signals)
-        .filter(([name, def]) => !def.auto && !def.opening_lever && names.stationOf(name) === code && chainOf(def).length)
-        .map(([name, def]) => {
-            const kind = kindOf("", def);
-            const role = { shunt: "入換", call_on: "誘導", shunt_call_on: "入換用誘導" }[kind] ?? (names.between(chainOf(def)[0]) ? "場内" : "出発");
-            return [name.startsWith(code) ? name.slice(code.length) : name, `${def.direction === down ? "下り" : "上り"}${role}信号機`];
-        })
-        .sort((a, b) => parseInt(a[0], 10) - parseInt(b[0], 10) || a[0].localeCompare(b[0]));
-    return { km, list };
+    return [...list, ...given.map((g) => ({ name: label(g.name, g.code), tracks: [g.track], platform: g.track }))];
 }
 
 /** 図に描く方向てこ。駅の図では自駅のてこ、連動駅間の図では左の駅のてこを描く */
@@ -219,7 +201,7 @@ h1,h2,h3{font-weight:normal}h2{margin-top:32px}.scroll{overflow-x:auto}.data{bor
 .data th,.data td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}.data thead th{background:#eee}
 .range{font-size:12px;color:#555}.num{text-align:right}${TABLE_STYLE}
 @page{size:A3 landscape;margin:10mm}
-@media print{.strip .scroll svg{max-height:262mm}body{margin:0}.sheet{break-after:page}.sheet:last-child{break-after:auto}.scroll{overflow:visible}.scroll svg{display:block;max-width:100%;height:auto;margin:0 auto}h1,.sheet h2{margin:0 0 6px}.range{display:none}}
+@media print{body{margin:0}.sheet{break-after:page}.sheet:last-child{break-after:auto}.scroll{overflow:visible}.scroll svg{display:block;max-width:100%;height:auto;margin:0 auto}h1,.sheet h2{margin:0 0 6px}.range{display:none}}
 `;
 const page = (title, body) => `<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PAGE_STYLE}</style></head><body>${body}</body></html>
@@ -259,20 +241,13 @@ function generateDiagram(source, signals, options = {}) {
     const drawn = new Set();
     const railEnds = new Map();
     const isShunt = (def) => kindOf("", def) !== "main";
-    const sections = planSections(topology, stations, signals, isShunt, { station, from, to });
-    // 長さとキロ程が分かれば、全線を1本の帯にした線路一覧略図も作る
-    if (tracks && station === undefined && from === undefined && sections[0].id !== null) {
-        sections.push({ ends: order, stubs: new Set(), id: "line", title: "線路一覧略図", tracks: new Set(topology.nodes.keys()), signals: new Set(), cuts: [], strip: true });
-    }
-    const figures = sections.map((section) => {
+    const figures = planSections(topology, stations, signals, isShunt, { station, from, to }).map((section) => {
         const view = { ...names.view(section.station ?? null), openingTrack };
         const lettered = switchLetters(facts.switches.points, overrides, warnings);
         const drawing = placeElements(signals, restrict(topology, section.tracks, section.stubs), {
             tracks, findRailEnd, adjust: adjustments, overrides, isShunt, required: section.signals, heads, view, equipment, marks: clearance.marks,
             switchName: (sw, track) => view.short(sw) + lettered(sw, track), mileageOf: mileage?.of,
-            stationLabels: section.station ? [] : stationLabels(topology, names, stations, equipment.stations)
-                .map((e) => (section.strip ? { ...e, ...stationFacts(e, e.code, { topology, signals, names, tracks, down: config.down ?? "right" }) } : e)),
-            ...(section.strip ? { trackLabel: (id) => `(${view.short(id)}${tracks.has(id) ? ` ${Math.round(tracks.get(id).length)}` : ""})` } : {}),
+            stationLabels: section.station ? [] : stationLabels(topology, names, stations, equipment.stations),
         });
         warnings.push(...drawing.warnings);
         drawing.railEnds.forEach((e) => railEnds.set(e.track, e));
@@ -280,13 +255,12 @@ function generateDiagram(source, signals, options = {}) {
         const stationTracks = (code) => [...topology.nodes.keys()].filter((id) => names.stationOf(id) === code);
         const [left, right] = [section.ends[0], section.ends[section.ends.length - 1]];
         const directions = { left: towards(topology, names, left ? stationTracks(left) : [], "left"), right: towards(topology, names, right ? stationTracks(right) : [], "right") };
-        // 線路一覧略図は全線なので、方向てこと隣の駅の方面は描かない
-        const outer = section.strip ? [] : outerElements(drawing, leversFor(section, order, facts.switches, names, view, drawing), directions);
-        const picture = renderSvg(drawing, outer, headings, section.strip ? Math.min(maxWidth, STRIP_WIDTH) : maxWidth);
+        const outer = outerElements(drawing, leversFor(section, order, facts.switches, names, view, drawing), directions);
+        const picture = renderSvg(drawing, outer, headings, maxWidth);
         const rows = section.station ? interlockingRows(section.station, signals, names, view, facts.switches, aspectsOf) : null;
         const remarks = section.station ? view.remarks() : "";
         const range = describeCuts(section);
-        const sheet = `<section class="sheet${section.strip ? " strip" : ""}">${section.title ? `<h2>${esc(section.title)}</h2>` : ""}<div class="scroll">${picture.svg}</div>` +
+        const sheet = `<section class="sheet">${section.title ? `<h2>${esc(section.title)}</h2>` : ""}<div class="scroll">${picture.svg}</div>` +
             (range.length ? `<p class="range">図の範囲 — ${range.map(esc).join(" ／ ")}</p>` : "") +
             (rows ? `<h3 class="table-title">${esc(names.nameOf(section.station))}駅（${esc(section.station)}）連動表</h3>${renderTable(rows)}` : "") +
             (remarks ? `<p class="remarks">備考　${esc(remarks)}</p>` : "") + "</section>";

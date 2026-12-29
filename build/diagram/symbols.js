@@ -234,21 +234,9 @@ const SYMBOLS = {
         line(2, [[x - 6, top - 29], [x, top - 22], [x + 6, top - 29]]), line(2, [[x - 6, bottom + 29], [x, bottom + 22], [x + 6, bottom + 29]]),
         ...(name ? [text(x, bottom + 42, name)] : []),
     ],
-    stationName: ({ x, y, name, km, list }) => {
-        if (km === undefined) return [text(x, y, name, "middle", "station")];
-        // 線路一覧略図の見出し。駅名に下線を引いてキロ程を書き、その上に信号機の一覧を置く
-        const half = Math.max(textWidth(name, 14), 48) / 2;
-        const out = [text(x, y - 18, name, "middle", "station"), line(2, [[x - half, y - 13], [x + half, y - 13]]), text(x, y, km)];
-        const columns = list.length > 8 ? 2 : 1;
-        const rows = Math.ceil(list.length / columns);
-        const width = Math.max(0, ...list.map(([n]) => textWidth(n))) + 8 + Math.max(0, ...list.map(([, d]) => textWidth(d)));
-        const left = x - (width * columns + 20 * (columns - 1)) / 2;
-        list.forEach(([n, d], i) => {
-            const x0 = left + Math.floor(i / rows) * (width + 20);
-            const y0 = y - 42 - (rows - 1 - (i % rows)) * 13;
-            out.push(text(x0, y0, n, "start"), text(x0 + width, y0, d, "end"));
-        });
-        return out;
+    stationName: ({ x, y, name }) => {
+        const half = textWidth(name, 14) / 2;
+        return [text(x, y, name, "middle", "station"), line(2, [[x - half, y + 5], [x + half, y + 5]])];
     },
     toward: ({ x, y, name }) => {
         const w = textWidth(name);

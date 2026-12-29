@@ -25,11 +25,11 @@ const outside = { left: "right", right: "left" };
  *   mileageOf は、信号機の名前からキロ程を返す関数(なければ書かない)
  */
 function placeElements(allSignals, topology, options, markGaps = new Map()) {
-    const { tracks, findRailEnd, adjust, overrides, switchName, isShunt, required = new Set(), heads, view, equipment, mileageOf = null, marks = [], stationLabels = [], trackLabel = (id) => `(${view.short(id)})` } = options;
+    const { tracks, findRailEnd, adjust, overrides, switchName, isShunt, required = new Set(), heads, view, equipment, mileageOf = null, marks = [], stationLabels = [] } = options;
     const { nodes } = topology;
     const drawn = (id) => nodes.has(id) && !nodes.get(id).stub;
     const numbers = new Map(equipment.numbers.map((n) => [n.track, n.number]));
-    const nameWidth = (id) => textWidth(trackLabel(id)) + (numbers.has(id) ? 20 + textWidth(numbers.get(id)) : 0);
+    const nameWidth = (id) => textWidth(`(${view.short(id)})`) + (numbers.has(id) ? 20 + textWidth(numbers.get(id)) : 0);
     // 本線は、入換でない信号機の進路に入る軌道回路とする
     const mainTracks = new Set(Object.values(allSignals).filter((d) => !isShunt(d)).flatMap(chainOf));
     const isMainTrack = (id) => overrides.mainTrack(id) ?? mainTracks.has(id);
@@ -436,7 +436,7 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
 
         if (n.stub) return;
         const move = adjust.shift("track_label", id);
-        put("trackName", { x: at.nameX(id) + move.dx, y: ty + move.dy, name: trackLabel(id), number: numbers.get(id) });
+        put("trackName", { x: at.nameX(id) + move.dx, y: ty + move.dy, name: `(${view.short(id)})`, number: numbers.get(id) });
     });
 
     function putPoints(id, side, tree, depth) {
@@ -542,13 +542,13 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
         put("roadCrossing", { x: along(c.track, c.at), top, bottom, name: c.name });
     }
 
-    const stationNames = stationLabels.flatMap(({ name, tracks: ids, platform, ...info }) => {
+    const stationNames = stationLabels.flatMap(({ name, tracks: ids, platform }) => {
         const shown = ids.filter(drawn);
         if (shown.length === 0) return [];
         // ホームがあれば、その真ん中に書く
         const box = platform && platforms.find((p) => p.track === platform);
         const x = box ? (box.x0 + box.x1) / 2 : (Math.min(...shown.map((id) => endX(id, "left"))) + Math.max(...shown.map((id) => endX(id, "right")))) / 2;
-        return [{ x, name, ...info }];
+        return [{ x, name }];
     });
 
     // 車両接触限界標識。左右の位置は線形に合わせて決まっているので、2本の線の間で高さを選ぶ
