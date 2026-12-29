@@ -5,6 +5,7 @@ const { readStations, planSections, describeCuts, restrict, leftToRight } = requ
 const { readEquipment } = require("./equipment");
 const { kindOf, readAspectNames, aspectNamer, buildHeads } = require("./signals");
 const { makeNames, towards } = require("./names");
+const { lineChart } = require("./line_chart");
 const { signalMileage } = require("./mileage");
 const { clearanceMarks } = require("./clearance");
 const { placeElements } = require("./place");
@@ -266,6 +267,21 @@ function generateDiagram(source, signals, options = {}) {
             (remarks ? `<p class="remarks">備考　${esc(remarks)}</p>` : "") + "</section>";
         return { id: section.id, title: section.title, range, ...picture, elements: [...drawing.elements, ...outer], rows, remarks, sheet, check: drawing.check, html: page(section.title || title, sheet) };
     });
+    // キロ程が分かれば、全線の信号機の建植位置図も作る
+    if (mileage && station === undefined && from === undefined && to === undefined) {
+        // 駅の位置は、ホームを書いた軌道回路の真ん中。ホームがない駅は書かない
+        const at = new Map(equipment.stations.map((g) => [g.code ?? g.name, { name: g.code ? `${g.name}（${g.code}）` : g.name, track: g.track }]));
+        for (const [code, { name }] of stations) {
+            const platform = equipment.platforms.find((p) => names.stationOf(p.track) === code);
+            if (!at.has(code) && platform) at.set(code, { name: `${name}（${code}）`, track: platform.track });
+        }
+        const svg = lineChart({ signals, tracks, mileageOf: mileage.of, stations: [...at.values()], isShunt, names, down: config.down });
+        if (svg) {
+            const heading = "信号機建植位置図";
+            const sheet = `<section class="sheet"><h2>${heading}</h2><div class="scroll">${svg}</div><p class="range">信号機の位置はキロ程に比例させ、数字は次の信号機までの距離[km]です。入換信号機は描きません。</p></section>`;
+            figures.push({ id: "line", title: heading, range: [], svg, elements: [], rows: null, remarks: "", sheet, html: page(heading, sheet) });
+        }
+    }
     const left = [...topology.nodes.keys()].filter((id) => !drawn.has(id));
     if (left.length && from === undefined && station === undefined) warnings.push(`どの図にも入らない軌道回路があります: ${left.join("・")}`);
     if (from === undefined && station === undefined) {
