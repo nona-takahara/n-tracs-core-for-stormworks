@@ -857,23 +857,32 @@ for k, art in enumerate((ARROW, [row[::-1] for row in ARROW])):
                 d.point((ax + 12 * k + i, ay + j), fill=GRAY)
 
 # ---- ARC要求の窓: 進行方向を指す三角+四角の中に、運行番号2桁。状態は地の色で表す(消灯は灰) ----
+# 窓の運行番号の字体(3x4)。Nonaの指定
+WINDOW_DIGITS = {
+    "0": ["###", "#.#", "#.#", "###"], "1": ["..#", "..#", "..#", "..#"], "2": ["##.", "..#", ".#.", "###"],
+    "3": ["##.", "..#", "..#", "##."], "4": [".##", "#.#", "###", "..#"], "5": ["###", "#..", "..#", "##."],
+    "6": [".##", "#..", "###", "###"], "7": ["###", "..#", ".#.", "#.."], "8": ["###", "#.#", "###", "###"],
+    "9": ["###", "###", "..#", "##."],
+}
+
+
 def arc_window(draw, x, y, right, color, number=None):
-    """左上が (x, y) の 11x6 の窓。四角は 8x6、三角は 3x6。number がなければ(要求なし)、枠だけにする。
+    """左上が (x, y) の 12x6 の窓。四角は 9x6、三角は 3x6。number がなければ(要求なし)、枠だけにする。
     塗りつぶすと、同じ灰色のホームと紛らわしいため"""
     box = x if right else x + 3
-    shape = {(box + i, y + j) for i in range(8) for j in range(6)}
-    shape |= {(box + 8 + k if right else box - 1 - k, y + j) for k in range(3) for j in range(k, 6 - k)}
+    shape = {(box + i, y + j) for i in range(9) for j in range(6)}
+    shape |= {(box + 9 + k if right else box - 1 - k, y + j) for k in range(3) for j in range(k, 6 - k)}
     if number is None:
         shape = {(i, j) for i, j in shape if not {(i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)} <= shape}
     for dot in shape:
         draw.point(dot, fill=color)
     cx = box + 1
     for c in number or "":
-        for j, row in enumerate(GLYPHS[c]):
+        for j, row in enumerate(WINDOW_DIGITS[c]):
             for i, bit in enumerate(row):
                 if bit == "#":
-                    draw.point((cx + i + (1 if len(row) < 2 else 0), y + 1 + j), fill=(0, 0, 0))
-        cx += 3
+                    draw.point((cx + i, y + 1 + j), fill=(0, 0, 0))
+        cx += 4
 
 
 raise_at = min(c[0] for c in cuts)
@@ -883,9 +892,9 @@ for w in data["windows"]:
     right = own[0]["direction"] == "right"
     ax = sum(px(m["x"]) + sum(m["span"]) // 2 for m in own) // len(own)
     ay = sum(m["cy"] - (RAISE if px(m["x"]) > raise_at else 0) for m in own) // len(own)
-    spots = sorted(((abs(x + 5 - ax) + 2 * abs(y + 3 - ay), x, y) for x in range(1, width - 12) for y in range(11, window_top - 7)
-                    if abs(x + 5 - ax) < 90 and whole(x, x + 10)))
-    free = next((q for q in spots if image.crop((q[1] - 1, q[2] - 1, q[1] + 12, q[2] + 7)).getbbox() is None), None)
+    spots = sorted(((abs(x + 6 - ax) + 2 * abs(y + 3 - ay), x, y) for x in range(1, width - 13) for y in range(11, window_top - 7)
+                    if abs(x + 6 - ax) < 90 and whole(x, x + 11)))
+    free = next((q for q in spots if image.crop((q[1] - 1, q[2] - 1, q[1] + 13, q[2] + 7)).getbbox() is None), None)
     if free is None:
         unplaced.append(w["label"])
         continue
