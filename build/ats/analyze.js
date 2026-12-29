@@ -74,8 +74,10 @@ function analyze({ project, signals, db, free, decel, grades = null }) {
         // 停止する行は、半重複区間の終わりまで使える
         const extra = row.v1 === 0 ? Math.round(geometry.overlap(route.at(-1).id, ahead(scene, signals), scene.direction).length) : 0;
         if (extra) row = { ...row, available: row.available + extra, toLimit: row.toLimit + extra };
+        // 通り道の先にある壁。停止限界とまとめずに、何であるかを書く
+        const wall = geometry.overlap(route.at(-1).id, ahead(scene, signals), scene.direction).length >= 1 ? `半重複区間の端(${route.at(-1).id} の終わり)` : scene.stop ? `信号機 ${scene.stop}` : `${route.at(-1).id} の終端`;
         const need = gradedDistance(row.v0, row.v1, free, decel, grades);
-        const full = { ...row, need, margin: row.available - need, required: requiredDecel(row.v0, row.v1, free, row.available), grades, stop: scene.stop, route: scene.signals.join(" → ") };
+        const full = { ...row, wall, need, margin: row.available - need, required: requiredDecel(row.v0, row.v1, free, row.available), grades, stop: scene.stop, route: scene.signals.join(" → ") };
         // 同じ境界と速度の組は、使える距離がいちばん短い場面を残す
         const key = [full.direction, full.kind, full.track, full.sub, full.v0, full.v1].join("|");
         const old = rows.get(key);
