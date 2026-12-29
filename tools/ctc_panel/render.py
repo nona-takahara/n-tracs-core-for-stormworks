@@ -10,7 +10,7 @@ FONT_SIZE = 8
 HEIGHT = 96                 # 原稿の高さ。前の原稿と同じ
 LANE_Y = [22, 36, 53, 66, 78]   # 上から順の、線の高さ
 WIDTH = 960                 # 原稿の幅。160 の倍数
-MIN_GAP, MARGIN = 19, 8
+MIN_GAP, MARGIN = 13, 8
 
 # 図記号。前の原稿(640x96)から1ドットずつ写したもの。右向きの形で、柱が左端の列。左向きは180度回して使う。
 # (行の並び, 柱の中心の行, 線から柱の中心までの高さ)
@@ -115,6 +115,7 @@ py = lambda y: LANE_Y[lane(y)]
 
 # 図で同じ x にあるものも、線が違えば別に並べる(側線の境界に、本線の位置を引きずられないようにする)
 for e in [p for r in rails for p in r["points"]] + kinds("boundary") + kinds("point") + kinds("circuitEnd") + masts:
+    e["x_km"] = e["x"]
     e["x"] = round(e["x"], 1) + 0.01 * lane(e["y"])
 
 # ---- 信号機1基が占める場所(柱の x を0とした左右と、上下) ----
@@ -206,15 +207,50 @@ for a in masts:
         if a is not b and on_stub(a) and round(a["x"], 1) == round(b["x"], 1) and a["direction"] == b["direction"] == "right":
             i, j = index[round(a["x"], 2)], index[round(b["x"], 2)]
             need += [(i, j, 0), (j, i, 0)]
-X = [MARGIN] * len(anchors)
-for _ in anchors:                   # 変わらなくなるまで、左から詰める
-    before = list(X)
-    for i, j, gap in sorted(need, key=lambda n: n[1]):
-        X[j] = max(X[j], X[i] + gap)
-    if X == before:
+# 複線で並走する区間は、境界(信号機の柱)の左右の位置をキロ程に合わせる。
+# 本線2本の柱をキロ程の順に並べ、閉そく信号機を含む隣どうしの間を、キロ程の差に比例して空ける
+def meters(text):
+    m = re.match(r"(-?)(\d+)k(\d+)", text)
+    return (-1 if m[1] else 1) * (int(m[2]) * 1000 + int(m[3]))
+
+
+km = {(k["x"], k["y"]): meters(k["text"]) for k in kinds("kilometer")}
+main_lanes = sorted(range(len(lanes)), key=lambda i: -len(on_lane[i]))[:2]
+measured = sorted(((km[m["x_km"], m["y"]], index[round(m["x"], 2)], any(a["auto"] for a in m["arms"]))
+                   for m in masts if (m["x_km"], m["y"]) in km and lane(m["y"]) in main_lanes))
+
+
+def solve(scale, tol):
+    """1km を scale 画素にして詰める。矛盾するか、幅に入らなければ None"""
+    edges = list(need)
+    for a, b in zip(measured, measured[1:]):
+        if not (a[2] or b[2]) or a[1] == b[1]:
+            continue
+        gap = round((b[0] - a[0]) * scale / 1000)
+        if a[2] and b[2]:       # 閉そく信号機どうしは、ずれを tol 画素までにする(上限も付ける)
+            edges += [(a[1], b[1], gap - tol), (b[1], a[1], -(gap + tol))]
+        else:
+            edges.append((a[1], b[1], gap))
+    order = sorted(edges, key=lambda n: n[1])
+    X = [MARGIN] * len(anchors)
+    for _ in range(len(anchors) + 1):   # 変わらなくなるまで、左から詰める
+        before = list(X)
+        for i, j, gap in order:
+            X[j] = max(X[j], X[i] + gap)
+        if X == before:
+            return (X, edges) if max(X) + 2 * MARGIN <= WIDTH else None
+    return None
+
+
+# ずれの許す幅が小さい順に、幅に入るいちばん大きい縮尺を探す
+for tol in range(2, 40):
+    found = next(((scale, r) for scale in range(100, 9, -1) if (r := solve(scale, tol))), None)
+    if found:
         break
 else:
-    sys.exit("縦にそろえる条件が矛盾しています")
+    sys.exit(f"幅 {WIDTH} に入らないか、条件が矛盾しています。MIN_GAP を小さくしてください")
+scale, (X, need) = found
+print(f"並走区間の縮尺 {scale} 画素/km、ずれ ±{tol} 画素" if km else "キロ程がないので、境界の位置は順番だけで決めています")
 
 # 左が行き止まりの側線は、左に詰めると本線から離れるので、分かれる先の手前まで右へ寄せる
 dead = set()
@@ -243,8 +279,6 @@ def px(x):
     return X[-1]
 
 
-if max(X) + 2 * MARGIN > WIDTH:
-    sys.exit(f"幅 {WIDTH} に入りません(いまの間隔では {max(X) + 2 * MARGIN})。MIN_GAP を小さくしてください")
 X = [x + (WIDTH - max(X) - MARGIN) // 2 for x in X]
 width = WIDTH
 window_top = HEIGHT - 9
