@@ -10,7 +10,7 @@ FONT_SIZE = 8
 HEIGHT = 96                 # 原稿の高さ。前の原稿と同じ
 LANE_Y = [22, 36, 53, 66, 71, 78]   # 上から順の、線の高さ
 WIDTH = 960                 # 原稿の幅。160 の倍数
-MIN_GAP, MARGIN = 13, 8
+MIN_GAP, MARGIN = 5, 8
 
 # 図記号。前の原稿(640x96)から1ドットずつ写したもの。右向きの形で、柱が左端の列。左向きは180度回して使う。
 # (行の並び, 柱の中心の行, 線から柱の中心までの高さ)
@@ -131,16 +131,19 @@ for e in [p for r in rails for p in r["points"]] + kinds("boundary") + kinds("po
 # ---- 信号機1基が占める場所(柱の x を0とした左右と、上下) ----
 for m in masts:
     # ふつうは右行きを線の上、左行きを線の下に描く。そちら側を斜めの線が通る場所では、反対側に描く
-    side = -1 if m["direction"] == "right" else 1
+    usual = -1 if m["direction"] == "right" else 1
+    if m.get("flip"):                       # diagram.toml の opposite_side
+        usual = -usual
+    side = usual
     for r in rails:
         for a, b in zip(r["points"], r["points"][1:]):
             other = [q["y"] for q in (a, b) if abs(q["y"] - m["y"]) > 1]
             if (a["y"] != b["y"] and min(a["x"], b["x"]) < m["x"] < max(a["x"], b["x"]) and other
                     and min(a["y"], b["y"]) - 1 <= m["y"] <= max(a["y"], b["y"]) + 1
                     and (other[0] - m["y"]) * side > 0):
-                side = -1 if m["direction"] != "right" else 1
+                side = -usual
     # 反対側の同じ場所に別の信号機があれば、動かさない
-    if side != (-1 if m["direction"] == "right" else 1) and any(
+    if side != usual and any(
             o is not m and round(o["x"]) == round(m["x"]) and o["y"] == m["y"] and (-1 if o["direction"] == "right" else 1) == side
             for o in masts):
         side = -side
@@ -196,7 +199,8 @@ for r in rails:     # 斜めの線は、いちばん急な傾き(横1に縦2)よ
         dy = abs(py(b["y"]) - py(a["y"]))
         if dy:
             i, j = sorted((index[round(a["x"], 2)], index[round(b["x"], 2)]))
-            need.append((i, j, (dy + 1) // 2 + 2))
+            edge = any(abs(q["x"] - e["x"]) < 0.001 for q in (a, b) for e in kinds("boundary"))   # 境界から分かれる
+            need.append((i, j, (dy + 1) // 2 + (6 if edge else 2)))
 for r in rails:     # 信号機の記号と名前が、斜めの線にかからないようにする
     for a, b in zip(r["points"], r["points"][1:]):
         lo, hi = sorted((py(a["y"]), py(b["y"])))
@@ -229,6 +233,60 @@ main_lanes = sorted(range(len(lanes)), key=lambda i: -len(on_lane[i]))[:2]
 measured = sorted(((km[m["x_km"], m["y"]], index[round(m["x"], 2)], any(a["auto"] for a in m["arms"]))
                    for m in masts if (m["x_km"], m["y"]) in km and lane(m["y"]) in main_lanes))
 
+
+# ホームが信号機の間に入るように、その軌道回路の両端の境界を離す
+PLATFORM = 16       # 前の原稿のホームの幅。高さは5、線との間は2
+CROSS = 5           # 踏切の線がホームの端から要る幅
+for p in kinds("platform"):
+    near = lambda x: any(abs(c["x"] - x) < 1 for c in kinds("roadCrossing"))
+    p["cross"] = "left" if near(p["x0"] - 10) else "right" if near(p["x1"] + 10) else None
+for p in kinds("platform"):
+    for q in kinds("platform"):
+        if (q["x0"], q["x1"]) == (p["x0"], p["x1"]):
+            p["cross"] = p["cross"] or q["cross"]
+for p in kinds("platform"):
+    row = lane(p["y"])
+    width_needed = PLATFORM + (CROSS if p["cross"] else 0)
+    top = LANE_Y[row] - 7 if p["y"] < lanes[row] else LANE_Y[row] + 3
+    middle = (p["x0"] + p["x1"]) / 2
+    cuts = [(b["x_km"], index[round(b["x"], 2)]) for b in kinds("boundary") + kinds("circuitEnd") if lane(b["y"]) == row
+            and round(b["x"], 2) in index]
+    left = max((c for c in cuts if c[0] <= middle), default=None)
+    right = min((c for c in cuts if c[0] > middle), default=None)
+    if not left or not right:
+        continue
+    reach = lambda i, k: max([0] + [abs(m["span"][k]) for m in masts if index[round(m["x"], 2)] == i
+                                    and m["v"][0] <= top + 4 and top <= m["v"][1]])
+    need.append((left[1], right[1], reach(left[1], 1) + reach(right[1], 0) + width_needed + 3))
+    p["cuts"] = (left[1], right[1], reach(left[1], 1), reach(right[1], 0))
+for p in kinds("platform"):
+    for q in kinds("platform"):
+        if q is not p and (q["x0"], q["x1"]) == (p["x0"], p["x1"]) and "cuts" in p and "cuts" in q:
+            need.append((p["cuts"][0], q["cuts"][1], p["cuts"][2] + q["cuts"][3] + PLATFORM + (CROSS if p["cross"] else 0) + 3))
+
+WRAP_STUB = 28      # 回り込むホームがある行き止まりの長さ
+for w in kinds("platformShape"):
+    xs, ys = [q[0] for q in w["points"]], [q[1] for q in w["points"]]
+    for e in kinds("circuitEnd"):
+        if e["side"] != "left" or not (min(ys) < e["y"] < max(ys) and min(xs) - 120 <= e["x"] <= min(xs) + 120):
+            continue
+        row = lane(e["y"])
+        cut = min((b for b in kinds("boundary") if lane(b["y"]) == row and b["x"] > e["x"]), key=lambda b: b["x"])
+        for m in masts:         # 箱と重なる高さにある、下の線の左側の信号機
+            if lane(m["y"]) == row + 1 and m["x"] < cut["x"] - 1 and m["v"][0] <= LANE_Y[row + 1] - 3:
+                need.append((index[round(m["x"], 2)], index[round(cut["x"], 2)], m["span"][1] + WRAP_STUB + 18))
+
+# 斜めの線が途中の線を横切る所は、両側の境界の間を空ける(境界の印が目立つように)
+for r in rails:
+    for a, b in zip(r["points"], r["points"][1:]):
+        for row in range(min(lane(a["y"]), lane(b["y"])) + 1, max(lane(a["y"]), lane(b["y"]))):
+            x = a["x"] + (b["x"] - a["x"]) * (lanes[row] - a["y"]) / (b["y"] - a["y"])
+            cuts = sorted((e["x"], index[round(e["x"], 2)]) for e in kinds("boundary")
+                          if lane(e["y"]) == row and round(e["x"], 2) in index)
+            left = max((c for c in cuts if c[0] < x), default=None)
+            right = min((c for c in cuts if c[0] > x), default=None)
+            if left and right:
+                need.append((left[1], right[1], 12))
 
 # 本線2本の間の前後関係。境界・転てつ器・端の全部について、図の左右の順番(線形の順番)を入れ替えない
 along = sorted({(round(e["x_km"], 1), index[round(e["x"], 2)], lane(e["y"]))
@@ -298,7 +356,7 @@ def px(x):
     return X[-1]
 
 
-X = [x + (WIDTH - max(X) - MARGIN) // 2 for x in X]
+X = [x + (WIDTH - max(X) - MARGIN) // 2 - 8 for x in X]      # 8 は右端の回り込むホームの分
 width = WIDTH
 window_top = HEIGHT - 9
 image = Image.new("RGB", (width, HEIGHT), (0, 0, 0))
@@ -319,6 +377,7 @@ def label(x, y, text):
 
 # 行き止まりの端は、実際の長さや他の線との位置合わせに引きずられず、手前の境界や転てつ器から決まった長さにする
 STUB = 24
+PLATFORM = 16
 ends = {}       # (図の x, 画素の y) → 画素の x
 for e in kinds("circuitEnd"):
     s = 1 if e["side"] == "left" else -1      # 内側の向き
@@ -326,8 +385,28 @@ for e in kinds("circuitEnd"):
              if py(o["y"]) == py(e["y"]) and (o["x"] - e["x"]) * s > 0]
     if inner:
         near = e["x"] + s * min(inner)
-        ends[round(e["x"], 2), py(e["y"])] = px(near) - s * STUB
+        wrap = any(min(q[1] for q in w["points"]) < e["y"] < max(q[1] for q in w["points"])
+                   and abs(min((q[0] for q in w["points"]), key=lambda x: abs(x - e["x"])) - e["x"]) < 120
+                   for w in kinds("platformShape"))
+        flat = any(lane(p["y"]) == lane(e["y"]) and min(e["x"], near) - 1 <= (p["x0"] + p["x1"]) / 2 <= max(e["x"], near) + 1
+                   for p in kinds("platform"))
+        stub = WRAP_STUB if wrap else STUB
+        if flat:        # ホームと、手前の境界の信号機が入る長さ
+            stub = PLATFORM + 4 + max([0] + [abs(m["span"][0 if s > 0 else 1]) for m in masts
+                                             if m["y"] == e["y"] and abs(m["x"] - near) < 1])
+        ends[round(e["x"], 2), py(e["y"])] = px(near) - s * stub
 end_x = lambda x, y: ends.get((round(x, 2), py(y)), px(x))
+
+
+STOP = 6
+for t in kinds("trackStop"):
+    out_dir = -1 if t["side"] == "left" else 1
+    e = min((e for e in kinds("circuitEnd") if lane(e["y"]) == lane(t["y"]) and e["side"] == t["side"]),
+            key=lambda e: abs(e["x_km"] - t["x"]))
+    t["at"] = end_x(e["x"], e["y"]) + out_dir * STOP
+    for q in [p for r in rails for p in r["points"]]:
+        if lane(q["y"]) == lane(t["y"]) and abs(q["x_km"] - t["x"]) < 1:
+            ends[round(q["x"], 2), py(q["y"])] = t["at"]
 
 
 switches = [(px(p["x"]), py(p["y"])) for p in kinds("point")]
@@ -387,8 +466,10 @@ def diagonal(x0, y0, x1, y1, path):
         start = x0 if at0 and not at1 else x1 - run if at1 and not at0 else x0 + (dx - run) // 2
         for s0 in range(x0, x1 - run + 1):
             hit = sum(boxed(s0 + offset(k, dy, run), y0 + sy * k) for k in range(dy + 1))
-            spots.append((disorder(path, y0, sy, dy, run, s0), run, hit, abs(s0 - start), s0, run))
-    bad, _, _, _, start, run = min(spots)
+            dots = [(s0 + offset(k, dy, run), y0 + sy * k) for k in range(dy + 1)]
+            spots.append((disorder(path, y0, sy, dy, run, s0), len(close_ticks(dots)), run, hit, abs(s0 - start), s0, run))
+    bad, _, _, _, _, start, run = min(spots)
+    slant_dots.append([(start + offset(k, dy, run), y0 + sy * k) for k in range(dy + 1)])
     if bad:
         problems.append((x0, y0, x1, y1, bad))
     d.line([(x0, y0), (start, y0)], fill=WHITE)
@@ -400,6 +481,16 @@ def diagonal(x0, y0, x1, y1, path):
 
 
 problems = []
+NEAR = 4        # 境界の印と斜めの線が、横にこの画素数以内だと、印が目立たない
+ticks = [(px(b["x"]), py(b["y"])) for b in kinds("boundary") if abs(b["y"] - lanes[lane(b["y"])]) <= 1]
+slant_dots = []
+
+
+def close_ticks(dots):
+    """斜めの線の画素が、近くを通る境界の印"""
+    return [t for t in ticks if any(abs(y - t[1]) <= 3 and abs(x - t[0]) <= NEAR for x, y in dots if y != t[1] or x != t[0])]
+
+
 for r in rails:
     pts = [(end_x(p["x"], p["y"]), py(p["y"]), p["x"], k) for k, p in enumerate(r["points"])]
     # 同じ向きに続く斜めは、1本にまとめる
@@ -456,7 +547,7 @@ for m in masts:
         text = m["rows"][0]
         w = label_width(text)
         # 閉そく信号機は丸の中央に、場内・出発は柱に寄せて書く
-        lx = x + s * 7 - w // 2 if m["kind"] == "auto" else x if right else x - w + 1
+        lx = x + s * 7 - w // 2 if m["kind"] == "auto" else x + 2 if right else x - w - 1
         label(lx, ys[0], text)
         continue
     # 名前は2段まで。3つ以上は、前の原稿と同じように横に並べる
@@ -467,6 +558,121 @@ for m in masts:
         for n, text in enumerate(column):
             label(x + s * offset - (0 if right else label_width(text) - 1), ys[n], text)
         offset += cw + 3
+
+# ---- ホーム・踏切道・車止め。位置は図面(res/diagram.toml)のもの。形は前の原稿の画素を写した ----
+def along_lane(x, row):
+    """その線の上の図の x を、画素の x にする(線ごとに詰めているので、線を指定して直す)"""
+    own = sorted({(e["x_km"], end_x(e["x"], e["y"])) for e in [p for r in rails for p in r["points"]]
+                  + kinds("boundary") + kinds("point") + kinds("circuitEnd") + masts if lane(e["y"]) == row})
+    if x <= own[0][0]:
+        return own[0][1]
+    for (x0, a), (x1, b) in zip(own, own[1:]):
+        if x <= x1:
+            return round(a + (b - a) * (x - x0) / (x1 - x0)) if x1 > x0 else b
+    return own[-1][1]
+
+
+crowded = []
+
+
+def fit(a, b, bands, label_name):
+    """[a, b] を中心に、信号機にかからない横の範囲を選ぶ"""
+    if b - a < PLATFORM:
+        a = (a + b - PLATFORM) // 2
+        b = a + PLATFORM
+    used = [(x0 - 1, x1 + 1) for x0, v0, x1, v1 in boxes if any(v0 <= bottom and top <= v1 for top, bottom in bands)]
+    free = [x for x in range(a - 30, b + 31) if not any(x0 <= x <= x1 for x0, x1 in used)]
+    runs = []
+    for x in free:
+        if runs and x == runs[-1][1] + 1:
+            runs[-1][1] = x
+        else:
+            runs.append([x, x])
+    if not runs:
+        crowded.append(label_name)
+        return a, b
+    lo, hi = max(runs, key=lambda r: (min(r[1], b) - max(r[0], a) if min(r[1], b) > max(r[0], a) else
+                                      -abs(r[0] + r[1] - a - b), r[1] - r[0]))
+    left, right = max(lo, a), min(hi, b)
+    if right - left + 1 < PLATFORM:
+        left = max(lo, min((a + b - PLATFORM) // 2, hi - PLATFORM + 1))
+        right = min(hi, left + PLATFORM - 1)
+        if right - left + 1 < PLATFORM:
+            crowded.append(label_name)
+    return left, right
+
+
+grey = lambda x0, y0, x1, y1: d.rectangle([x0, y0, x1, y1], fill=GRAY)
+placed = []         # (図の x0, x1, 画素の左右)。踏切をホームの端に寄せるのに使う
+pairs = {}
+for p in kinds("platform"):
+    pairs.setdefault((p["x0"], p["x1"]), []).append(p)
+for (x0, x1), group in pairs.items():
+    rows = [(lane(p["y"]), LANE_Y[lane(p["y"])] + (-7 if p["y"] < lanes[lane(p["y"])] else 3)) for p in group]
+    a = sum(along_lane(x0, row) for row, _ in rows) // len(rows)
+    b = sum(along_lane(x1, row) for row, _ in rows) // len(rows)
+    name = f"ホーム(図の x {x0:.0f})"
+    cross = group[0]["cross"]
+    if b - a < PLATFORM:
+        a = (a + b - PLATFORM) // 2
+        b = a + PLATFORM
+    left, right = fit(a - (CROSS if cross == "left" else 0), b + (CROSS if cross == "right" else 0),
+                      [(top - 1, top + 5) for _, top in rows], name)
+    left, right = left + (CROSS if cross == "left" else 0), right - (CROSS if cross == "right" else 0)
+    for _, top in rows:
+        grey(left, top, right, top + 4)
+    placed.append((x0, x1, left, right))
+
+for shape in kinds("platformShape"):       # 行き止まりの線を回り込むホーム
+    points = shape["points"]
+    xs, ys = [q[0] for q in points], [q[1] for q in points]
+    inside = [e for e in kinds("circuitEnd") if min(xs) - 120 <= e["x_km"] <= max(xs) + 120 and min(ys) < e["y"] < max(ys)]
+    e = min(inside, key=lambda e: min(abs(e["x_km"] - min(xs)), abs(e["x_km"] - max(xs))))
+    row, end = lane(e["y"]), end_x(e["x"], e["y"])
+    line = LANE_Y[row]
+    outward = -1 if e["side"] == "left" else 1      # 線の端の、外側の向き
+    post = sorted((end + outward * (9 if outward < 0 else 8), end + outward * (13 if outward < 0 else 10)))      # 車止めより外側を通る縦の部分
+    if e["side"] == "left":     # 北港: 端の外を回って、下の線との間に箱を置く
+        under = lane(max(ys) + 33)
+        top, bottom = line + 3, LANE_Y[under] - 3
+        cut = min(px(b["x"]) for b in kinds("boundary") if lane(b["y"]) == row and px(b["x"]) > end)
+        left, right = end, cut - 3
+        grey(post[0], top, right, bottom)
+        grey(post[0], line - 4, post[1], bottom)
+    else:                       # 南江町: 線の上下に箱を置き、端の外でつなぐ
+        inner = along_lane(min(xs), row)
+        sides = [fit(inner, end - 2, [(t, t + 4)], "線の両側のホーム") for t in (line - 7, line + 3)]
+        left = max(a for a, _ in sides)
+        for t in (line - 7, line + 3):
+            grey(left, t, post[1], t + 4)
+        grey(post[0], line - 7, post[1], line + 7)
+
+crossed = []        # 描いた踏切の列
+for c in kinds("roadCrossing"):
+    top, bottom = LANE_Y[lane(c["top"])], LANE_Y[lane(c["bottom"])]
+    x = along_lane(c["x"], lane(c["top"]))
+    for x0, x1, left, right in placed:
+        if abs(c["x"] - (x0 - 10)) < 1:
+            x = left - 4
+        elif abs(c["x"] - (x1 + 10)) < 1:
+            x = right + 3
+    def free(x):
+        return all(image.getpixel((q, y)) in ((0, 0, 0), GRAY) or y in (top, bottom)
+                   for q in range(x - 3, x + 4) for y in range(top - 5, bottom + 6)) and not any(abs(x - q) < 8 for q in crossed)
+    spot = min((q for q in range(x - 60, x + 61) if free(q)), key=lambda q: abs(q - x), default=None)
+    if spot is None:
+        crowded.append(f"踏切(図の x {c['x']:.0f})")
+    x = x if spot is None else spot
+    crossed.append(x)
+    for y in range(top - 2, bottom + 3):
+        if y not in (top, bottom):
+            d.point((x, y), fill=GRAY)
+    for sign, y in ((-1, top), (1, bottom)):
+        d.point([(x - 1, y + sign * 4), (x + 1, y + sign * 4), (x - 2, y + sign * 5), (x + 2, y + sign * 5)], fill=GRAY)
+
+for t in kinds("trackStop"):
+    y = LANE_Y[lane(t["y"])]
+    d.line([(t["at"], y - 2), (t["at"], y + 2)], fill=WHITE)
 
 for p in kinds("point"):
     x, y = px(p["x"]), py(p["y"])
@@ -485,28 +691,64 @@ for p in kinds("point"):
 RAISE = 6
 home = [px(m["x"]) for m in masts for a in m["arms"] if any(re.match(r"TKM\d", n) for n in a["names"])]
 home += [px(p["x"]) for r in rails for p in r["points"] if py(p["y"]) == LANE_Y[5]]
-mains = {LANE_Y[1], LANE_Y[2]}
-lit = lambda x: {y for y in range(11, HEIGHT) if image.getpixel((x, y)) != (0, 0, 0)}
-clean = lambda x: all(lit(x + k) == mains for k in range(RAISE // 2))     # 本線のほかに何もない列
-first = next(x for x in range(min(home) - 30, 0, -1) if clean(x))
-last = next(x for x in range(max(home) + 4, width - 4) if clean(x))
-block = image.crop((first + RAISE // 2, 11, last, HEIGHT))
-d.rectangle([first, 11, last + RAISE // 2 - 1, HEIGHT - 1], fill=(0, 0, 0))
-image.paste(block, (first + RAISE // 2, 11 - RAISE))
-for y in mains:
+# 上下の本線は、別々の列で曲げてよい(境界の印から離せる列を、それぞれ選ぶ)。
+# 折れ目は左の1か所だけにして、そこから右端までを持ち上げる(右で下ろすと、南江町で線がジグザグになる)
+SPLIT = (LANE_Y[1] + LANE_Y[2]) // 2
+halves = [(11, SPLIT, LANE_Y[1]), (SPLIT, HEIGHT, LANE_Y[2])]
+
+
+def bends(candidates, top, bottom, y):
+    """本線のほかに何もない列と、境界の印から離れている画素数(NEAR まで)"""
+    lit = lambda x: {j for j in range(top, bottom) if image.getpixel((x, j)) != (0, 0, 0)}
+    clear = lambda x, m: all(lit(x + k) == {y} for k in range(-m, RAISE // 2 + m))
+    return [(x, m) for x in candidates for m in [next((m for m in range(NEAR, -1, -1) if clear(x, m)), None)] if m is not None]
+
+
+def bend(candidates):
+    """上下の本線の折れ目の組。境界から2画素離れたもの、次に駅に近いもの、次に上下の列が近いものを選ぶ"""
+    up, down = (bends(candidates, *h) for h in halves)
+    empty = lambda a, b: a == b or not image.crop((min(a, b), SPLIT - 2, max(a, b) + RAISE // 2, SPLIT + 2)).getbbox()
+    pairs = [(-min(m, n, 2), abs(a - candidates[0]) + abs(b - candidates[0]), abs(a - b), (a, m), (b, n))
+             for a, m in up for b, n in down if empty(a, b)]
+    if not pairs:
+        sys.exit("本線を曲げる場所がありません")
+    return min(pairs)[3:]
+
+
+cuts = bend(range(min(home) - 30, 8, -1))
+print("本線の折れ目と境界の間(画素):", [m for _, m in cuts])
+for (top, bottom, y), (first, _) in zip(halves, cuts):
+    block = image.crop((first + RAISE // 2, top, width, bottom))
+    d.rectangle([first, top, width - 1, bottom - 1], fill=(0, 0, 0))
+    image.paste(block, (first + RAISE // 2, top - RAISE))
     for k in range(RAISE + 1):      # 横1・縦2
         d.point((first + min(k // 2, RAISE // 2), y - k), fill=WHITE)
-        d.point((last + min(k // 2, RAISE // 2), y - RAISE + k), fill=WHITE)
 
 # ---- 駅名 ----
-for st in data["stations"]:
-    xs = [px(m["x"]) for m in masts if any(n.startswith(st["code"]) and not n.startswith(st["code"] + "_")
-                                           for a in m["arms"] for n in a["names"])]
-    text = f"{st['name'].removesuffix('駅')}{'' if st['name'].endswith('町') else '駅'} {st['code']}"
-    w = round(d.textlength(text, font=font))
-    cx = max(w // 2 + 2, min((min(xs) + max(xs)) // 2, width - w // 2 - 2))
-    d.text((cx - w // 2, 1), text, font=font, fill=WHITE, anchor="la")
-    d.line([(cx - w // 2 - 2, 10), (cx + w // 2 + 1, 10)], fill=WHITE)
+# 駅名は図面のもの。連動駅は信号機の中ほど、ほかの駅はホームの中ほどの上に書く
+titles = []
+for n in kinds("stationName"):
+    name, code = re.match(r"(.*?)駅（(\w+)）", n["name"]).groups()
+    xs = [px(m["x"]) for m in masts if any(a.startswith(code) and not a.startswith(code + "_")
+                                           for arm in m["arms"] for a in arm["names"])]
+    if xs:
+        cx = (min(xs) + max(xs)) // 2
+    else:
+        x0, x1, left, right = min(placed, key=lambda q: abs((q[0] + q[1]) / 2 - n["x"]))
+        cx = (left + right) // 2
+    text = f"{name}{'' if name.endswith('町') else '駅'} {code}"
+    titles.append((cx, text, round(d.textlength(text, font=font))))
+titles.sort()
+starts = []
+for cx, text, w in titles:          # 左から順に、重ならない位置にする
+    starts.append(max(3, cx - w // 2, starts[-1] + titles[len(starts) - 1][2] + 7 if starts else 0))
+limit = width - 3
+for i in range(len(titles) - 1, -1, -1):
+    starts[i] = min(starts[i], limit - titles[i][2])
+    limit = starts[i] - 7
+for x, (_, text, w) in zip(starts, titles):
+    d.text((x, 1), text, font=font, fill=WHITE, anchor="la")
+    d.line([(x - 2, 10), (x + w + 1, 10)], fill=WHITE)
 
 # ---- ARC要求の窓: 運行番号2桁と、緑・橙の灯 ----
 lever_x = {n: px(m["x"]) for m in masts for a in m["arms"] for x in a["names"] for n in expand(x)}
@@ -554,3 +796,6 @@ swapped = sum(a[2] != b[2] and a[0] < b[0] - 0.5 and a[1] >= b[1] for a in spots
 by_km = [(km[m["x_km"], m["y"]], px(m["x"])) for m in masts if (m["x_km"], m["y"]) in km and lane(m["y"]) in main_lanes]
 print(f"本線の前後の入れ替わり: 図の順番と {swapped} 件、キロ程と",
       sum(a[0] < b[0] - 10 and a[1] >= b[1] for a in by_km for b in by_km), "件")
+print("信号機にかからず置けなかったホーム:", "、".join(crowded) or "なし")
+crowd = sorted({t for dots in slant_dots for t in close_ticks(dots)})
+print("斜めの線が近い境界:", crowd or "なし")
