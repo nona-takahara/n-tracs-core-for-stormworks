@@ -220,6 +220,15 @@ measured = sorted(((km[m["x_km"], m["y"]], index[round(m["x"], 2)], any(a["auto"
                    for m in masts if (m["x_km"], m["y"]) in km and lane(m["y"]) in main_lanes))
 
 
+# 本線2本の間の前後関係。境界・転てつ器・端の全部について、図の左右の順番(線形の順番)を入れ替えない
+along = sorted({(round(e["x_km"], 1), index[round(e["x"], 2)], lane(e["y"]))
+                for e in [p for r in rails for p in r["points"]] + kinds("boundary") + kinds("point") + masts
+                if lane(e["y"]) in main_lanes})
+places = sorted({x for x, _, _ in along})
+for left, right in zip(places, places[1:]):
+    need += [(i, j, 1) for x, i, a in along if x == left for y, j, b in along if y == right and a != b]
+
+
 def solve(scale, tol):
     """1km を scale 画素にして詰める。矛盾するか、幅に入らなければ None"""
     edges = list(need)
@@ -510,3 +519,11 @@ print(f"大きさ {image.width}x{image.height}")
 print("境界や転てつ器との順番が崩れた斜めの線:", problems or "なし")
 print(f"割り当て: 軌道回路 {count('track')}、信号機 {sum(count(k) for k in ('main', 'shunt', 'call_on', 'auto'))}、転てつ器 {count('switch')}、窓 {len(data['windows'])}")
 print("原稿にない項目:", "、".join(missing) or "なし")
+
+# ---- 検査: 本線2本の間で、前後が入れ替わっていないか ----
+spots = [(e["x_km"], px(e["x"]), lane(e["y"]), e) for e in kinds("boundary") + kinds("point") + masts
+         if lane(e["y"]) in main_lanes]
+swapped = sum(a[2] != b[2] and a[0] < b[0] - 0.5 and a[1] >= b[1] for a in spots for b in spots)
+by_km = [(km[m["x_km"], m["y"]], px(m["x"])) for m in masts if (m["x_km"], m["y"]) in km and lane(m["y"]) in main_lanes]
+print(f"本線の前後の入れ替わり: 図の順番と {swapped} 件、キロ程と",
+      sum(a[0] < b[0] - 10 and a[1] >= b[1] for a in by_km for b in by_km), "件")
