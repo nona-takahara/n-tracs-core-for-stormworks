@@ -88,7 +88,7 @@ pnpm diagram --from=NHB --to=潮凪浜
 | その他 | `switches` の運転方向 | 自駅の方向てこで書く。方向てこの行では、相手のてこと対象の区間を書く |
 | 信号制御 | `signal_track`。転てつ器の行は `switch.lua` の軌道回路 | |
 | 総括 | `controlled_by` と、`extra_controls` の逆引き | 二重の丸で囲む |
-| 進路区分鎖錠 | `route_lock`、`overrun_lock` | `(21AT 但30秒)` は過走の時素 |
+| 進路鎖錠 | `route_lock`、`overrun_lock` | `21AT 但30秒` の秒数は過走の時素 |
 | 接近鎖錠又は保留鎖錠 | `approach_track`、`approach_lock_time` | `4LT ((20秒))` |
 
 `overrun_lock_fallback` がある進路には、過走余裕を取れないときの行を足します。

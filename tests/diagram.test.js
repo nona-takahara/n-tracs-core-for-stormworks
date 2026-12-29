@@ -488,9 +488,9 @@ test("本番の連動表に、方向てこ・総括・過走・2動を書く", (
     const rowsOf = (id, number) => figures.find((f) => f.id === id).rows.filter((r) => r.number === number).map((r) => Object.values(r).map(plain).filter(Boolean).join("|"));
     assert.deepEqual(rowsOf("HLT", "2R"), ["方向てこ|掘戸町－北港|2R|〘NHB1L〙 下1T|◎1R"]);
     assert.deepEqual(rowsOf("NHB", "2L"), ["同　上|5LT－下1T|2L|○1L|下1T|5LT"]);
-    assert.deepEqual(rowsOf("NHB", "11R"), ["入換信号機|4LT－13RT|11R|○21 ○22|21T 22AT 23T 13RT|(21T 22AT 23T)"]);
+    assert.deepEqual(rowsOf("NHB", "11R"), ["入換信号機|4LT－13RT|11R|○21 ○22|21T 22AT 23T 13RT|21T 22AT 23T"]);
     assert.deepEqual(rowsOf("NHB", "22"), ["同　上|（2動）|22|22AT 23T"]);
-    assert.deepEqual(rowsOf("TKM", "1R"), ["場内信号機|下1T－1RT|1R|21|1RT|(21AT 但30秒)|下1T ((15秒))", "同　上|同上（警戒信号現示）|1R|1RT|下1T ((15秒))"]);
+    assert.deepEqual(rowsOf("TKM", "1R"), ["場内信号機|下1T－1RT|1R|21|1RT|21AT 但30秒|下1T ((15秒))", "同　上|同上（警戒信号現示）|1R|1RT|下1T ((15秒))"]);
     assert.equal(figures[1].remarks, "〔　〕は掘戸町駅の所属であることを示す。");
     assert.equal(figures[2].remarks, "");
     assert.match(figures[1].html, /<h3 class="table-title">北港駅（NHB）連動表</);

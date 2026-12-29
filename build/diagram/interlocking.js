@@ -62,8 +62,8 @@ function interlockingRows(code, signals, names, view, switches, aspectsOf) {
             number: esc(view.short(name)),
             ...switchCells(def),
             signal: tracksOf(def.signal_track), control: controllers(name),
-            lock: def.route_lock?.length ? `(${tracksOf(def.route_lock)})` : "",
-            overrunLock: def.overrun_lock?.length ? `(${tracksOf(def.overrun_lock)}${def.overrun_lock_time ? ` 但${esc(def.overrun_lock_time)}秒` : ""})` : "",
+            lock: tracksOf(def.route_lock),
+            overrunLock: def.overrun_lock?.length ? `${tracksOf(def.overrun_lock)}${def.overrun_lock_time ? ` 但${esc(def.overrun_lock_time)}秒` : ""}` : "",
             approach: timed(def.approach_track, def.approach_lock_time),
         };
         main.push(row(title, values));
@@ -75,7 +75,7 @@ function interlockingRows(code, signals, names, view, switches, aspectsOf) {
     }
     const opening = Object.entries(signals).filter(([name, d]) => d.opening_lever && own(name)).map(([name, def]) => row("開通てこ", {
         place: view.openingTrack?.(name) ? `${esc(view.short(view.openingTrack(name)))}用` : "",
-        number: esc(view.short(name)), overrunLock: `(${tracksOf(def.overrun_lock)})`,
+        number: esc(view.short(name)), overrunLock: tracksOf(def.overrun_lock),
     }));
     // 開通てこは、出発信号機のあと、入換信号機の前に置く
     const last = main.map((r) => r.kind).lastIndexOf("出発信号機");
@@ -103,7 +103,7 @@ const TABLE_STYLE = `
 `;
 
 function renderTable(rows) {
-    const head = '<tr><th colspan="2">名　称</th><th colspan="2">番　号</th><th colspan="3">鎖　錠</th><th colspan="2">信号制御又は<br>てっ査鎖錠</th><th colspan="2">進路区分鎖錠</th><th rowspan="2">接近鎖錠又は<br>保留鎖錠</th></tr>' +
+    const head = '<tr><th colspan="2">名　称</th><th colspan="2">番　号</th><th colspan="3">鎖　錠</th><th colspan="2">信号制御又は<br>てっ査鎖錠</th><th colspan="2">進路鎖錠</th><th rowspan="2">接近鎖錠又は<br>保留鎖錠</th></tr>' +
         `<tr>${["種別", "（発点）－（着点）", "番号", "表示器", "転てつ器", "過走", "その他", "信号制御", "総括", "進路", "過走"].map((h) => `<th>${h}</th>`).join("")}</tr>`;
     return `<table class="interlocking"><thead>${head}</thead><tbody>${rows.map((r) => `<tr>${COLUMNS.map((c) => `<td>${r[c]}</td>`).join("")}</tr>`).join("\n")}</tbody></table>`;
 }
