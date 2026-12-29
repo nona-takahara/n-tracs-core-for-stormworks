@@ -71,7 +71,7 @@ const ASPECT_LINES = { 警戒: [0, 1], 注意: [S, S], 減速: [1, 0], 進行: [
  * arm.base は、同じ柱の途中に付く入換信号機をよけて柱を伸ばす長さ、arm.rise は、枝分かれした主信号機の高低差
  */
 const lampAt = (arm) => 26 + (arm.base || 0) + (arm.rise || 0) + (arm.indicator ? 7 : 0) + (arm.auto && arm.forecast ? 8 : 0);
-/** 主信号機の柱の途中に付く入換信号機を、単独のときより高くする長さ。進路予告機の丸1つぶん */
+/** 主信号機の柱の途中に付く入換信号機を、単独のときより高くする長さ。進路予告機の丸1つぶん。主信号機は上げず、間を詰める */
 const liftOf = (arm) => (arm.trunk ? 2 * FORECAST_RADIUS : 0);
 const quadrantAt = (arm) => liftOf(arm) + (arm.callOn?.length ? 18 : 8) + (arm.indicator ? 7 : 0);
 /** 名前を書き始める位置。柱からの距離 */
@@ -84,7 +84,7 @@ function nameAt(arm) {
 /** 2つ目からの腕を分ける位置 */
 const forkAt = (arm) => (arm.type === "shunt" ? 4 : 9 + (arm.base || 0));
 /** 入換信号機を途中に付ける柱を、伸ばす長さ。枝分かれするなら、分ける位置を入換信号機の名前より先にする */
-const baseFor = (shunt, forked) => Math.max(quadrantAt(shunt) + 6, forked ? reachOf(shunt) - 5 : 0);
+const baseFor = (shunt, forked) => Math.max(quadrantAt(shunt) - liftOf(shunt) + 6, forked ? reachOf(shunt) - 5 : 0);
 /** 柱から先に占める長さ */
 const reachOf = (arm) => nameAt(arm) + Math.max(0, ...arm.names.map((n) => textWidth(n)));
 
