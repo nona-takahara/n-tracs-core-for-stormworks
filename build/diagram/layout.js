@@ -172,4 +172,4 @@ function assignLanes(topology, span, signals, chainOfSignal, { above = [], compa
     return { laneOf: (id) => levels.indexOf(lane[chainOfNode.get(id)]), laneCount: levels.length, main, lineOf: (id) => chains[chainOfNode.get(id)] };
 }
 
-module.exports = { assignColumns, assignLanes, routeTo };
+module.exports = { assignColumns, assignLanes, buildChains, routeTo };

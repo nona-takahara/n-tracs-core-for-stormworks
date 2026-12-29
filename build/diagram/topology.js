@@ -160,14 +160,14 @@ function collectSwitches(tree, out, onUnknown) {
     collectSwitches(tree.reverse, out, onUnknown);
 }
 
-/** 木の中で neighbor へ至る道。[{ sw, t, depth }] で、共通側に近い転てつ器が先 */
+/** 木の中で neighbor へ至る道。[{ sw, t, depth, tree }] で、共通側に近い転てつ器が先 */
 function pointPath(tree, neighbor, depth = 0) {
     if (!tree) return null;
     if (tree.leaf) return tree.leaf === neighbor ? [] : null;
-    if (tree.unknown) return tree.unknown.includes(neighbor) ? [{ sw: null, t: null, depth }] : null;
+    if (tree.unknown) return tree.unknown.includes(neighbor) ? [{ sw: null, t: null, depth, tree }] : null;
     for (const t of ["normal", "reverse"]) {
         const rest = pointPath(tree[t], neighbor, depth + 1);
-        if (rest) return [{ sw: tree.sw, t, depth }, ...rest];
+        if (rest) return [{ sw: tree.sw, t, depth, tree }, ...rest];
     }
     return null;
 }

@@ -131,6 +131,52 @@ test("セグメントDBから、長さ・キロ程・上下を求める", () => 
     assert.match(generateDiagram("", signals, { tracks }).html, /公開の場に出さないで/);
 });
 
+test("セグメントDBがあれば、転てつ器・交差・境目を実際の順に並べる", () => {
+    // 上の線(z=0)の x=100 から分かれた線が、下の線(z=-5)を x=150 で横切る
+    const point = (id, x, z) => ({ id, point: { x, z } });
+    const line = (id, s, e) => ({ id, name: id, up_end: "start", mileage: { start: "0", end: "+" }, edges: [{ edge_id: `${s}${e}`, direction: "forward" }] });
+    const db = {
+        raw_nodes: [point("a", 0, 0), point("s", 100, 0), point("b", 300, 0), point("c", 0, -5), point("e", 300, -5), point("d", 300, -20)],
+        raw_edges: ["as", "sb", "ce", "sd"].map((id) => ({ id, start_node_id: id[0], end_node_id: id[1] })),
+        segments: [line("左", "a", "s"), line("右", "s", "b"), line("下", "c", "e"), line("渡り", "s", "d")],
+    };
+    const track = (id, ...sections) => ({ id, sub_tracks: [{ sections: sections.map(([segment_id, start, end]) => ({ segment_id, start, end })) }] });
+    const tracks = measureTracks(db, { tracks: [
+        track("A", ["左", "0#L", "80"]),
+        track("P", ["左", "80", "0#R"], ["右", "0#L", "100"], ["渡り", "0#L", "30"]),
+        track("B", ["右", "100", "0#R"]),
+        track("X", ["渡り", "30", "90"], ["下", "100", "220"]),
+        track("C", ["下", "0#L", "100"]),
+        track("E", ["下", "220", "0#R"]),
+        track("D", ["渡り", "90", "0#R"]),
+    ] });
+    const signals = {
+        R1: route("right", "A", ["P"], "B", { S1: "normal" }),
+        R2: route("right", "A", ["P", "X"], "D", { S1: "reverse" }),
+        R3: route("right", "C", ["X"], "E"),
+    };
+    const { check, warnings, svg } = generateDiagram("", signals, { tracks });
+    assert.deepEqual(warnings, []);
+    const at = Object.fromEntries(check.map((e) => [e.name, e]));
+    const names = ["P の S1", "P と X の境目", "X の交差", "X と D の境目", "P と B の境目", "X と E の境目"];
+    for (let i = 1; i < names.length; i++) assert.ok(at[names[i - 1]].x < at[names[i]].x, `${names[i - 1]} が ${names[i]} より左にありません`);
+    assert.equal(at["C と X の境目"].x, at["P の S1"].x, "同じ位置の点がそろっていません");
+    assert.ok(Math.abs(at["X の交差"].s - 150) < 0.1);
+
+    // 手動補正は、線形に合わせた配置の上でも同じように働く
+    const moved = generateDiagram("", signals, { tracks, adjust: [{ signal: "R3", dx: -10 }] }).svg;
+    const xOf = (body) => Number(body.match(/<text x="([-\d.]+)"[^>]*>R3</)[1]);
+    assert.equal(xOf(moved) - xOf(svg), -10);
+});
+
+test("プロジェクトに一部の軌道回路しかなくても、図を作る", () => {
+    const signals = { R1: route("right", "A", ["P"], "B", { S1: "normal" }), R2: route("right", "A", ["P"], "C", { S1: "reverse" }) };
+    const section = { segment: "s", length: 10, from: 0, to: 10, points: [{ x: 0, z: 0 }, { x: 10, z: 0 }] };
+    const { svg, warnings } = generateDiagram("", signals, { tracks: new Map([["A", { length: 10, branched: false, sections: [section] }]]) });
+    assert.match(warnings.join(), /P はプロジェクトにない/);
+    assert.ok(!/NaN|undefined|null/.test(svg));
+});
+
 test("見出しと、現示の上限を読む", () => {
     assert.deepEqual([...readHeadings("### 甲駅 ###\n[S1]\n[S2]\n### 乙駅\n[S3]")], [["S1", "甲駅"], ["S2", "甲駅"], ["S3", "乙駅"]]);
     assert.equal(maxAspect({ update_callback: "u.fixed(1)" }), 1);
