@@ -14,6 +14,7 @@ const path = require("path");
 const toml = require("toml");
 const generateAreaTrack = require("../build/generate_area_track");
 const { readAreaTrack } = require("../build/area_track_source");
+const { generateCtcLayout } = require("../build/generate_ctc_layout");
 const { generateSignal, buildControlsMap, detectControlsCycle } = require("../build/generate_signal");
 
 process.chdir(path.join(__dirname, ".."));
@@ -31,9 +32,10 @@ async function main() {
         // tests/repro_send_rule.lua が比較に使う、callback を元の Lua のまま書き出したもの
         fs.promises.writeFile("res/area_track_plain.lua", mark + generateAreaTrack(areaTrack.data, { plain: true })),
         fs.promises.writeFile("res/signal.lua", generateSignal(signalObj)),
+        fs.promises.writeFile("res/ctc_layout.lua", generateCtcLayout(fs.readFileSync("res/ctc_channel_layout.csv", "utf8"))),
     ]);
 
-    console.log("Generated res/area_track.lua and res/signal.lua from " + areaTrack.path + " and res/signal.toml.");
+    console.log("Generated res/area_track.lua, res/signal.lua and res/ctc_layout.lua from " + areaTrack.path + ", res/signal.toml and res/ctc_channel_layout.csv.");
 }
 
 main().catch((err) => {

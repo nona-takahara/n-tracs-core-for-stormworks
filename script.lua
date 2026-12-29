@@ -22,6 +22,7 @@ local apply_arc = require("res.arc")
 local crossing_factory = require("res.crossing")
 local apply_command = require("src.n_tracs_soyabridge.command")
 local WebCtc = require("src.n_tracs_soyabridge.web_ctc")
+local GameCtc = require("src.n_tracs_soyabridge.game_ctc")
 
 apply_area_track(sw)
 apply_signal(sw)
@@ -32,6 +33,7 @@ apply_arc(sw)
 local crossing = crossing_factory(sw)
 local command_module = apply_command(sw)
 sw.web = WebCtc.new(sw, CTC_VERSION, command_module.run_remote)
+sw.ctc = GameCtc.new(sw, require("res.ctc_layout"), require("res.ctc_window"))
 
 dofile("res.maplabel")
 
@@ -97,6 +99,8 @@ function onTick()
 	Phase = ((Phase or 0) + 1) % 6
 	if Phase == 1 then
 		sw:get_vehicle_data(6)
+		-- ゲーム内CTCの要求は、次の Core 演算で処理する
+		sw.ctc:receive()
 	elseif Phase == 2 then
 		sw:before_process()
 	elseif Phase == 3 then
@@ -110,6 +114,7 @@ function onTick()
 		-- 全ての情報を配信するフェーズ
 		SendingSign = (SendingSign or -1) * -1
 		sw:broadcast(SendingSign)
+		sw.ctc:send()
 
 		while #command_module.DELAY_ANNOUNE > 0 do
 			local calls = table.remove(command_module.DELAY_ANNOUNE, 1)
@@ -164,7 +169,5 @@ function onButtonPress(vehicle_id, peer_id, button_name)
 		sw:load_vehicle(vehicle_id)
 	end
 
-	--if button_name == "Activate CTC" then
-	--	CTC = vehicle_id
-	--end
+	sw.ctc:on_button(vehicle_id, button_name)
 end

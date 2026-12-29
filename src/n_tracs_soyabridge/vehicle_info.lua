@@ -8,6 +8,7 @@ local SetRoute     = require("src.n_tracs_core.switch.set_route")
 ---@field tracks string[]
 ---@field points PointSetter[]
 ---@field arc_send boolean
+---@field is_desk boolean ゲーム内CTC卓か
 ---@field arc_levers string[] 採用されている「動き」の指令値(列選)を受け取る信号機
 ---@field alias string[]
 local VehicleInfo  = {}
@@ -51,8 +52,14 @@ function VehicleInfo.new(vehicle_id, sw)
     obj.arc_send = false
     obj.arc_levers = {}
     obj.alias = {}
+    obj.is_desk = false
 
     for _, button in ipairs(vdata.components.buttons) do
+        -- ゲーム内CTC卓は、起動ボタンがあれば卓とみなす
+        if button.name == "Activate CTC" then
+            obj.is_desk = true
+        end
+
         if button.name == "N-TRACS RESET" then
             f = true
         end
