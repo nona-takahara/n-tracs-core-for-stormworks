@@ -857,31 +857,29 @@ for k, art in enumerate((ARROW, [row[::-1] for row in ARROW])):
                 d.point((ax + 12 * k + i, ay + j), fill=GRAY)
 
 # ---- ARC要求の窓: 進行方向を指す三角+四角の中に、運行番号2桁。状態は地の色で表す(消灯は灰) ----
-# 窓の運行番号の字体(3x4)。Nonaの指定
-WINDOW_DIGITS = {
-    "0": ["###", "#.#", "#.#", "###"], "1": ["..#", "..#", "..#", "..#"], "2": ["##.", "..#", ".#.", "###"],
-    "3": ["##.", "..#", "..#", "##."], "4": [".##", "#.#", "###", "..#"], "5": ["###", "#..", "..#", "##."],
-    "6": [".##", "#..", "###", "###"], "7": ["###", "..#", ".#.", "#.."], "8": ["###", "#.#", "###", "###"],
-    "9": ["###", "###", "..#", "##."],
-}
+# 窓の運行番号の字体。7セグメント風の 3x5(Nonaの指定)。a〜g は7セグの線の名前
+SEGMENTS = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc",
+            "5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg"}
+SEGMENT_DOTS = {"a": [(0, 0), (1, 0), (2, 0)], "b": [(2, 0), (2, 1), (2, 2)], "c": [(2, 2), (2, 3), (2, 4)],
+                "d": [(0, 4), (1, 4), (2, 4)], "e": [(0, 2), (0, 3), (0, 4)], "f": [(0, 0), (0, 1), (0, 2)],
+                "g": [(0, 2), (1, 2), (2, 2)]}
 
 
 def arc_window(draw, x, y, right, color, number=None):
-    """左上が (x, y) の 12x6 の窓。四角は 9x6、三角は 3x6。number がなければ(要求なし)、枠だけにする。
+    """左上が (x, y) の 12x7 の窓。四角は 9x7、三角は 3x7。number がなければ(要求なし)、枠だけにする。
     塗りつぶすと、同じ灰色のホームと紛らわしいため"""
     box = x if right else x + 3
-    shape = {(box + i, y + j) for i in range(9) for j in range(6)}
-    shape |= {(box + 9 + k if right else box - 1 - k, y + j) for k in range(3) for j in range(k, 6 - k)}
+    shape = {(box + i, y + j) for i in range(9) for j in range(7)}
+    shape |= {(box + 9 + k if right else box - 1 - k, y + j) for k in range(3) for j in range(k, 7 - k)}
     if number is None:
         shape = {(i, j) for i, j in shape if not {(i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)} <= shape}
     for dot in shape:
         draw.point(dot, fill=color)
     cx = box + 1
     for c in number or "":
-        for j, row in enumerate(WINDOW_DIGITS[c]):
-            for i, bit in enumerate(row):
-                if bit == "#":
-                    draw.point((cx + i, y + 1 + j), fill=(0, 0, 0))
+        for segment in SEGMENTS[c]:
+            for i, j in SEGMENT_DOTS[segment]:
+                draw.point((cx + i, y + 1 + j), fill=(0, 0, 0))
         cx += 4
 
 
@@ -892,9 +890,9 @@ for w in data["windows"]:
     right = own[0]["direction"] == "right"
     ax = sum(px(m["x"]) + sum(m["span"]) // 2 for m in own) // len(own)
     ay = sum(m["cy"] - (RAISE if px(m["x"]) > raise_at else 0) for m in own) // len(own)
-    spots = sorted(((abs(x + 6 - ax) + 2 * abs(y + 3 - ay), x, y) for x in range(1, width - 13) for y in range(11, window_top - 7)
+    spots = sorted(((abs(x + 6 - ax) + 2 * abs(y + 3 - ay), x, y) for x in range(1, width - 13) for y in range(11, window_top - 8)
                     if abs(x + 6 - ax) < 90 and whole(x, x + 11)))
-    free = next((q for q in spots if image.crop((q[1] - 1, q[2] - 1, q[1] + 13, q[2] + 7)).getbbox() is None), None)
+    free = next((q for q in spots if image.crop((q[1] - 1, q[2] - 1, q[1] + 13, q[2] + 8)).getbbox() is None), None)
     if free is None:
         unplaced.append(w["label"])
         continue
