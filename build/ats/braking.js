@@ -53,50 +53,29 @@ function gradedDistance(v0, v1, free, decel, grades, x0 = 0) {
 }
 
 /**
- * 停止へ向かう通り道を走らせる。位置は停止限界が 0。
- * @returns {{ over: number|null, limitSpeed: number, curve: number[][] }}
- *   over は停止限界を越える距離[m](負は手前で止まる余裕)。停止の値が出ない通り道では null
- */
-function stopRun({ steps, grades }, free, decel) {
-    const stops = steps.length > 0 && steps.at(-1)[2] === 0;
-    const curve = [];
-    let limit = null;
-    const out = run({ steps, grades, free, decel, beyond: stops ? 0 : (steps.at(-1)?.[2] ?? 0) }, steps[0]?.[0] ?? 0, (steps[0]?.[2] ?? 0) / 3.6, (x, v) => {
-        curve.push([x, v * 3.6]);
-        if (limit === null && x >= 0) limit = v * 3.6;
-        return !stops && x >= 0;
-    });
-    curve.push([out.x, out.v * 3.6]);
-    return { over: stops ? out.x : null, limitSpeed: limit ?? 0, curve };
-}
-
-/**
  * 停止限界へ向けて値が下がっていく区間ごとに、その値の速度で区間の終わりに達した列車を走らせる。
- * 前の区間の速度は持ち越さない。位置は停止信号機が 0。停止限界は、そこから半重複区間の長さ overlap だけ先。
- * stop は止まる位置、over は停止限界を越える距離。
- * @returns {{ name: string, v0: number, from: number, over: number|null, limitSpeed: number, curve: number[][] }[]} 速い順
+ * 前の区間の速度は持ち越さない。位置は停止信号機が 0。停止信号機を越えたら、停止の値が出ていなくても、
+ * 同じ空走時間と減速度で止まるまで制動する。停止限界は、信号機から半重複区間の長さ overlap だけ先。
+ * @returns {{ name: string, v0: number, from: number, stop: number, over: number, limitSpeed: number, curve: number[][] }[]}
+ *   速い順。stop は止まる位置、over は停止限界を越える距離[m](負は手前で止まる)、limitSpeed は停止限界を通る速度
  */
 function entryRuns({ steps, grades, overlap = 0 }, free, decel) {
-    const stops = steps.length > 0 && steps.at(-1)[2] === 0;
     let first = steps.length - 1;
     while (first > 0 && steps[first - 1][2] > steps[first][2]) first--;
     const out = [];
     for (let i = first; i < steps.length; i++) {
         const [, x0, v0, name] = steps[i];
-        if (v0 === 0 || (!stops && x0 >= 0)) continue;
+        if (v0 === 0) continue;
         const curve = [[x0, v0]];
-        let limit = x0 >= 0 ? v0 : null;
-        const end = run({ steps, grades, free, decel, beyond: stops ? 0 : steps.at(-1)[2] }, x0, v0 / 3.6, (x, v) => {
+        const end = run({ steps, grades, free, decel, beyond: 0 }, x0, v0 / 3.6, (x, v) => {
             curve.push([x, v * 3.6]);
-            if (limit === null && x >= 0) limit = v * 3.6;
-            return !stops && x >= 0;
+            return false;
         });
         curve.push([end.x, end.v * 3.6]);
-        // 停止限界を通る速度は、曲線から読む
-        const passed = stops ? curve.find(([m]) => m >= overlap) : null;
-        out.push({ name, v0, from: x0, stop: stops ? end.x : null, over: stops ? end.x - overlap : null, limitSpeed: stops ? (passed && end.x > overlap ? passed[1] : 0) : (limit ?? 0), curve });
+        const passed = curve.find(([m]) => m >= overlap);
+        out.push({ name, v0, from: x0, stop: end.x, over: end.x - overlap, limitSpeed: passed && end.x > overlap ? passed[1] : 0, curve });
     }
     return out;
 }
 
-module.exports = { brakingDistance, requiredDecel, gradedDistance, stopRun, entryRuns };
+module.exports = { brakingDistance, requiredDecel, gradedDistance, entryRuns };

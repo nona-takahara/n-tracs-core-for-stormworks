@@ -7,11 +7,10 @@ const { findLua } = require("../find_lua");
 const { readPlan } = require("./plan");
 const { buildScenes } = require("./scenes");
 const { createGeometry, layout, steps, ahead, STOP_MAX } = require("./profile");
-const { requiredDecel, gradedDistance, stopRun } = require("./braking");
+const { requiredDecel, gradedDistance } = require("./braking");
 const { formatKilometer } = require("../diagram/mileage");
 
 const APPROACH = 3000; // 停止限界の手前、この距離[m]から走らせる
-const pick = ({ over, limitSpeed }) => ({ over, limitSpeed });
 
 const ROOT = path.join(__dirname, "..", "..");
 
@@ -164,7 +163,7 @@ function analyze({ project, signals, db, free, decel, grades = null }) {
         rows: [...rows.values()].sort((a, b) => a.margin - b.margin || String(order(a)).localeCompare(String(order(b)))),
         notes: [...notes],
         unguarded: [...unguarded.values()],
-        approaches: [...approaches.values()].map((a) => ({ ...a, ...pick(stopRun(a, free, decel)) })),
+        approaches: [...approaches.values()],
         graded: geometry.graded,
         scenes: scenes.length,
         free, decel,

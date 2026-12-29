@@ -5,7 +5,7 @@ const assert = require("node:assert");
 const fs = require("fs");
 const path = require("path");
 const toml = require("toml");
-const { brakingDistance, requiredDecel, stopRun, entryRuns } = require("../build/ats/braking");
+const { brakingDistance, requiredDecel, entryRuns } = require("../build/ats/braking");
 const { splitSend } = require("../build/ats/plan");
 const { analyze } = require("../build/ats/analyze");
 
@@ -19,17 +19,13 @@ test("空走と一定の減速度から距離を求め、その距離からは�
     assert.strictEqual(requiredDecel(72, 0, 2, 40), null);
 });
 
-test("停止へ向かう通り道では、落としきれなかった速度を次の区間へ持ち越す", () => {
-    // 72 → 36 → 停止。36 への境界から停止限界まで 250 m。72 km/h から止まるには 290 m 要る
-    const steps = [[-500, -250, 72], [-250, -100, 36], [-100, -10, 18], [-10, 0, 0]];
-    const run = stopRun({ steps, grades: [] }, 2, 0.8);
-    assert.ok(Math.abs(run.over - 40) < 3, String(run.over));
-    assert.ok(run.limitSpeed > 0);
-    // 下り勾配では、止まるまでが延びる。上りでは縮む
-    assert.ok(stopRun({ steps, grades: [[-500, 500, -10]] }, 2, 0.8).over > run.over);
-    assert.ok(stopRun({ steps, grades: [[-500, 500, 10]] }, 2, 0.8).over < run.over);
-    // 停止の値が出ない通り道は、距離を出さない
-    assert.strictEqual(stopRun({ steps: steps.slice(0, 2), grades: [] }, 2, 0.8).over, null);
+test("停止の値が出なくても、停止信号機を越えたら止まるまで制動する", () => {
+    // 36 km/h で信号機に着く。空走 20 m + 62.5 m
+    const steps = [[-100, 0, 36, "Yh"]];
+    const [run] = entryRuns({ steps, grades: [], overlap: 100 }, 2, 0.8);
+    assert.ok(Math.abs(run.stop - 82.5) < 3 && run.over < 0, String(run.stop));
+    // 下り勾配では延びる
+    assert.ok(entryRuns({ steps, grades: [[0, 500, -10]] }, 2, 0.8)[0].stop > run.stop);
 });
 
 test("値が下がる区間ごとに、その速度で入った列車を別々に走らせる", () => {
