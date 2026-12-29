@@ -44,7 +44,8 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
             names: [view.group(head.members), ...head.callOn.map(view.short)],
         };
         const distance = equipment.masts.get(head.name);
-        return [{ name: head.name, members: head.members, def: head.def, direction: head.def.direction, track: first, side, arm, distance, shift: distance ? Math.sign(distance) * METRICS.mastShift : 0 }];
+        const flip = head.members.some((m) => equipment.opposite.has(m));
+        return [{ flip, name: head.name, members: head.members, def: head.def, direction: head.def.direction, track: first, side, arm, distance, shift: distance ? Math.sign(distance) * METRICS.mastShift : 0 }];
     });
     // 1本の柱に付くもの。主信号機の枝分かれには高低差を付け、入換信号機は主信号機の柱の途中に付ける
     for (const { signals, only_top_high: onlyTop } of equipment.sharedMasts) {
@@ -58,6 +59,9 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
         if (!shunt || lamps.length === 0) continue; // 図の範囲によっては、片方しか描かない
         shunt.arm.trunk = true;
         shunt.host = lamps[0];
+        // 同じ柱のものは、1つでも指定があれば、そろって反対側に描く
+        const post_ = [shunt, ...lamps];
+        if (post_.some((s) => s.flip)) for (const s of post_) s.flip = true;
     }
     // 同じ柱から枝分かれするほかの主信号機も、柱は一緒に伸びる
     for (const s of standing.filter((q) => q.host)) {
@@ -79,12 +83,14 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
     });
 
     const reach = (s) => Math.max(0, s.shift) + reachOf(s.arm) + CLEAR;
-    /** 発点 id から side へ出る信号機の、描く長さ */
-    const roomFrom = (id, side) => Math.max(0,
-        ...standing.filter((s) => !s.def.auto && s.track === id && s.side === side).map(reach),
-        ...signs.filter((s) => s.next && s.track === id && s.direction === side).map(reach));
+    /** 線路の上側に描くか。右へ進むものは上が基本で、opposite_side の指定は逆にする */
+    const isAbove = (s) => (s.direction === "right") !== Boolean(s.flip);
+    /** 発点 id から side へ出る信号機の、描く長さ。above を渡せば、その側に描くものだけを数える */
+    const roomFrom = (id, side, above) => Math.max(0,
+        ...standing.filter((s) => !s.def.auto && s.track === id && s.side === side && (above === undefined || isAbove(s) === above)).map(reach),
+        ...signs.filter((s) => s.next && s.track === id && s.direction === side && (above === undefined || isAbove(s) === above)).map(reach));
     /** 軌道回路 id の side 側の手前に立つ、自動の信号機の長さ */
-    const autoRoom = (id, side) => Math.max(0, ...standing.filter((s) => s.def.auto && s.track === id && s.side === side).map(reach));
+    const autoRoom = (id, side, above) => Math.max(0, ...standing.filter((s) => s.def.auto && s.track === id && s.side === side && (above === undefined || isAbove(s) === above)).map(reach));
     const ahead = (id, side) => Math.max(autoRoom(id, side), ...[...nodes.get(id)[side]].map((nb) => roomFrom(nb, outside[side])));
 
     const needs = { nameWidth, minWidth: adjust.widthOf, trackEnd: overrides.trackEnd, ahead, marks, markGap: (m) => markGaps.get(m) ?? {} };
@@ -116,10 +122,11 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
             return goal === undefined ? 0 : laneOf(goal) * outward;
         };
         const masts = [];
-        let l = null;
-        for (const type of ["lamp", "shunt", "sign"]) {
-            const list = p.members.filter((s) => s.arm.type === type && !s.host);
-            if (type !== "sign") list.sort((a, b) => lane(a) - lane(b));
+        const far = new Map(); // 柱との距離は、線路の上下(反対側かどうか)ごとに数える
+        for (const [type, flip] of ["lamp", "shunt", "sign"].flatMap((t) => [[t, false], [t, true]])) {
+            const list = p.members.filter((s) => s.arm.type === type && !s.host && Boolean(s.flip) === flip);
+            let l = far.get(flip) ?? null;
+            if (type !== "sign") list.sort((a, b) => (flip ? lane(b) - lane(a) : lane(a) - lane(b)));
             for (const group of type === "sign" ? list.map((s) => [s]) : list.length ? [list] : []) {
                 l = l === null ? (type === "shunt" ? METRICS.shuntOffset : METRICS.lampOffset) : l + METRICS.mastGap;
                 const trunk = p.members.find((s) => s.host && group.includes(s.host));
@@ -134,8 +141,9 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
                 if (trunk) group.push(trunk), arms.push({ ...trunk.arm, offset: 0 });
                 const move = group.map((s) => (s.name ? adjust.shift("signal", s.name) : { dx: 0, dy: 0 })).find((m) => m.dx || m.dy) || { dx: 0, dy: 0 };
                 const shift = group.find((s) => s.shift)?.shift || 0;
-                masts.push({ l, arms, dx: (p.direction === "right" ? shift : -shift) + move.dx, dy: move.dy, signals: group, moved: move.dx !== 0 || move.dy !== 0 });
+                masts.push({ l, flip, arms, dx: (p.direction === "right" ? shift : -shift) + move.dx, dy: move.dy, signals: group, moved: move.dx !== 0 || move.dy !== 0 });
                 l += Math.max(offset, rows - METRICS.nameRow);
+                far.set(flip, l);
             }
         }
         // キロ程は、いちばん外の腕の先へ引き出す
@@ -144,17 +152,19 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
             // 柱の実際の位置が書かれていれば、柱から引き出す。同じ柱の信号機は、1基に書けば足りる
             const signal = (m) => m.signals.find((s) => s.distance !== undefined) ?? m.signals.find((s) => s.name);
             const actual = masts.filter((m) => signal(m)?.distance !== undefined).map((m) => ({ m, km: mileageOf(signal(m).name).mast })).filter((x) => x.km !== null);
-            for (const { m, km } of actual) leaders.push({ dx: m.dx, dy: m.dy, from: m.l + Math.max(...m.arms.map((a) => a.offset)) + 9, text: formatKilometer(km) });
+            for (const { m, km } of actual) leaders.push({ flip: m.flip, dx: m.dx, dy: m.dy, from: m.l + Math.max(...m.arms.map((a) => a.offset)) + 9, text: formatKilometer(km) });
             const plain = masts.filter((m) => signal(m) && !actual.some((a) => a.m === m));
             const km = plain.length ? mileageOf(signal(plain[0]).name).boundary : null;
-            if (km !== null) leaders.push({ dx: 0, dy: 0, from: plain.some((m) => m.dx === 0 && m.dy === 0) ? l + 9 : 9, text: formatKilometer(km) });
+            // 引き出し線は、反対側だけに信号機があるときに限り、反対側へ出す
+            const flip = plain.every((m) => m.flip);
+            if (km !== null) leaders.push({ flip, dx: 0, dy: 0, from: plain.some((m) => m.dx === 0 && m.dy === 0) ? far.get(flip) + 9 : 9, text: formatKilometer(km) });
         }
-        return { ...p, masts, leaders: leaders.map((k) => ({ ...k, to: l + METRICS.leader })) };
+        return { ...p, masts, leaders: leaders.map((k) => ({ ...k, to: far.get(Boolean(k.flip)) + METRICS.leader })) };
     });
     for (const names of unordered) at.warnings.push(`${names.join("・")} は、1本の柱から枝分かれしますが、高さの順が書かれていないので、同じ高さに描きました。diagram.toml の [[shared_mast]] で指定できます`);
     const postElements = (p, y) => [
-        ...p.masts.map((m) => ({ type: "mast", x: p.x + m.dx, y: y + m.dy, direction: p.direction, l: m.l, arms: m.arms })),
-        ...p.leaders.map((k) => ({ type: "kilometer", x: p.x + k.dx, y: y + k.dy, direction: p.direction, from: k.from, to: k.to, text: k.text })),
+        ...p.masts.map((m) => ({ type: "mast", x: p.x + m.dx, y: y + m.dy, direction: p.direction, l: m.l, arms: m.arms, flip: m.flip })),
+        ...p.leaders.map((k) => ({ type: "kilometer", x: p.x + k.dx, y: y + k.dy, direction: p.direction, from: k.from, to: k.to, text: k.text, flip: k.flip })),
     ];
 
     // 開通てこ。過走余裕の区間の手前にある着発線に描く
@@ -185,10 +195,15 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
     });
     const obstacles = []; // 斜めの線が避けるもの
     for (const p of posts) {
-        const up = p.direction === "right";
-        reserveDrawn(p.lane, up, postElements(p, 0));
-        const parts = p.masts.flatMap((m) => draw({ type: "mast", x: p.x + m.dx, y: m.dy, direction: p.direction, l: m.l, arms: m.arms }));
-        obstacles.push({ lane: p.lane, up, x0: Math.min(...parts.map((q) => q.x0)), x1: Math.max(...parts.map((q) => q.x1)), h: 4 + Math.max(...parts.map((q) => (up ? -q.y0 : q.y1))) });
+        for (const flip of [false, true]) {
+            const up = (p.direction === "right") !== flip;
+            const elements = postElements(p, 0).filter((e) => Boolean(e.flip) === flip);
+            if (elements.length === 0) continue;
+            reserveDrawn(p.lane, up, elements);
+            const parts = elements.filter((e) => e.type === "mast").flatMap(draw);
+            if (parts.length === 0) continue;
+            obstacles.push({ lane: p.lane, up, x0: Math.min(...parts.map((q) => q.x0)), x1: Math.max(...parts.map((q) => q.x1)), h: 4 + Math.max(...parts.map((q) => (up ? -q.y0 : q.y1))) });
+        }
     }
     for (const o of openings) reserveDrawn(o.lane, o.direction === "right", [{ type: "opening", ...o, y: 0 }]);
     const tallest = (list, x0, x1) => Math.max(0, ...list.filter((b) => b.x0 < x1 && b.x1 > x0).map((b) => b.h));
@@ -226,10 +241,10 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
     /** 斜めに渡る線が、境界を越えてから傾き始めるまでの長さ。その場所に描く信号機を避ける */
     const run = (id, side, nb) => {
         if (nodes.get(id).stub) return 0;
-        const signalsAbove = side === "right"; // 右へ進む信号機は線路の上に描く
         const goesUp = laneOf(nb) < laneOf(id);
         const beside = inLine(nb, outside[side]);
-        return signalsAbove === goesUp ? roomFrom(id, side) : Math.max(beside === undefined ? 0 : roomFrom(beside, side), autoRoom(nb, outside[side]));
+        // 斜めの線が通る側にある信号機を避ける。自分の段は行き先の側、相手の段はその逆の側
+        return Math.max(roomFrom(id, side, goesUp), beside === undefined ? 0 : roomFrom(beside, side, !goesUp), autoRoom(nb, outside[side], !goesUp));
     };
     /** nb へ向かう線が、id の段から離れる位置と、通る転てつ器 */
     const leave = (id, side, nb) => {

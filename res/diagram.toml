@@ -10,6 +10,15 @@ clearance_distance = 4
 # 同じ位置に並ぶ入換信号機を、進路表示機の付いた1基にまとめる
 merge_shunts = true
 
+# 進行方向の側(右向きは線路の上、左向きは下)と反対の側に描く信号機。[aspect] より前に書くこと
+opposite_side = [
+    "HLT1L",
+    "NHB2R", "NHB13R",
+    "TKM12R", "TKM11L", "TKM15R", "TKM13L",
+    "SNH4R", "SNH12R",
+    "SNH11L", "SNH12L", "SNH12LZ",
+]
+
 # 線の上下を入れ替えるときだけ書く。[aspect] より前に書くこと。例:
 # above = [["NMC2RT", "NMC1RT"]]
 

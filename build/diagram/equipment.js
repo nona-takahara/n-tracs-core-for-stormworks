@@ -74,6 +74,11 @@ function readEquipment(config, topology, signals) {
         }
         return [];
     });
+    const oppositeList = config.opposite_side ?? [];
+    if (!Array.isArray(oppositeList) || oppositeList.some((v) => typeof v !== "string")) throw new Error('opposite_side は ["信号機"] の形で書いてください');
+    const unknown = lost(oppositeList, isSignal);
+    if (unknown.length) warnings.push(`opposite_side の ${unknown.join("・")} が signal.toml にないので、使いません`);
+    const opposite = new Set(oppositeList.filter(isSignal));
     const crossings = read("crossing", ["name", "track", "at", "to"], ["name", "track", "at"], (e, where) => {
         text(e, "name", where), text(e, "track", where), ratio(e, "at", where);
         if (e.to !== undefined) text(e, "to", where);
@@ -107,7 +112,7 @@ function readEquipment(config, topology, signals) {
         if (e.kind === "repeater") names(e, "for", where);
         return missing;
     });
-    return { warnings, platforms, numbers, masts: new Map(masts.map((m) => [m.signal, m.distance])), sharedMasts, crossings, signs };
+    return { warnings, platforms, numbers, masts: new Map(masts.map((m) => [m.signal, m.distance])), sharedMasts, crossings, signs, opposite };
 }
 
 module.exports = { readEquipment };
