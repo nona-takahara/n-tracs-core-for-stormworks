@@ -17,7 +17,7 @@ button:hover{background:#2a2a2a}
 .key::before{content:"";display:inline-block;width:18px;height:4px;margin-right:5px;vertical-align:middle;background:var(--c)}
 #scroll{overflow:auto}
 svg{display:block;--k:2}
-svg text{font:19px Arial,sans-serif;fill:#fff}
+svg text{font:26px Arial,sans-serif;fill:#fff}
 .rail{fill:none;stroke:#fff;stroke-width:calc(3.75px * var(--k));cursor:pointer}
 .rail.locked{stroke:#fa5}
 .rail.short{stroke:#f05}
@@ -31,12 +31,14 @@ svg text{font:19px Arial,sans-serif;fill:#fff}
 .head.shunt.on,.head.callon.on{fill:#fd0}
 .dot{fill:#000;stroke:#fff;stroke-width:calc(1.5px * var(--k))}
 .indicator{fill:#000;stroke:#fff;stroke-width:calc(1.875px * var(--k))}
-svg text.route{fill:#fa5;font-weight:700}
+svg text.route{font-size:21px;fill:#fa5;font-weight:700}
 .name,.switch{cursor:pointer}
 svg .name.input{text-decoration:underline}
 .plate{fill:#000;stroke:#fff;display:none}
 svg text.train{font-weight:700;fill:#fd0}
-svg text.station{font-size:24px;font-weight:700}
+svg text.station{font-size:30px;font-weight:700}
+.mast .pole,.mast .head,.mast .indicator{stroke-width:calc(1.875px * var(--k) / 1.35)}
+.mast .dot{stroke-width:calc(1.5px * var(--k) / 1.35)}
 .still *{stroke:#808080;stroke-width:calc(1.125px * var(--k))}
 .still text{stroke:none;fill:#fff}
 .still polyline,.still path{fill:none}

@@ -25,3 +25,5 @@ ctc.apply({ "track.NHB5LT.short": 1, "switch.NHB21.k": 2, "signal.NHB5R.aspect":
 ```
 
 サーバーと画面の間の通信は、まだ決まっていません。
+
+信号機と転てつ器の名前は、駅の記号を省いた番号だけで表示します(CTC ビークル版と同じです)。

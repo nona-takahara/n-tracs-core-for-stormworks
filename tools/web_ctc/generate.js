@@ -63,7 +63,14 @@ const pts = (list) => list.map((p) => `${n(p[0])},${n(p[1])}`).join(" ");
 const boundsOf = [];
 const see = (x, y) => boundsOf.push([x, y]);
 const layers = [[], [], [], []]; // 0 線路、1 開通していない側の切れ目、2 記号、3 文字
-const text = (x, y, s, cls, anchor = "middle", attr = "", size = 14) => {
+const written = []; // 信号機の名前が占める場所
+const boxOf = (x, y, s, anchor) => {
+    const w = textWidth(s, FONT);
+    const left = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
+    return [left, y - 20, left + w, y + 4];
+};
+const hits = (a) => written.some((b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]);
+const text = (x, y, s, cls, anchor = "middle", attr = "", size = FONT) => {
     const w = textWidth(s, size);
     see(anchor === "start" ? x : x - w, y - size);
     see(anchor === "end" ? x : x + w, y + 4);
@@ -92,18 +99,24 @@ function splitRail({ points, tracks, cuts }) {
 
 // 信号機の形と色は、Teinishi さんの表示盤の試作に合わせている(コードは書き起こし)
 const RADIUS = { home: 13, block: 10 };
-const LINE = 19; // 名前の1行
+const ZOOM = 1.35; // 信号機の図記号は、柱の根元を中心に拡大する。線の太さは panel.html で戻す
+const FONT = 26;
+const LINE = 27; // 名前の1行
+// 名前は、駅の記号を省いて番号だけにする(CTC ビークル版と同じ)。'NHB_TKM3' は '3'、'NHB11〜14L' は '11〜14L'
+const short = (name) => name.replace(/^[A-Za-z_]+(?=\d)/, "");
 
 function addMast(e) {
+    const zoom = (x, y) => [e.x + (x - e.x) * ZOOM, e.y + (y - e.y) * ZOOM];
+    const symbols_ = [];
     const at_ = frame(e.x, e.y, e.direction);
     const right = e.direction === "right";
     const lever = (list) => ` data-lever="${list.join(" ")}"`;
-    const line = (list) => layers[2].push(`<polyline class="pole" points="${pts(list)}"/>`);
+    const line = (list) => symbols_.push(`<polyline class="pole" points="${pts(list)}"/>`);
     const circle = (f, l, r, cls, attr = "") => {
         const [cx, cy] = at_(f, l);
-        see(cx - r, cy - r);
-        see(cx + r, cy + r);
-        layers[2].push(`<circle class="${cls}" cx="${n(cx)}" cy="${n(cy)}" r="${r}"${attr}/>`);
+        see(...zoom(cx - r, cy - r));
+        see(...zoom(cx + r, cy + r));
+        symbols_.push(`<circle class="${cls}" cx="${n(cx)}" cy="${n(cy)}" r="${r}"${attr}/>`);
     };
     // flip は、信号機を線路の反対側に描く指定(diagram.toml の opposite_side)。柱と灯の位置だけを移す
     const side = e.flip ? -1 : 1;
@@ -129,9 +142,9 @@ function addMast(e) {
             // 入換信号機: 先の外側を丸めた四角
             const p = (f, dl) => at_(head + f, arm.l + dl).map(n);
             const d = `M ${p(-9, 9)} L ${p(-3, 9)} Q ${p(9, 9)} ${p(9, -3)} L ${p(9, -9)} L ${p(-9, -9)} Z`;
-            see(...p(9, 9));
-            see(...p(-9, -9));
-            layers[2].push(`<path class="head shunt" d="${d}"${lever(arm.main)}/>`);
+            see(...zoom(...p(9, 9)));
+            see(...zoom(...p(-9, -9)));
+            symbols_.push(`<path class="head shunt" d="${d}"${lever(arm.main)}/>`);
         } else {
             circle(head, arm.l, RADIUS[size], "head lamp", lever(arm.main));
             if (arm.auto) circle(head - RADIUS.block - 7, arm.l - side * 3, 2.5, "dot");
@@ -140,26 +153,35 @@ function addMast(e) {
         if (shunt && arm.main.length > 1) {
             // まとめた入換信号機の進路表示器。開通している進路の番号を出す
             const [cx, cy] = at_(head + (arm.callOn.length ? 36 : 22), arm.l);
-            see(cx - 11, cy - 11);
-            see(cx + 11, cy + 11);
-            layers[2].push(`<rect class="indicator" x="${n(cx - 11)}" y="${n(cy - 11)}" width="22" height="22"/>`);
-            text(cx, cy + 5, "", "route", "middle", ` data-route="${arm.main.join(" ")}"`);
+            see(...zoom(cx - 11, cy - 11));
+            see(...zoom(cx + 11, cy + 11));
+            symbols_.push(`<rect class="indicator" x="${n(cx - 11)}" y="${n(cy - 11)}" width="22" height="22"/>`);
+            const [zx, zy] = zoom(cx, cy);
+            text(zx, zy + 7, "", "route", "middle", ` data-route="${arm.main.join(" ")}"`);
         }
     }
+    layers[2].push(`<g class="mast" transform="translate(${n(e.x)} ${n(e.y)}) scale(${ZOOM}) translate(${n(-e.x)} ${n(-e.y)})">${symbols_.join("")}</g>`);
     // 名前。1本の柱なら線路の反対側に、枝分かれする柱は灯の先に書く
     if (branched) {
         for (const arm of arms) {
-            const [nx, ny] = at_((trunk ? 50 : 28) + 18, arm.l);
-            arm.names.forEach((label, i) => text(nx, ny + 5 + i * LINE, label, "name", right ? "start" : "end", lever(expand(label))));
+            const [nx, ny] = zoom(...at_((trunk ? 50 : 28) + 18, arm.l));
+            arm.names.forEach((label, i) => text(nx, ny + 7 + i * LINE, short(label), "name", right ? "start" : "end", lever(expand(label))));
         }
         return;
     }
     const labels = [...arms].sort((a, b) => Number(!!a.trunk) - Number(!!b.trunk)).reverse().flatMap((a) => a.names);
     const radius = arms.some((a) => a.type !== "shunt") ? RADIUS.home : 11;
-    const [nx, ny] = at_(8, base);
+    const [nx, ny] = zoom(...at_(8, base));
+    const anchor = right ? "start" : "end";
+    const spots = labels.map((_, i) => [nx, above ? ny - radius * ZOOM - 7 - i * LINE : ny + radius * ZOOM + 24 + i * LINE]);
+    // となりの線の信号機の名前と重なる1行の名前は、記号の先へ寄せる(CTC ビークル版と同じ)
+    if (labels.length === 1 && hits(boxOf(...spots[0], short(labels[0]), anchor))) {
+        const [x, y] = zoom(...at_(Math.max(...arms.map((a) => (a.type === "shunt" ? 22 : 45))) + 13, base));
+        spots[0] = [x, y + 9];
+    }
     labels.forEach((label, i) => {
-        const y = above ? ny - radius - 6 - i * LINE : ny + radius + 18 + i * LINE;
-        text(nx, y, label, "name", right ? "start" : "end", lever(expand(label)));
+        written.push(boxOf(...spots[i], short(label), anchor));
+        text(...spots[i], short(label), "name", anchor, lever(expand(label)));
     });
 }
 
@@ -217,8 +239,8 @@ for (const e of elements) {
     } else if (e.type === "trackName") {
         const track = e.name.replace(/^\(|\)$/g, "");
         // 列車がいれば、軌道回路の位置に運行番号の札を出す
-        layers[2].push(`<rect class="plate" x="${n(e.x - 18)}" y="${n(e.y - 11)}" width="36" height="22" data-plate="${track}"/>`);
-        text(e.x, e.y + 5, "", "train", "middle", ` data-arc="${track}"`);
+        layers[2].push(`<rect class="plate" x="${n(e.x - 24)}" y="${n(e.y - 14)}" width="48" height="28" data-plate="${track}"/>`);
+        text(e.x, e.y + 7, "", "train", "middle", ` data-arc="${track}"`);
     } else if (e.type === "boundary") {
         const len = Math.hypot(1, e.slope);
         const [dx, dy] = [(-e.slope / len) * 8, (1 / len) * 8];
@@ -227,6 +249,11 @@ for (const e of elements) {
     } else if (e.type === "mast") {
         addMast(e);
     } else {
+        // 画面の駅名は図面より大きいので、その分の場所を取る
+        if (e.type === "stationName") {
+            see(e.x - textWidth(e.name, 30) / 2, e.y - 24);
+            see(e.x + textWidth(e.name, 30) / 2, e.y);
+        }
         // ホームに「ホーム」の文字は入れない
         for (const part of draw(e).filter((p) => !(e.type === "platform" && p.svg.startsWith("<text")))) {
             see(part.x0, part.y0);
@@ -241,11 +268,11 @@ layers[1].push(...through);
 // 転てつ器の名前。上下と左右にずらした候補から、線路にも他の名前にもかからないものを選ぶ
 const taken = [];
 for (const { point: e, id } of names) {
-    const w = textWidth(e.name, 14);
+    const w = textWidth(short(e.name), FONT);
     const up = e.reverse.y > 0 || e.normal.y > 0;
-    const spots = [0, -24, 24, -48, 48, -72, 72].flatMap((dx) => (up ? [-10, 21] : [21, -10]).map((dy) => ({ x: e.x + (e.dx || 0) + dx, y: e.y + (e.dy || 0) + dy })));
+    const spots = [0, -24, 24, -48, 48, -72, 72].flatMap((dx) => (up ? [-12, 28] : [28, -12]).map((dy) => ({ x: e.x + (e.dx || 0) + dx, y: e.y + (e.dy || 0) + dy })));
     const clear = ({ x, y }) => {
-        const box = [x - w / 2 - 2, y - 12, x + w / 2 + 2, y + 3];
+        const box = [x - w / 2 - 2, y - 21, x + w / 2 + 2, y + 5];
         const inside = (X, Y) => X > box[0] && Y > box[1] && X < box[2] && Y < box[3];
         const onRail = rails.some((r) => r.points.slice(1).some(([bx, by], i) => {
             const [ax, ay] = r.points[i];
@@ -254,7 +281,7 @@ for (const { point: e, id } of names) {
         return !onRail && taken.every((t) => t[2] < box[0] || t[0] > box[2] || t[3] < box[1] || t[1] > box[3]) && (taken.push(box), true);
     };
     const spot = spots.find(clear) || spots[0];
-    text(spot.x, spot.y, e.name, "switch", "middle", ` data-switch="${id}"`);
+    text(spot.x, spot.y, short(e.name), "switch", "middle", ` data-switch="${id}"`);
 }
 
 const xs = boundsOf.map((p) => p[0]);
@@ -268,7 +295,7 @@ const jumps = interlocked.map(([code, s]) => {
     const at_ = own.map((e) => e.x);
     const x = (Math.min(...at_) + Math.max(...at_)) / 2;
     // 図面側が駅名を置いていれば、それをそのまま使う
-    if (!elements.some((e) => e.type === "stationName")) text(x, view[1] + 20, `${s.name} ${code}`, "station", "middle", "", 16);
+    if (!elements.some((e) => e.type === "stationName")) text(x, view[1] + 20, `${s.name} ${code}`, "station", "middle", "", 30);
     return { code, x };
 }).sort((a, b) => a.x - b.x);
 
