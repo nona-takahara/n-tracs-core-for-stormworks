@@ -9,7 +9,7 @@ FONT = os.environ.get("CTC_FONT", os.path.join(os.path.dirname(os.path.abspath(_
 FONT_SIZE = 8
 HEIGHT = 96                 # 原稿の高さ。前の原稿と同じ
 LANE_Y = [22, 41, 51, 66, 71, 78]   # 上から順の、線の高さ。並走する本線の間は、前の原稿と同じ10画素
-WIDTH = 960                 # 原稿の幅。160 の倍数
+WIDTH = 1120                 # 原稿の幅。160 の倍数
 MIN_GAP, MARGIN = 5, 8
 
 # 図記号。前の原稿(640x96)から1ドットずつ写したもの。右向きの形で、柱が左端の列。左向きは180度回して使う。
@@ -310,6 +310,54 @@ for left, right in zip(places, places[1:]):
     need += [(i, j, 1) for x, i, a in along if x == left for y, j, b in along if y == right and a != b]
 
 
+# ---- 画面の区切り: 160画素ごとに別の画面になるので、記号は区切りをまたがない ----
+SCREEN, EDGE = 160, 2       # EDGE は、区切りの両側に空ける画素数
+whole = lambda a, b: (a - EDGE) // SCREEN == (b + EDGE - 1) // SCREEN      # [a, b] が1画面の中か
+together = []               # 同じ画面に置くものの組。(anchor の番号, 左の出っ張り, 右の出っ張り) の並び
+for m in masts:
+    together.append([(index[round(m["x"], 2)], m["span"][0], m["span"][1])])
+for e in kinds("boundary") + kinds("point"):
+    if round(e["x"], 2) in index:
+        together.append([(index[round(e["x"], 2)], -1, 1)])
+for r in rails:             # 斜めの線は、曲がらずに続くひと続きを1画面に収める
+    run = []
+    for a, b in zip(r["points"], r["points"][1:]):
+        way = (py(b["y"]) > py(a["y"])) - (py(b["y"]) < py(a["y"]))
+        if not way or (run and run[0] != way):
+            run = []
+        if way:
+            if not run:
+                run = [way, (index[round(a["x"], 2)], -1, 1)]
+                together.append(run)
+            run.append((index[round(b["x"], 2)], -1, 1))
+together = [[q for q in g if isinstance(q, tuple)] for g in together]
+for p in kinds("platform"):     # ホームと、両端の境界の信号機の間も、同じ画面に置く
+    if "cuts" in p:
+        left, right, a, b = p["cuts"]
+        together.append([(left, a, a), (right, -b, -b)])
+
+
+def relax(X, edges):
+    """X を下限として、条件を満たすまで右へ詰め直す。矛盾すれば None"""
+    order = sorted(edges, key=lambda n: n[1])
+    for _ in range(4 * len(anchors)):
+        before = list(X)
+        for i, j, gap in order:
+            X[j] = max(X[j], X[i] + gap)
+        for group in together:
+            lo, hi = min(X[i] + l for i, l, _ in group), max(X[i] + r for i, _, r in group)
+            if not whole(lo, hi) and hi - lo <= SCREEN - 2 * EDGE:
+                start = (hi + EDGE - 1) // SCREEN * SCREEN + EDGE
+                for i, l, _ in group:
+                    if X[i] + l < start:
+                        X[i] = start - l
+        if X == before:
+            return X
+        if max(X) > WIDTH:
+            return None
+    return None
+
+
 def solve(scale, tol):
     """1km を scale 画素にして詰める。矛盾するか、幅に入らなければ None"""
     edges = list(need)
@@ -321,15 +369,8 @@ def solve(scale, tol):
             edges += [(a[1], b[1], gap - tol), (b[1], a[1], -(gap + tol))]
         else:
             edges.append((a[1], b[1], gap))
-    order = sorted(edges, key=lambda n: n[1])
-    X = [MARGIN] * len(anchors)
-    for _ in range(len(anchors) + 1):   # 変わらなくなるまで、左から詰める
-        before = list(X)
-        for i, j, gap in order:
-            X[j] = max(X[j], X[i] + gap)
-        if X == before:
-            return (X, edges) if max(X) + 2 * MARGIN <= WIDTH else None
-    return None
+    X = relax([MARGIN] * len(anchors), edges)
+    return (X, edges) if X and max(X) + 2 * MARGIN <= WIDTH else None
 
 
 # ずれの許す幅が小さい順に、幅に入るいちばん大きい縮尺を探す
@@ -352,10 +393,17 @@ for e in ends_left:
               if lane(a["y"]) == row != lane(b["y"]) and a["x"] > e["x"]]
     if joins and row not in busiest:
         dead |= {i for i in on_lane[row] if round(e["x"], 2) <= anchors[i] <= round(min(joins), 2)}
+solved = list(X)
 for i in sorted(dead, reverse=True):
     after = [X[j] - gap for a, j, gap in need if a == i]
     if after:
         X[i] = max(X[i], min(after))
+
+
+adjusted = relax(X, need)
+if not adjusted:
+    print("画面の区切りと両立しないので、側線を右へ寄せる調整は省きました")
+X = adjusted or solved
 
 
 def px(x):
@@ -369,7 +417,6 @@ def px(x):
     return X[-1]
 
 
-X = [x + (WIDTH - max(X) - MARGIN) // 2 - 8 for x in X]      # 8 は右端の回り込むホームの分
 width = WIDTH
 window_top = HEIGHT - 9
 image = Image.new("RGB", (width, HEIGHT), (0, 0, 0))
@@ -594,6 +641,7 @@ def fit(a, b, bands, label_name):
         a = (a + b - PLATFORM) // 2
         b = a + PLATFORM
     used = [(x0 - 1, x1 + 1) for x0, v0, x1, v1 in boxes if any(v0 <= bottom and top <= v1 for top, bottom in bands)]
+    used += [(k - EDGE, k + EDGE - 1) for k in range(0, WIDTH + 1, SCREEN)]       # 画面の区切り
     free = [x for x in range(a - 30, b + 31) if not any(x0 <= x <= x1 for x0, x1 in used)]
     runs = []
     for x in free:
@@ -670,7 +718,7 @@ for c in kinds("roadCrossing"):
         elif abs(c["x"] - (x1 + 10)) < 1:
             x = right + 3
     def free(x):
-        return all(image.getpixel((q, y)) in ((0, 0, 0), GRAY) or y in (top, bottom)
+        return whole(x - 2, x + 2) and all(image.getpixel((q, y)) in ((0, 0, 0), GRAY) or y in (top, bottom)
                    for q in range(x - 3, x + 4) for y in range(top - 5, bottom + 6)) and not any(abs(x - q) < 8 for q in crossed)
     spot = min((q for q in range(x - 60, x + 61) if free(q)), key=lambda q: abs(q - x), default=None)
     if spot is None:
@@ -697,6 +745,7 @@ for p in kinds("point"):
     w = label_width(number)
     dys = (3, -6) if up else (-6, 3)
     spots = [(x + dx, y + dy) for dy in dys + (8, -11) for dx in (-w // 2, -w - 2, 3, -w - 9, 10, -w - 16, 17)]
+    spots = [q for q in spots if whole(q[0], q[0] + w - 1)]
     free = [q for q in spots if image.crop((q[0] - 1, q[1] - 1, q[0] + w + 1, q[1] + 5)).getbbox() is None]
     label(*(free or spots)[0], number)
 
@@ -714,7 +763,8 @@ def bends(candidates, top, bottom, y):
     """本線のほかに何もない列と、境界の印から離れている画素数(NEAR まで)"""
     lit = lambda x: {j for j in range(top, bottom) if image.getpixel((x, j)) != (0, 0, 0)}
     clear = lambda x, m: all(lit(x + k) == {y} for k in range(-m, RAISE // 2 + m))
-    return [(x, m) for x in candidates for m in [next((m for m in range(NEAR, -1, -1) if clear(x, m)), None)] if m is not None]
+    return [(x, m) for x in candidates if whole(x, x + RAISE // 2)
+            for m in [next((m for m in range(NEAR, -1, -1) if clear(x, m)), None)] if m is not None]
 
 
 def bend(candidates):
@@ -733,7 +783,8 @@ print("本線の折れ目と境界の間(画素):", [m for _, m in cuts])
 for (top, bottom, y), (first, _) in zip(halves, cuts):
     block = image.crop((first + RAISE // 2, top, width, bottom))
     d.rectangle([first, top, width - 1, bottom - 1], fill=(0, 0, 0))
-    image.paste(block, (first + RAISE // 2, top - RAISE))
+    # 黒は写さない。上下で折れ目の列が違うと、下の段を持ち上げたときに上の線を消すため
+    image.paste(block, (first + RAISE // 2, top - RAISE), block.convert("L").point(lambda v: 255 if v else 0))
     for k in range(RAISE + 1):      # 横1・縦2
         d.point((first + min(k // 2, RAISE // 2), y - k), fill=WHITE)
 
@@ -757,12 +808,11 @@ for n in kinds("stationName"):
     titles.append((cx, text, w + (len(ARC_MARK[0]) + 3 if arc else 0), arc))
 titles.sort()
 starts = []
-for cx, text, w, _ in titles:          # 左から順に、重ならない位置にする
-    starts.append(max(3, cx - w // 2, starts[-1] + titles[len(starts) - 1][2] + 7 if starts else 0))
-limit = width - 3
-for i in range(len(titles) - 1, -1, -1):
-    starts[i] = min(starts[i], limit - titles[i][2])
-    limit = starts[i] - 7
+for cx, text, w, _ in titles:          # 左から順に、重ならず、画面の区切りをまたがない位置にする
+    after = starts[-1] + titles[len(starts) - 1][2] + 7 if starts else 3
+    spots = [x for x in range(after, width - w - 2) if whole(x - 2, x + w + 1)]
+    starts.append(min(spots, key=lambda x: (x + w // 2) // SCREEN != cx // SCREEN and 1000 + abs(x + w // 2 - cx)
+                                            or abs(x + w // 2 - cx)))
 for x, (_, text, w, arc) in zip(starts, titles):
     d.text((x, 1), text, font=font, fill=WHITE, anchor="la")
     if arc:
@@ -782,12 +832,9 @@ def point_x(switch):
 
 indicators = sorted((point_x(i), i) for t, i in data["items"] if t == "switch" and not i.endswith("_FR"))
 starts = []
-for x, _ in indicators:     # 左から順に、重ならない位置にする
-    starts.append(max(2, x - 5, starts[-1] + 13 if starts else 0))
-limit = width - 2
-for i in range(len(starts) - 1, -1, -1):
-    starts[i] = min(starts[i], limit - 9)
-    limit = starts[i] - 4
+for x, _ in indicators:     # 左から順に、重ならず、画面の区切りをまたがない位置にする
+    after = max(2, starts[-1] + 13 if starts else 0)
+    starts.append(min((q for q in range(after, width - 11) if whole(q, q + 8)), key=lambda q: abs(q - (x - 5))))
 for x, (_, switch) in zip(starts, indicators):
     label(x + 2, window_top, re.sub(r"\D", "", switch))
     for dx, color in ((0, GREEN), (5, ORANGE)):
@@ -802,7 +849,7 @@ ARROW = ["..#.....", ".#......", "########"]
 ends = [lever_x[n] for n in ("HLT1R", "NHB2R")]
 middle = sum(ends) // 2
 spots = [(middle - 10 + dx, LANE_Y[1] + dy) for dy in (13, 15, 17) for dx in sorted(range(-10, 11), key=abs)]
-ax, ay = next(q for q in spots if image.crop((q[0] - 1, q[1] - 2, q[0] + 21, q[1] + 5)).getbbox() is None)
+ax, ay = next(q for q in spots if whole(q[0], q[0] + 19) and image.crop((q[0] - 1, q[1] - 2, q[0] + 21, q[1] + 5)).getbbox() is None)
 for k, art in enumerate((ARROW, [row[::-1] for row in ARROW])):
     for j, row in enumerate(art):
         for i, c in enumerate(row):
@@ -837,7 +884,7 @@ for w in data["windows"]:
     ax = sum(px(m["x"]) + sum(m["span"]) // 2 for m in own) // len(own)
     ay = sum(m["cy"] - (RAISE if px(m["x"]) > raise_at else 0) for m in own) // len(own)
     spots = sorted(((abs(x + 5 - ax) + 2 * abs(y + 3 - ay), x, y) for x in range(1, width - 12) for y in range(11, window_top - 7)
-                    if abs(x + 5 - ax) < 90))
+                    if abs(x + 5 - ax) < 90 and whole(x, x + 10)))
     free = next((q for q in spots if image.crop((q[1] - 1, q[2] - 1, q[1] + 12, q[2] + 7)).getbbox() is None), None)
     if free is None:
         unplaced.append(w["label"])
@@ -873,3 +920,11 @@ print(f"本線の前後の入れ替わり: 図の順番と {swapped} 件、キ�
 print("信号機にかからず置けなかったホーム:", "、".join(crowded) or "なし")
 crowd = sorted({t for dots in slant_dots for t in close_ticks(dots)})
 print("斜めの線が近い境界:", crowd or "なし")
+# 区切りの両側の列に、線(横に続くもの)のほかの画素がないか
+cut_by = []
+for k in range(SCREEN, WIDTH, SCREEN):
+    for y in range(HEIGHT):
+        near = [image.getpixel((x, y)) != (0, 0, 0) for x in range(k - 3, k + 3)]
+        if (near[2] or near[3]) and not all(near):
+            cut_by.append((k, y))
+print("画面の区切りにかかる記号:", cut_by or "なし")
