@@ -32,7 +32,7 @@ function main() {
     const tracks = readTracks(values, at, parse);
     const out = at(values.out, "dist");
     const result = generateDiagram(signal.body, signal.data, {
-        tracks, maxWidth, title: config.title, above: config.above, shuntMaxAspect: config.shunt_max_aspect ?? null,
+        tracks, maxWidth, title: config.title, above: config.above, adjust: config.adjust, shuntMaxAspect: config.shunt_max_aspect ?? null,
     });
     fs.mkdirSync(out, { recursive: true });
     const files = { "diagram.html": result.html, "diagram.svg": result.svg, "diagram.tracks.csv": result.csv };

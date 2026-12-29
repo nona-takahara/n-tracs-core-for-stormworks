@@ -72,6 +72,36 @@ test("上下は設定で選べ、食い違う指定は止める", () => {
     assert.throws(() => lanes(signals, { above: [["B", "C"], ["C", "B"]] }), /食い違って/);
 });
 
+test("手動補正は、指定した所だけを動かす", () => {
+    const signals = {
+        R1: route("right", "A", ["P"], "B", { S1: "normal" }),
+        R2: route("right", "A", ["P"], "C", { S1: "reverse" }),
+    };
+    const place = (adjust) => {
+        const { svg } = generateDiagram("", signals, { adjust });
+        return Object.fromEntries([...svg.matchAll(/<text x="([-\d.]+)" y="([-\d.]+)"[^>]*>([^<]+)</g)].map((m) => [m[3], [Number(m[1]), Number(m[2])]]));
+    };
+    const moved = (adjust) => {
+        const [before, after] = [place([]), place(adjust)];
+        return Object.fromEntries(Object.keys(before).map((k) => [k, after[k].map((v, i) => v - before[k][i])]).filter(([, d]) => d.some((v) => v !== 0)));
+    };
+    assert.deepEqual(moved([{ signal: "R1", dx: -10, dy: 5 }]), { R1: [-10, 5] });
+    assert.deepEqual(moved([{ track_label: "B", dy: -7 }]), { B: [0, -7] });
+    assert.deepEqual(moved([{ switch_label: "S1", on: "P", dx: 4 }]), { S1: [4, 0] });
+    assert.deepEqual(moved([{ switch_label: "S1", on: "A", dx: 4 }]), {});
+    assert.deepEqual(moved([{ line: "C", dy: 12 }]), { C: [0, 12] });
+    assert.equal(moved([{ track: "A", width: 300 }]).B[0], 200);
+});
+
+test("手動補正の誤りは止め、なくなった名前は知らせて飛ばす", () => {
+    const signals = { R1: route("right", "A", [], "B") };
+    const run = (options) => generateDiagram("", signals, options);
+    assert.match(run({ adjust: [{ signal: "OLD", dx: 1 }], above: [["A", "OLD"]] }).warnings.join(), /OLD.*使いません.*OLD.*使いません/);
+    assert.throws(() => run({ adjust: [{ signal: "R1", width: 3 }] }), /width は書けません/);
+    assert.throws(() => run({ adjust: [{ signal: "R1", dx: "3" }] }), /数で書いて/);
+    assert.throws(() => run({ adjust: [{ dx: 3 }] }), /どれか1つ/);
+});
+
 test("セグメントDBから、長さ・キロ程・上下を求める", () => {
     // x が右、z が上の向き。P の x=100 から、B はまっすぐ、C は下へ分かれる
     const point = (id, x, z) => ({ id, point: { x, z } });

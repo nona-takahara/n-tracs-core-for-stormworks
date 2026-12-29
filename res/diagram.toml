@@ -3,3 +3,11 @@ title = "宗弥急行 信号図面"
 
 # 現示がこの番号までの信号機を、扇形の記号で描く(番号の意味は docs/usage/signal-toml.md)
 shunt_max_aspect = 1
+
+# 手動補正。自動の配置で足りない所だけを書く。例:
+# above = [["NMC2RT", "NMC1RT"]]
+#
+# [[adjust]]
+# signal = "NHB5R"
+# dx = -10
+# dy = 5

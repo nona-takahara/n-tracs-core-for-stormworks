@@ -2,6 +2,7 @@
 const { chainOf, nextSignals, maxAspect, readHeadings, buildTopology } = require("./topology");
 const { assignColumns, assignLanes, routeTo } = require("./layout");
 const { comparator } = require("./geometry");
+const { readAdjustments } = require("./adjust");
 
 const PLAIN = 100;      // 分岐のない軌道回路の最小の幅
 const POINT = 55;       // 軌道回路の端から転てつ器まで
@@ -20,17 +21,17 @@ const extent = (n, side) => {
 
 function drawItems(signals, topology, options) {
     const { nodes } = topology;
-    const { tracks } = options;
+    const { tracks, adjust } = options;
     const crossing = (n) => n.groups.length > 1;
     const label = (id) => (tracks?.has(id) ? `${id} ${Math.round(tracks.get(id).length)}m` : id);
     const widthOf = (id) => {
         const n = nodes.get(id);
         const room = textWidth(label(id)) + 24;
-        return Math.max(PLAIN, room + extent(n, "left") + extent(n, "right"), crossing(n) ? room * 2 + 20 : 0);
+        return Math.max(PLAIN, adjust.widthOf(id), room + extent(n, "left") + extent(n, "right"), crossing(n) ? room * 2 + 20 : 0);
     };
     const span = assignColumns(nodes, widthOf);
-    const { laneOf, laneCount, main } = assignLanes(topology, span, signals, chainOf, {
-        above: options.above, compare: tracks ? comparator(tracks, nodes) : null,
+    const { laneOf, laneCount, main, lineOf } = assignLanes(topology, span, signals, chainOf, {
+        above: adjust.above, compare: tracks ? comparator(tracks, nodes) : null,
     });
 
     // 信号機は、start の終わり(自動の信号機は、受け持つ最初の軌道回路の手前)に立てる
@@ -45,7 +46,7 @@ function drawItems(signals, topology, options) {
         const key = `${laneOf(first)} ${def.direction} ${x}`;
         const order = stacks.get(key) || 0;
         stacks.set(key, order + 1);
-        stands.push({ name, def, x, right, order, lane: laneOf(first) });
+        stands.push({ name, def, x, right, order, track: first, lane: laneOf(first) });
     }
     const rows = (lane, right) => Math.max(0, ...stands.filter((s) => s.lane === lane && s.right === right).map((s) => s.order + 1));
     const laneY = [];
@@ -53,7 +54,7 @@ function drawItems(signals, topology, options) {
         const above = 30 + rows(l, true) * 15;
         laneY.push(l === 0 ? above : laneY[l - 1] + Math.max(80, 30 + rows(l - 1, false) * 15 + above));
     }
-    const y = (id) => laneY[laneOf(id)];
+    const y = (id) => laneY[laneOf(id)] + adjust.lineShift(lineOf(id));
 
     const items = [];
     const put = (x0, x1, svg, layer = 0) => items.push({ x0: Math.min(x0, x1), x1: Math.max(x0, x1), svg, layer });
@@ -122,12 +123,14 @@ function drawItems(signals, topology, options) {
             }
         });
 
-        const center = crossing(n)
+        const move = adjust.shift("track_label", id);
+        const center = move.dx + (crossing(n)
             ? to - textWidth(label(id)) / 2 - 12
-            : (from + extent(n, "left") + to - extent(n, "right")) / 2;
+            : (from + extent(n, "left") + to - extent(n, "right")) / 2);
+        const labelY = ty + move.dy;
         const w = textWidth(label(id)) + 6;
-        put(center - w / 2, center + w / 2, `<rect x="${center - w / 2}" y="${ty - 8}" width="${w}" height="16" class="plate"/>`, 2);
-        text(center, ty + 4, label(id), "track");
+        put(center - w / 2, center + w / 2, `<rect x="${center - w / 2}" y="${labelY - 8}" width="${w}" height="16" class="plate"/>`, 2);
+        text(center, labelY + 4, label(id), "track");
     });
 
     function labelPoints(id, side, tree, depth) {
@@ -137,7 +140,8 @@ function drawItems(signals, topology, options) {
         // 分かれる線と反対の側に名前を書く
         const up = leaves(tree).some((nb) => laneOf(nb) < laneOf(id));
         put(x - 3, x + 3, `<circle cx="${x}" cy="${y(id)}" r="3" class="${tree.unknown ? "unknown" : "point"}"/>`, 2);
-        text(x, y(id) + (up ? 17 : -10), tree.unknown ? "転てつ器不明" : tree.sw, tree.unknown ? "missing" : "switch");
+        const move = tree.unknown ? { dx: 0, dy: 0 } : adjust.shift("switch_label", tree.sw, id);
+        text(x + move.dx, y(id) + move.dy + (up ? 17 : -10), tree.unknown ? "転てつ器不明" : tree.sw, tree.unknown ? "missing" : "switch");
         if (tree.unknown) return;
         labelPoints(id, side, tree.normal, depth + 1);
         labelPoints(id, side, tree.reverse, depth + 1);
@@ -158,22 +162,24 @@ function drawItems(signals, topology, options) {
 
     for (const s of stands) {
         const sign = s.right ? -1 : 1;
-        const cy = laneY[s.lane] + sign * (27 + s.order * 15);
+        const move = adjust.shift("signal", s.name);
+        const cy = y(s.track) + sign * (27 + s.order * 15) + move.dy;
         const back = s.right ? -1 : 1; // 信号機は、境界の手前(列車が来る側)に描く
-        const hx = s.x + back * 7;
-        const mast = s.x + back * 15;
+        const x = s.x + move.dx;
+        const hx = x + back * 7;
+        const mast = x + back * 15;
         const small = options.shuntMaxAspect !== null && maxAspect(s.def) !== null && maxAspect(s.def) <= options.shuntMaxAspect;
         const head = small
             ? `<path d="M ${mast} ${cy + 5} L ${mast} ${cy - 5} A 10 10 0 0 ${s.right ? 1 : 0} ${mast - back * 10} ${cy + 5} Z" class="head"/>`
             : `<circle cx="${hx}" cy="${cy}" r="4.5" class="head${s.def.auto ? " auto" : ""}"/>`;
-        put(mast, s.x, `<line x1="${mast}" y1="${cy - 5}" x2="${mast}" y2="${cy + 5}" class="mast"/>${small ? "" : `<line x1="${mast}" y1="${cy}" x2="${hx + back * 4.5}" y2="${cy}" class="mast"/>`}${head}`, 2);
+        put(mast, x, `<line x1="${mast}" y1="${cy - 5}" x2="${mast}" y2="${cy + 5}" class="mast"/>${small ? "" : `<line x1="${mast}" y1="${cy}" x2="${hx + back * 4.5}" y2="${cy}" class="mast"/>`}${head}`, 2);
         text(mast + back * 4, cy + 4, s.name, "signal", s.right ? "end" : "start");
     }
     /** 左右の範囲に入る線の、上端と下端 */
     const verticalRange = (x0, x1) => {
         const lanes = [...span].filter(([, s]) => s.to >= x0 && s.from <= x1).map(([id]) => laneOf(id));
         const [first, last] = [Math.min(...lanes), Math.max(...lanes)];
-        return { top: laneY[first] - 30 - rows(first, true) * 15, bottom: laneY[last] + 30 + rows(last, false) * 15 };
+        return { top: laneY[first] - 30 - rows(first, true) * 15 - adjust.reach.up, bottom: laneY[last] + 30 + rows(last, false) * 15 + adjust.reach.down };
     };
     return { items, stands, verticalRange, width: Math.max(...[...span.values()].map((s) => s.to)) };
 }
@@ -296,17 +302,19 @@ function trackCsv(tracks) {
 /**
  * @param {string} source signal.toml の中身
  * @param {object} signals それを読んだもの
- * @param {{ tracks?: Map, above?: string[][], shuntMaxAspect?: number|null, maxWidth?: number, title?: string }} options
+ * @param {{ tracks?: Map, above?: string[][], adjust?: object[], shuntMaxAspect?: number|null, maxWidth?: number, title?: string }} options
  */
 function generateDiagram(source, signals, options = {}) {
-    const { tracks = null, above = [], shuntMaxAspect = null, maxWidth = 1500, title = "信号図面" } = options;
+    const { tracks = null, above = [], adjust = [], shuntMaxAspect = null, maxWidth = 1500, title = "信号図面" } = options;
     const topology = buildTopology(signals);
     if (topology.nodes.size === 0) throw new Error("signal.toml に、図にできる信号機がありません");
+    const adjustments = readAdjustments(adjust, above, topology, signals);
+    topology.warnings.push(...adjustments.warnings);
     if (tracks) for (const id of topology.nodes.keys()) {
         if (!tracks.has(id)) topology.warnings.push(`${id} はプロジェクトにないので、長さが分かりません`);
     }
     const headings = readHeadings(source);
-    const drawing = drawItems(signals, topology, { tracks, above, shuntMaxAspect });
+    const drawing = drawItems(signals, topology, { tracks, adjust: adjustments, shuntMaxAspect });
     const svg = renderSvg(drawing, headings, maxWidth);
     const missing = [
         ["線路の端(赤い丸)", "車止めか、図の外へ続くのかは書かれていません。"],
@@ -327,7 +335,7 @@ th,td{border:1px solid #bbb;padding:4px 6px;text-align:left;vertical-align:top}t
 </style></head><body><h1>${esc(title)}</h1>
 ${tracks ? '<p class="private">公開していないセグメントDBから求めた長さとキロ程が入っています。公開の場に出さないでください。</p>' : ""}
 <div class="scroll">${svg}</div>
-<ul><li>黒い線: 定位で通る線、灰色の破線: 反位で通る線、青: 転てつ器</li><li>緑の丸: 自動の信号機、白い丸: 半自動の信号機</li>${signalType}<li>灰色の背景: 前後の段と重なる部分</li></ul>
+<ul><li>黒い線: 定位で通る線、灰色の破線: 反位で通る線、青: 転てつ器</li><li>緑の丸: 自動の信号機、白い丸: 半自動の信号機</li>${signalType}<li>灰色の背景: 前後の段と重なる部分</li>${adjustments.count ? `<li>手で補正した所が ${adjustments.count} か所あります(diagram.toml)</li>` : ""}</ul>
 <h2>確かめてほしいところ</h2>${topology.warnings.length ? `<ul>${topology.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : "<p>見つかりませんでした。</p>"}
 <h3>signal.toml に書かれていないこと</h3><ul>${missing.map(([k, v]) => `<li><b>${esc(k)}</b>: ${esc(v)}</li>`).join("")}</ul>
 <h2>進路表</h2><div>${routeTable(signals, headings)}</div>

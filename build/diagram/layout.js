@@ -96,7 +96,6 @@ function assignLanes(topology, span, signals, chainOfSignal, { above = [], compa
         if (tracks.size === 1) vote[[...tracks][0]] += def.direction === "right" ? 1 : -1;
     }
     for (const pair of above) {
-        for (const id of pair) if (!nodes.has(id)) throw new Error(`above の '${id}' は signal.toml の軌道回路にありません`);
         if (chainOfNode.get(pair[0]) === chainOfNode.get(pair[1])) throw new Error(`above の '${pair[0]}' と '${pair[1]}' は一続きの線なので、上下に分けられません`);
     }
     // 実際の線形が分かるときは、並んで走る線どうしの左右をそのまま上下にする
@@ -170,7 +169,7 @@ function assignLanes(topology, span, signals, chainOfSignal, { above = [], compa
         if (lane[chainOfNode.get(a)] >= lane[chainOfNode.get(b)]) throw new Error(`above の指定どうしが食い違っています: '${a}' を '${b}' の上に置けません`);
     }
     const levels = [...new Set(lane)].sort((x, y) => x - y);
-    return { laneOf: (id) => levels.indexOf(lane[chainOfNode.get(id)]), laneCount: levels.length, main };
+    return { laneOf: (id) => levels.indexOf(lane[chainOfNode.get(id)]), laneCount: levels.length, main, lineOf: (id) => chains[chainOfNode.get(id)] };
 }
 
 module.exports = { assignColumns, assignLanes, routeTo };
