@@ -60,8 +60,9 @@ function readEquipment(config, topology, signals) {
         return lost([e.signal], isSignal);
     });
     const seen = new Set();
-    const sharedMasts = read("shared_mast", ["signals"], ["signals"], (e, where) => {
+    const sharedMasts = read("shared_mast", ["signals", "only_top_high"], ["signals"], (e, where) => {
         names(e, "signals", where);
+        if (e.only_top_high !== undefined && typeof e.only_top_high !== "boolean") throw new Error(`${where} の only_top_high は true か false で書いてください`);
         const missing = lost(e.signals, isSignal);
         if (missing.length) return missing;
         if (e.signals.length < 2) throw new Error(`${where} の signals には、2つ以上の信号機を書いてください`);

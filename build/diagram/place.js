@@ -47,14 +47,14 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
         return [{ name: head.name, members: head.members, def: head.def, direction: head.def.direction, track: first, side, arm, distance, shift: distance ? Math.sign(distance) * METRICS.mastShift : 0 }];
     });
     // 1本の柱に付くもの。主信号機の枝分かれには高低差を付け、入換信号機は主信号機の柱の途中に付ける
-    for (const { signals } of equipment.sharedMasts) {
+    for (const { signals, only_top_high: onlyTop } of equipment.sharedMasts) {
         const [post, list] = [heads, standing].map((all) => [...new Set(signals.map((name) => all.find((s) => s.members.includes(name))))]);
         const shunts = post.filter((h) => h.kind === "shunt");
         if (shunts.length === post.length || shunts.length > 1) throw new Error(`[[shared_mast]] の ${signals.join("・")} は、1本の柱に描けません。主信号機が要り、付けられる入換信号機は1基だけです(merge_shunts か進路表示機でまとめられます)`);
         if (shunts.length && post[post.length - 1] !== shunts[0]) throw new Error(`[[shared_mast]] の ${signals.join("・")} は、入換信号機を主信号機より後に書いてください(高い順です)`);
         const lamps = list.filter((s) => s?.arm.type === "lamp");
         const shunt = list.find((s) => s?.arm.type === "shunt");
-        lamps.forEach((s, i) => Object.assign(s.arm, { rise: (lamps.length - 1 - i) * METRICS.lampRise, ordered: true }));
+        lamps.forEach((s, i) => Object.assign(s.arm, { rise: (onlyTop ? Number(i === 0 && lamps.length > 1) : lamps.length - 1 - i) * METRICS.lampRise, ordered: true }));
         if (!shunt || lamps.length === 0) continue; // 図の範囲によっては、片方しか描かない
         shunt.arm.trunk = true;
         shunt.host = lamps[0];
@@ -62,7 +62,7 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
     // 同じ柱から枝分かれするほかの主信号機も、柱は一緒に伸びる
     for (const s of standing.filter((q) => q.host)) {
         const beside = standing.filter((q) => q.arm.type === "lamp" && q.track === s.host.track && q.side === s.host.side && q.direction === s.host.direction);
-        for (const q of beside) q.arm.base = baseFor(s.arm);
+        for (const q of beside) q.arm.base = baseFor(s.arm, beside.length > 1);
     }
     const attached = (kind, name) => equipment.signs.find((s) => s.kind === kind && s.on === name);
     const signs = equipment.signs.filter((s) => ["train_stop", "vehicle_stop", "repeater"].includes(s.kind)).flatMap((s) => {

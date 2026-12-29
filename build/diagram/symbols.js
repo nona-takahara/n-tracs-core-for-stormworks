@@ -80,8 +80,8 @@ function nameAt(arm) {
 }
 /** 2つ目からの腕を分ける位置 */
 const forkAt = (arm) => (arm.type === "shunt" ? 4 : 9 + (arm.base || 0));
-/** 入換信号機を途中に付ける柱を、伸ばす長さ */
-const baseFor = (shunt) => quadrantAt(shunt) + 6;
+/** 入換信号機を途中に付ける柱を、伸ばす長さ。枝分かれするなら、分ける位置を入換信号機の名前より先にする */
+const baseFor = (shunt, forked) => Math.max(quadrantAt(shunt) + 6, forked ? reachOf(shunt) - 5 : 0);
 /** 柱から先に占める長さ */
 const reachOf = (arm) => nameAt(arm) + Math.max(0, ...arm.names.map((n) => textWidth(n)));
 

@@ -422,6 +422,18 @@ test("1本の柱に付く信号機を、書いた順の高さで描く", () => {
     assert.deepEqual(high[0].arms.map((a) => a.names[0]), masts({})[0].arms.map((a) => a.names[0]));
     assert.doesNotMatch(make({ shared_mast: [{ signals: ["R2", "R1"] }] }).warnings.join(), /高さの順/);
 
+    // 3基なら、上・中・下か、1基だけ高い形を選べる
+    const three = { ...signals, R3: route("right", "A", ["P"], "D", { S1: "reverse", S2: "reverse" }) };
+    const rises = (extra) => {
+        const { figures } = render.generateDiagram("", three, { config: { shared_mast: [{ signals: ["R2", "R1", "R3"], ...extra }] } });
+        const arms = figures[0].elements.filter((e) => e.type === "mast").flatMap((m) => m.arms);
+        return ["R2", "R1", "R3"].map((name) => arms.find((a) => a.names[0] === name).rise);
+    };
+    const [top, middle, low] = rises({});
+    assert.ok(top > middle && middle > low && low === 0);
+    assert.deepEqual(rises({ only_top_high: true }), [middle, 0, 0]);
+    assert.throws(() => rises({ only_top_high: 1 }), /true か false/);
+
     // 入換信号機は、まとめてから、主信号機の柱の途中に付ける
     assert.deepEqual(masts({ merge_shunts: true })[1].arms.map((a) => [a.names, a.indicator]), [[["R11〜12"], 2]]);
     const [one, ...rest] = masts({ merge_shunts: true, shared_mast: [{ signals: ["R2", "R1", "R11"] }] });
