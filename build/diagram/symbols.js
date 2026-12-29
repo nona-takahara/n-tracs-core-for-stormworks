@@ -70,7 +70,7 @@ const ASPECT_LINES = { 警戒: [0, 1], 注意: [S, S], 減速: [1, 0], 進行: [
  * 腕の長さ。柱の根元から灯の中心まで。
  * arm.base は、同じ柱の途中に付く入換信号機をよけて柱を伸ばす長さ、arm.rise は、枝分かれした主信号機の高低差
  */
-const lampAt = (arm) => 26 + (arm.base || 0) + (arm.rise || 0) + (arm.indicator ? 7 : 0) + (arm.auto && arm.forecast ? 8 : 0);
+const lampAt = (arm) => 26 + (arm.base || 0) + (arm.rise || 0) + (arm.indicator ? 7 : 0) + (arm.callOn?.length ? 8 : 0) + (arm.forecast && (arm.auto || arm.callOn?.length) ? 8 : 0);
 /** 主信号機の柱の途中に付く入換信号機を、単独のときより高くする長さ。進路予告機の丸1つぶん。主信号機は上げず、間を詰める */
 const liftOf = (arm) => (arm.trunk ? 2 * FORECAST_RADIUS : 0);
 const quadrantAt = (arm) => liftOf(arm) + (arm.callOn?.length ? 18 : 8) + (arm.indicator ? 7 : 0);
@@ -123,7 +123,14 @@ function drawArm(arm, l, x, y, direction) {
         if (arm.forecast) for (const d of [3.65, -3.65]) out.push(circle(...at(f - (arm.indicator ? 20 : 13), l + d), FORECAST_RADIUS));
         if (arm.indicator) indicator(f - 15);
         const [cx, cy] = at(f, l);
-        const inner = (r, [ux, uy]) => out.push(line(2, [[cx - ux * r, cy - uy * r], [cx + ux * r, cy + uy * r]]));
+        const slash = (x0, y0, r, [ux, uy]) => out.push(line(2, [[x0 - ux * r, y0 - uy * r], [x0 + ux * r, y0 + uy * r]]));
+        const inner = (r, u) => slash(cx, cy, r, u);
+        if (arm.type === "lamp" && arm.callOn?.length) {
+            // 主信号機に付く誘導信号機。灯と柱の間の、斜線の入った小さな円
+            const c = f - 18 - (arm.indicator ? 7 : 0) - (arm.forecast ? 8 : 0);
+            ring(c, 5);
+            slash(...at(c, l), 5, ASPECT_LINES.注意);
+        }
         if (arm.type === "lamp") {
             ring(f, 8, arm.clear ? "shape clear" : "shape");
             for (const a of arm.aspects) inner(8, ASPECT_LINES[a]);

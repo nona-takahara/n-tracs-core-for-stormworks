@@ -62,7 +62,8 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
     // 同じ柱から枝分かれするほかの主信号機も、柱は一緒に伸びる
     for (const s of standing.filter((q) => q.host)) {
         const beside = standing.filter((q) => q.arm.type === "lamp" && q.track === s.host.track && q.side === s.host.side && q.direction === s.host.direction);
-        for (const q of beside) q.arm.base = baseFor(s.arm, beside.length > 1);
+        const callOn = beside.some((q) => q.arm.callOn.length) ? 6 : 0; // 誘導信号機の円が入換信号機に触れないだけ離す
+        for (const q of beside) q.arm.base = baseFor(s.arm, beside.length > 1) + callOn;
     }
     const attached = (kind, name) => equipment.signs.find((s) => s.kind === kind && s.on === name);
     const signs = equipment.signs.filter((s) => ["train_stop", "vehicle_stop", "repeater"].includes(s.kind)).flatMap((s) => {

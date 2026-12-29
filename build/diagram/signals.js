@@ -2,7 +2,9 @@
 const ASPECTS = ["警戒", "注意", "減速", "進行"]; // 線の向きは symbols.js
 
 /** 種別。signal.toml に kind がないものは主信号機とする。自動の信号機も主信号機である */
-const KINDS = { main: "主信号機", shunt: "入換信号機", shunt_call_on: "誘導信号機" };
+const KINDS = { main: "主信号機", shunt: "入換信号機", call_on: "誘導信号機", shunt_call_on: "誘導信号機" };
+/** 誘導信号機の種別 → それを付ける信号機の種別 */
+const CALL_ON_HOSTS = { call_on: "main", shunt_call_on: "shunt" };
 
 function kindOf(name, def) {
     const kind = def.kind ?? "main";
@@ -34,7 +36,7 @@ function aspectNamer(facts, names) {
 }
 
 /**
- * 図に描く1基ごとにまとめる。進路表示機は複数の進路を1基にし、誘導信号機は同じ進路の入換信号機に付ける。
+ * 図に描く1基ごとにまとめる。進路表示機は複数の進路を1基にし、誘導信号機は、同じ進路の主信号機か入換信号機に付ける。
  * @param {boolean} mergeShunts 同じ位置に同じ向きで立つ入換信号機を、進路表示機の付いた1基にまとめるか
  * @returns {{ heads: object[], warnings: string[] }}
  */
@@ -74,9 +76,9 @@ function buildHeads(signals, aspectsOf, signs, mergeShunts = false) {
     for (const [name, def] of Object.entries(signals)) {
         if (def.opening_lever) continue;
         const kind = kindOf(name, def);
-        if (kind === "shunt_call_on") {
+        if (Object.hasOwn(CALL_ON_HOSTS, kind)) {
             if ((def.signal_track || []).includes(def.destination)) warnings.push(`[${name}] 誘導信号機の signal_track に、着点の ${def.destination} が入っています`);
-            callOns.push([name, def]);
+            callOns.push([name, def, CALL_ON_HOSTS[kind]]);
             continue;
         }
         if (absorbed.has(name)) continue;
@@ -90,11 +92,11 @@ function buildHeads(signals, aspectsOf, signs, mergeShunts = false) {
             forecast: forecasts.has(name),
         });
     }
-    for (const [name, def] of callOns) {
+    for (const [name, def, hostKind] of callOns) {
         const same = (m) => signals[m].start === def.start && signals[m].destination === def.destination && signals[m].direction === def.direction;
-        const host = [...heads.values()].find((h) => h.kind === "shunt" && h.members.some(same));
+        const host = [...heads.values()].find((h) => h.kind === hostKind && !h.def.auto && h.members.some(same));
         if (host) host.callOn.push(name);
-        else warnings.push(`[${name}] 発点・着点・向きが同じ入換信号機がないので、誘導信号機を図に描けません`);
+        else warnings.push(`[${name}] 発点・着点・向きが同じ${KINDS[hostKind]}がないので、誘導信号機を図に描けません`);
     }
     return { heads: [...heads.values()], warnings };
 }

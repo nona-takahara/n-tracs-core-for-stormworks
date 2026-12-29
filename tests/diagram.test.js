@@ -463,6 +463,24 @@ test("本線の太い線を、転てつ器で分かれた先だけ変えられ�
     assert.throws(() => make([{ switch: "S1", beyond: "S1", main: false }]), /track と一緒に/);
 });
 
+test("主信号機に付く誘導信号機を、主信号機の柱に描く", () => {
+    const { source, signals, config, facts } = production();
+    const { update_callback: _, ...home } = signals.SNH4L;
+    const callOn = { ...home, kind: "call_on", signal_track: ["SNH21BT"] };
+    const make = (extra) => render.generateDiagram(source, { ...signals, ...extra }, { config, facts });
+    const { figures, warnings } = make({ SNH4LZ: callOn });
+    assert.ok(!warnings.some((w) => w.includes("SNH4LZ")), warnings.join("\n"));
+    const station = figures.find((f) => f.id === "SNH");
+    const arm = station.elements.filter((e) => e.type === "mast").flatMap((m) => m.arms).find((a) => a.names[0] === "4L");
+    assert.deepEqual([arm.type, arm.names], ["lamp", ["4L", "4LZ"]]);
+    assert.ok(station.rows.some((r) => r.number === "4LZ" && /誘導信号機|同　上/.test(r.kind)));
+    // 図の範囲は、誘導信号機を足しても変わらない
+    assert.deepEqual(figures.map((f) => f.range), make({}).figures.map((f) => f.range));
+    // 着点の在線を見ていたり、付ける相手がなかったりすれば知らせる
+    assert.match(make({ SNH4LZ: { ...callOn, signal_track: ["SNH21BT", "SNH4LT"] } }).warnings.join(), /SNH4LZ.*着点の SNH4LT/);
+    assert.match(make({ SNH4LZ: { ...callOn, kind: "shunt_call_on" } }).warnings.join(), /SNH4LZ.*同じ入換信号機がない/);
+});
+
 test("本番の連動表に、方向てこ・総括・過走・2動を書く", () => {
     const { source, signals, config, facts } = production();
     const { figures } = render.generateDiagram(source, signals, { config, facts });

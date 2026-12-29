@@ -100,10 +100,10 @@ extra_controls = ["NHB1L"]   # NHB1L（switch.luaで定義されたTrafficDirect
 
 | フィールド | 型 | 説明 |
 |---|---|---|
-| `kind` | string | 主信号機ではない信号機の種別。入換信号機は `"shunt"`、入換用の誘導信号機は `"shunt_call_on"`。主信号機と自動の信号機には書かない。ほかの値は、図面の生成が止まる |
+| `kind` | string | 主信号機ではない信号機の種別。入換信号機は `"shunt"`、主信号機に付く誘導信号機は `"call_on"`、入換用の誘導信号機は `"shunt_call_on"`。主信号機と自動の信号機には書かない。ほかの値は、図面の生成が止まる |
 | `normal_clear` | boolean | 進行定位の信号機なら `true`。図では灯の円を太く描く |
 
-誘導信号機は、`start`・`destination`・`direction` が同じ入換信号機に付けて描きます。
+誘導信号機は、`start`・`destination`・`direction` が同じ信号機に付けて描きます。付ける相手は、`"call_on"` なら主信号機、`"shunt_call_on"` なら入換信号機です。相手がなければ図には描かず、「確かめてほしいところ」に出します。
 
 ## 自動の信号機
 
