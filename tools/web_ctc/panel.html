@@ -7,45 +7,42 @@
 <meta name="claude:search" content="鉄道の在線表示盤(Web CTC)の試作。黒地の配線図に、軌道回路の在線と鎖錠、信号の現示、転てつ器の向き、運行番号を表示します。クリックで仮の状態を切り替えられます。">
 <style>
 :root{color-scheme:dark}
-body{margin:0;background:#0b0d10;color:#dfe3e8;font:13px/1.5 system-ui,sans-serif}
-header{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:8px 12px;border-bottom:1px solid #2a2f36}
+body{margin:0;background:#000;color:#fff;font:13px/1.5 Arial,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:8px 12px;border-bottom:1px solid #333}
 h1{font-size:15px;margin:0;font-weight:600}
 .group{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-button{font:inherit;color:inherit;background:#1b2027;border:1px solid #39414b;border-radius:4px;padding:2px 9px;cursor:pointer}
-button:hover{background:#262d36}
-.legend{display:flex;flex-wrap:wrap;gap:12px;padding:6px 12px;color:#9aa3ad}
+button{font:inherit;color:inherit;background:#1a1a1a;border:1px solid #555;border-radius:4px;padding:2px 9px;cursor:pointer}
+button:hover{background:#2a2a2a}
+.legend{display:flex;flex-wrap:wrap;gap:12px;padding:6px 12px;color:#999}
 .key::before{content:"";display:inline-block;width:18px;height:4px;margin-right:5px;vertical-align:middle;background:var(--c)}
 #scroll{overflow:auto}
 svg{display:block}
-svg text{font:11px system-ui,sans-serif;fill:#aab3bd}
-.rail{fill:none;stroke:#8d96a0;stroke-width:4;stroke-linejoin:round;cursor:pointer}
-.rail.side{stroke-width:2.5}
-.rail.locked{stroke:#ffd23f}
-.rail.short{stroke:#ff4d5e}
-.gap{fill:none;stroke:#0b0d10;stroke-width:9;display:none}
+svg text{font:14px Arial,sans-serif;fill:#fff}
+.rail{fill:none;stroke:#fff;stroke-width:4;cursor:pointer}
+.rail.locked{stroke:#fa5}
+.rail.short{stroke:#f05}
+.gap{fill:none;stroke:#000;stroke-width:10;display:none}
 .gap.closed{display:inline}
-.pole{fill:none;stroke:#6b747e;stroke-width:1.3}
-.head{fill:#0b0d10;stroke:#8d96a0;stroke-width:1.3;cursor:pointer}
-.head.lamp{fill:#c8323f}
-.head.auto{stroke:#59616b}
-.head.a1{fill:#ff8c1a}.head.a2{fill:#ffd23f}.head.a3{fill:#b4e33d}.head.a4{fill:#35d06a}
-.head.shunt.on,.head.callon.on{fill:#f2f4f7}
-.name{cursor:pointer}
-.name.auto{fill:#6b747e}
-svg .name.on{fill:#7ee2ff;font-weight:700}
+.separator{stroke:#fff;stroke-width:3}
+.pole{fill:none;stroke:#fff;stroke-width:2}
+.head{fill:#000;stroke:#fff;stroke-width:2;cursor:pointer}
+.head.a1{fill:#fa5}.head.a2{fill:#fd0}.head.a3{fill:#af3}.head.a4{fill:#3f5}
+.head.shunt.on,.head.callon.on{fill:#fd0}
+.dot{fill:#000;stroke:#fff;stroke-width:1.5}
+.indicator{fill:#000;stroke:#fff;stroke-width:2}
+svg text.route{fill:#fa5;font-weight:700}
+.name,.switch{cursor:pointer}
 svg .name.input{text-decoration:underline}
-.switch{cursor:pointer;fill:#dfe3e8}
-svg .switch.unknown{fill:#ff4d5e}
-.plate{fill:#0b0d10;cursor:pointer}
-.plate.locked{stroke:#ffd23f}
-.plate.short{stroke:#ff4d5e}
-svg text.track{font-size:9px;fill:#7b848e;cursor:pointer}
-svg text.train{font-size:12px;font-weight:700;fill:#ffd23f}
-svg text.station{font-size:15px;font-weight:600;fill:#dfe3e8}
-.still *{stroke:#6b747e}
-.still text{stroke:none}
-.still .shape,.still .plate{fill:#0b0d10}
+svg .switch.unknown{fill:#f05}
+svg text.track{display:none;font-size:11px;fill:#000;stroke:#fff;stroke-width:3;paint-order:stroke;cursor:pointer}
+svg.names text.track{display:inline}
+.plate{fill:#000;stroke:#fff;display:none}
+svg text.train{font-weight:700;fill:#fd0}
+svg text.station{font-size:16px;font-weight:700}
+.still *{stroke:#808080}
+.still text{stroke:none;fill:#fff}
 .still polyline,.still path{fill:none}
+.still rect{fill:#808080}
 </style>
 </head>
 <body>
@@ -54,11 +51,11 @@ svg text.station{font-size:15px;font-weight:600;fill:#dfe3e8}
 <div class="group" id="jumps">駅へ移動</div>
 <div class="group" id="zoom">表示
 <button data-zoom="fit">全線</button><button data-zoom="1">100%</button><button data-zoom="1.5">150%</button></div>
-<div class="group"><button id="sample">例を表示</button><button id="clear">消去</button></div>
+<div class="group"><button id="names">軌道回路名</button><button id="sample">例を表示</button><button id="clear">消去</button></div>
 <div class="group" id="directions">方向</div>
 </header>
 <div class="legend">
-<span class="key" style="--c:#8d96a0">空き</span><span class="key" style="--c:#ffd23f">鎖錠</span><span class="key" style="--c:#ff4d5e">在線</span>
+<span class="key" style="--c:#fff">空き</span><span class="key" style="--c:#fa5">鎖錠</span><span class="key" style="--c:#f05">在線</span>
 <span>線路・信号機・転てつ器名をクリックすると、仮の状態が切り替わります(Shift+クリックはてこの反位)</span>
 </div>
 <div id="scroll">

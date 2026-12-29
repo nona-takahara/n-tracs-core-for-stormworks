@@ -15,9 +15,15 @@ function render() {
         el.classList.toggle("short", !!value(`track.${id}.short`));
     }
     for (const el of $("[data-arc]", map)) {
-        const train = value(`track.${el.dataset.arc}.arc`);
+        const id = el.dataset.arc;
+        const train = value(`track.${id}.arc`);
         el.textContent = train ? String(train).padStart(2, "0") : "";
-        map.querySelector(`[data-name="${el.dataset.arc}"]`).style.display = train ? "none" : "";
+        map.querySelector(`[data-plate="${id}"]`).style.display = train ? "inline" : "none";
+        map.querySelector(`[data-name="${id}"]`).style.visibility = train ? "hidden" : "";
+    }
+    for (const el of $("[data-route]", map)) {
+        const open = el.dataset.route.split(" ").find((id) => value(`signal.${id}.aspect`));
+        el.textContent = open ? open.replace(/^.*?(?=\d+\D*$)|\D+$/g, "") : "";
     }
     for (const el of $("[data-switch]", map)) {
         const k = value(`switch.${el.dataset.switch}.k`);
@@ -117,6 +123,7 @@ for (const id of DATA.directions) {
     b.onclick = () => ctc.apply({ [`switch.${id}.k`]: next([1, 2, 0], value(`switch.${id}.k`)) });
     document.getElementById("directions").append(b);
 }
+document.getElementById("names").onclick = () => map.classList.toggle("names");
 document.getElementById("sample").onclick = sample;
 document.getElementById("clear").onclick = ctc.reset;
 sample();

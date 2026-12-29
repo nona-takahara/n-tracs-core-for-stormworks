@@ -10,7 +10,9 @@ pnpm web-ctc          # dist/web_ctc.html を作る
 
 できた HTML は、1つのファイルだけでブラウザーで開けます。図面と同じく、Lua 5.3 が要ります。
 
-線路と信号機の位置は、図面(`pnpm diagram`)の全線の配置をそのまま使います。`signal.toml` や `diagram.toml` を直したら、作り直します。
+線路と信号機の位置は、図面(`pnpm diagram`)の全線の配置を引き伸ばして使います。`signal.toml` や `diagram.toml` を直したら、作り直します。
+
+見た目(黒地の方眼、線の色、信号機の形)は、Teinishi さんの表示盤の試作に合わせています。
 
 ## 状態の渡し方
 

@@ -10,7 +10,7 @@ const { generateDiagram } = require("../../build/diagram/render");
 const { readLuaFacts } = require("../../build/diagram/lua_facts");
 const { readHeadings } = require("../../build/diagram/topology");
 const { readStations } = require("../../build/diagram/sections");
-const { draw, esc, textWidth, frame, lampAt, quadrantAt, forkAt, nameAt } = require("../../build/diagram/symbols");
+const { draw, esc, textWidth, frame } = require("../../build/diagram/symbols");
 
 const root = path.join(__dirname, "../..");
 const at = (f) => path.join(root, f);
@@ -24,7 +24,20 @@ const stations = readStations(signals, readHeadings(source));
 const interlocked = [...stations].filter(([, s]) => s.interlocked);
 // 両端の連動駅を指定すると、全線が1枚になる
 const [figure] = generateDiagram(source, signals, { facts, config, from: "HLT", to: "NMC" }).figures;
-const elements = figure.elements;
+// 画面は記号と文字が図面より大きいので、図面の配置を引き伸ばして使う
+const XS = 1.2;
+const YS = 1.5;
+const stretch = (e) => {
+    const out = { ...e };
+    for (const k of ["x", "x0", "x1"]) if (k in out) out[k] *= XS;
+    for (const k of ["y", "top", "bottom"]) if (k in out) out[k] *= YS;
+    for (const k of ["normal", "reverse"]) if (out[k]) out[k] = { x: out[k].x * XS, y: out[k].y * YS };
+    if (out.points) out.points = out.points.map((p) => ({ x: p.x * XS, y: p.y * YS }));
+    if (out.cuts) out.cuts = out.cuts.map((x) => x * XS);
+    if ("slope" in out) out.slope *= YS / XS;
+    return out;
+};
+const elements = figure.elements.map(stretch);
 
 /** 'NHB11〜14L' のようにまとめた名前を、1つずつに戻す */
 function expand(name) {
@@ -37,9 +50,10 @@ const pts = (list) => list.map((p) => `${n(p[0])},${n(p[1])}`).join(" ");
 const boundsOf = [];
 const see = (x, y) => boundsOf.push([x, y]);
 const layers = [[], [], [], []]; // 0 線路、1 開通していない側の切れ目、2 記号、3 文字
-const text = (x, y, s, cls, anchor = "middle", attr = "") => {
-    see(x - textWidth(s), y - 12);
-    see(x + textWidth(s), y + 3);
+const text = (x, y, s, cls, anchor = "middle", attr = "", size = 14) => {
+    const w = textWidth(s, size);
+    see(anchor === "start" ? x : x - w, y - size);
+    see(anchor === "end" ? x : x + w, y + 4);
     layers[3].push(`<text x="${n(x)}" y="${n(y)}" class="${cls}" text-anchor="${anchor}"${attr}>${esc(s)}</text>`);
 };
 
@@ -63,44 +77,73 @@ function splitRail({ points, tracks, cuts }) {
     return out;
 }
 
+// 信号機の形と色は、Teinishi さんの表示盤の試作に合わせている(コードは書き起こし)
+const RADIUS = { home: 13, block: 10 };
+const LINE = 15; // 名前の1行
+
 function addMast(e) {
     const at_ = frame(e.x, e.y, e.direction);
     const right = e.direction === "right";
-    const line = (a, b) => layers[2].push(`<polyline class="pole" points="${pts([a, b])}"/>`);
-    line(at_(0, e.l - 6), at_(0, e.l + 6));
-    const last = Math.max(...e.arms.map((a) => a.offset));
-    if (last > 0) line(at_(forkAt(e.arms[0]), e.l), at_(forkAt(e.arms[0]), e.l + last));
-    for (const arm of e.arms) {
-        const l = e.l + arm.offset;
+    const lever = (list) => ` data-lever="${list.join(" ")}"`;
+    const line = (list) => layers[2].push(`<polyline class="pole" points="${pts(list)}"/>`);
+    const circle = (f, l, r, cls, attr = "") => {
+        const [cx, cy] = at_(f, l);
+        see(cx - r, cy - r);
+        see(cx + r, cy + r);
+        layers[2].push(`<circle class="${cls}" cx="${n(cx)}" cy="${n(cy)}" r="${r}"${attr}/>`);
+    };
+    const arms = e.arms.map((arm) => {
         const names = arm.names.flatMap(expand);
         const callOn = (arm.callOn || []).flatMap(expand);
-        const main = names.filter((x) => !callOn.includes(x));
-        const start = arm.offset > 0 ? forkAt(arm) : 0;
-        const lever = (list) => ` data-lever="${list.join(" ")}"`;
-        const head = arm.type === "shunt" ? quadrantAt(arm) : lampAt(arm);
-        line(at_(start, l), at_(head - (arm.type === "shunt" ? 0 : 7), l));
-        if (arm.type === "shunt") {
-            const [a, b, c] = [at_(head, l + 7), at_(head + 14, l + 7), at_(head, l - 7)].map((p) => p.map(n));
-            see(...b);
-            layers[2].push(`<path class="head shunt" d="M ${a} L ${b} A 14 14 0 0 1 ${c} Z"${lever(main)}/>`);
+        return { ...arm, all: names, callOn, main: names.filter((x) => !callOn.includes(x)), l: e.l + arm.offset * 2 };
+    });
+    const trunk = arms.find((a) => a.trunk);
+    const branched = arms.filter((a) => !a.trunk).length > 1;
+    const last = Math.max(...arms.map((a) => a.l));
+    line([at_(0, e.l - 8), at_(0, e.l + 8)]);
+    if (last > e.l) line([at_(10, e.l), at_(10, last)]);
+    for (const arm of arms) {
+        const shunt = arm.type === "shunt";
+        const size = arm.auto ? "block" : "home";
+        const head = shunt ? (arm.trunk ? 18 : 22) : (trunk ? 50 : 28);
+        const start = arm.l > e.l ? 10 : 0;
+        if (!arm.trunk) line([at_(start, arm.l), at_(head, arm.l)]);
+        if (shunt) {
+            // 入換信号機: 先の外側を丸めた四角
+            const p = (f, dl) => at_(head + f, arm.l + dl).map(n);
+            const d = `M ${p(-9, 9)} L ${p(-3, 9)} Q ${p(9, 9)} ${p(9, -3)} L ${p(9, -9)} L ${p(-9, -9)} Z`;
+            see(...p(9, 9));
+            see(...p(-9, -9));
+            layers[2].push(`<path class="head shunt" d="${d}"${lever(arm.main)}/>`);
         } else {
-            const [cx, cy] = at_(head, l);
-            see(cx - 8, cy - 8);
-            see(cx + 8, cy + 8);
-            layers[2].push(`<circle class="head lamp${arm.auto ? " auto" : ""}" cx="${n(cx)}" cy="${n(cy)}" r="7"${lever(main)}/>`);
+            circle(head, arm.l, RADIUS[size], "head lamp", lever(arm.main));
+            if (arm.auto) circle(head - RADIUS.block - 7, arm.l - 3, 2.5, "dot");
         }
-        if (callOn.length) {
-            const [cx, cy] = at_(arm.type === "shunt" ? 12 : head - 14, l);
-            layers[2].push(`<circle class="head callon" cx="${n(cx)}" cy="${n(cy)}" r="4.5"${lever(callOn)}/>`);
+        if (arm.callOn.length) circle(shunt ? head + 17 : head - 21, arm.l, 5, "head callon", lever(arm.callOn));
+        if (shunt && arm.main.length > 1) {
+            // まとめた入換信号機の進路表示器。開通している進路の番号を出す
+            const [cx, cy] = at_(head + (arm.callOn.length ? 36 : 22), arm.l);
+            see(cx - 11, cy - 11);
+            see(cx + 11, cy + 11);
+            layers[2].push(`<rect class="indicator" x="${n(cx - 11)}" y="${n(cy - 11)}" width="22" height="22"/>`);
+            text(cx, cy + 5, "", "route", "middle", ` data-route="${arm.main.join(" ")}"`);
         }
-        // 名前は1行ずつ。進路のある信号機の名前を光らせて、まとめた入換信号機でもどの進路か分かるようにする
-        const outer = arm.trunk ? l + 10 : l;
-        const [nx, ny] = at_(nameAt(arm), outer);
-        arm.names.forEach((label, i) => {
-            const y = arm.trunk ? (right ? ny - (arm.names.length - 1 - i) * 12 : ny + 8 + i * 12) : ny + 4 - (arm.names.length - 1) * 6 + i * 12;
-            text(nx, y, label, arm.auto ? "name auto" : "name", right ? "start" : "end", lever(expand(label)));
-        });
     }
+    // 名前。1本の柱なら線路の反対側に、枝分かれする柱は灯の先に書く
+    if (branched) {
+        for (const arm of arms) {
+            const [nx, ny] = at_((trunk ? 50 : 28) + 18, arm.l);
+            arm.names.forEach((label, i) => text(nx, ny + 5 + i * LINE, label, "name", right ? "start" : "end", lever(expand(label))));
+        }
+        return;
+    }
+    const labels = [...arms].sort((a, b) => Number(!!a.trunk) - Number(!!b.trunk)).reverse().flatMap((a) => a.names);
+    const radius = arms.some((a) => a.type !== "shunt") ? RADIUS.home : 9;
+    const [nx, ny] = at_(8, e.l);
+    labels.forEach((label, i) => {
+        const y = right ? ny - radius - 6 - i * LINE : ny + radius + 15 + i * LINE;
+        text(nx, y, label, "name", right ? "start" : "end", lever(expand(label)));
+    });
 }
 
 for (const e of elements) {
@@ -114,17 +157,21 @@ for (const e of elements) {
         for (const [leg, v] of [["normal", e.normal], ["reverse", e.reverse]]) {
             const len = Math.hypot(v.x, v.y);
             const to = (d) => [e.x + (v.x / len) * d, e.y + (v.y / len) * d];
-            layers[1].push(`<polyline class="gap" data-switch="${id}" data-leg="${leg}" points="${pts([to(6), to(16)])}"/>`);
+            layers[1].push(`<polyline class="gap" data-switch="${id}" data-leg="${leg}" points="${pts([to(5), to(22)])}"/>`);
         }
         const up = e.reverse.y > 0 || e.normal.y > 0;
-        text(e.x + (e.dx || 0), e.y + (up ? -9 : 17) + (e.dy || 0), e.name, "switch", "middle", ` data-switch="${id}"`);
+        text(e.x + (e.dx || 0), e.y + (up ? -10 : 21) + (e.dy || 0), e.name, "switch", "middle", ` data-switch="${id}"`);
     } else if (e.type === "trackName") {
         const track = e.name.replace(/^\(|\)$/g, "");
-        // 図面と同じく、名前は線路の上の札に書く。列車がいれば、同じ札を運行番号に替える
-        const w = textWidth(track, 9) + 6;
-        layers[2].push(`<rect class="plate" x="${n(e.x - w / 2)}" y="${n(e.y - 7)}" width="${n(w)}" height="14" data-track="${track}"/>`);
-        text(e.x, e.y + 3, track, "track", "middle", ` data-track="${track}" data-name="${track}"`);
-        text(e.x, e.y + 4.5, "", "train", "middle", ` data-arc="${track}"`);
+        // 名前は初めは隠し、切り替えで出す。列車がいれば、同じ場所に運行番号の札を出す
+        layers[3].push(`<text x="${n(e.x)}" y="${n(e.y + 4)}" class="track" text-anchor="middle" data-track="${track}" data-name="${track}">${esc(track)}</text>`);
+        layers[2].push(`<rect class="plate" x="${n(e.x - 15)}" y="${n(e.y - 9)}" width="30" height="18" data-plate="${track}"/>`);
+        text(e.x, e.y + 5, "", "train", "middle", ` data-arc="${track}"`);
+    } else if (e.type === "boundary") {
+        const len = Math.hypot(1, e.slope);
+        const [dx, dy] = [(-e.slope / len) * 8, (1 / len) * 8];
+        see(e.x, e.y);
+        layers[2].push(`<polyline class="separator" points="${pts([[e.x - dx, e.y - dy], [e.x + dx, e.y + dy]])}"/>`);
     } else if (e.type === "mast") {
         addMast(e);
     } else {
@@ -138,7 +185,7 @@ for (const e of elements) {
 
 const xs = boundsOf.map((p) => p[0]);
 const ys = boundsOf.map((p) => p[1]);
-const view = [Math.floor(Math.min(...xs)) - 16, Math.floor(Math.min(...ys)) - 36, 0, 0];
+const view = [Math.floor(Math.min(...xs)) - 16, Math.floor(Math.min(...ys)) - 40, 0, 0];
 view[2] = Math.ceil(Math.max(...xs)) + 16 - view[0];
 view[3] = Math.ceil(Math.max(...ys)) + 16 - view[1];
 
@@ -146,11 +193,13 @@ const jumps = interlocked.map(([code, s]) => {
     const own = elements.filter((e) => e.type === "mast" && e.arms.some((a) => a.names.some((x) => x.startsWith(code) && !x.startsWith(`${code}_`))));
     const at_ = own.map((e) => e.x);
     const x = (Math.min(...at_) + Math.max(...at_)) / 2;
-    text(x, view[1] + 20, `${s.name} ${code}`, "station");
+    text(x, view[1] + 20, `${s.name} ${code}`, "station", "middle", "", 16);
     return { code, x };
 }).sort((a, b) => a.x - b.x);
 
-const svg = `<svg id="map" xmlns="http://www.w3.org/2000/svg" viewBox="${view.join(" ")}" width="${view[2]}" height="${view[3]}">${layers.map((l) => l.join("\n")).join("\n")}</svg>`;
+// 表示盤の方眼(4px と 40px)
+const GRID = `<defs><pattern id="fine" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M 4 0 H 0 V 4" fill="none" stroke="#7f7f7f" stroke-opacity=".3"/></pattern><pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><rect width="40" height="40" fill="url(#fine)"/><path d="M 40 0 H 0 V 40" fill="none" stroke="#7f7f7f" stroke-opacity=".4"/></pattern></defs>`;
+const svg = `<svg id="map" xmlns="http://www.w3.org/2000/svg" viewBox="${view.join(" ")}" width="${view[2]}" height="${view[3]}">${GRID}${layers.map((l) => l.join("\n")).join("\n")}<rect x="${view[0]}" y="${view[1]}" width="${view[2]}" height="${view[3]}" fill="url(#grid)" pointer-events="none"/></svg>`;
 const data = {
     view,
     jumps,
