@@ -8,7 +8,7 @@ FONT = os.environ.get("CTC_FONT", os.path.join(os.path.dirname(os.path.abspath(_
                                                "../../node_modules/@fontpkg/misaki-gothic/misaki_gothic.ttf"))
 FONT_SIZE = 8
 HEIGHT = 96                 # 原稿の高さ。前の原稿と同じ
-LANE_Y = [22, 36, 53, 66, 78]   # 上から順の、線の高さ
+LANE_Y = [22, 36, 53, 66, 71, 78]   # 上から順の、線の高さ
 WIDTH = 960                 # 原稿の幅。160 の倍数
 MIN_GAP, MARGIN = 13, 8
 
@@ -85,6 +85,16 @@ def expand(name):
 short = lambda name: re.sub(r"^.*?(?=\d+\D*$)", "", name)
 widths = lambda label: [2 if c.isdigit() else 3 for c in label]
 label_width = lambda label: sum(widths(label)) + len(label) - 1
+
+# 潮凪浜の側線(左が行き止まりの、いちばん右の側線)は、高見が丘の側線と同じ段に並ぶと本線に近いので、少し下の段に分ける
+segments = [(a, b) for r in kinds("rail") for a, b in zip(r["points"], r["points"][1:])]
+third = sorted({round(p["y"]) for seg in segments for p in seg})[3]
+start = max(e["x"] for e in kinds("circuitEnd") if round(e["y"]) == third and e["side"] == "left")
+join = min(q["x"] for seg in segments for q, o in (seg, seg[::-1])
+           if round(q["y"]) == third and round(o["y"]) != third and q["x"] > start)
+for e in [p for seg in segments for p in seg] + [e for e in el if "x" in e and "y" in e]:
+    if round(e["y"]) == third and start - 1 <= e["x"] <= join + 1:
+        e["y"] = third + 2
 
 # ---- 信号機1基の中身: 記号と、名前の行 ----
 masts = []
@@ -470,6 +480,23 @@ for p in kinds("point"):
     spots = [(x + dx, y + dy) for dy in dys + (8, -11) for dx in (-w // 2, -w - 2, 3, -w - 9, 10, -w - 16, 17)]
     free = [q for q in spots if image.crop((q[0] - 1, q[1] - 1, q[0] + w + 1, q[1] + 5)).getbbox() is None]
     label(*(free or spots)[0], number)
+
+# ---- 高見が丘は下側が詰まるので、構内をまとめて上へ寄せる。本線は前後で曲げてつなぐ ----
+RAISE = 6
+home = [px(m["x"]) for m in masts for a in m["arms"] if any(re.match(r"TKM\d", n) for n in a["names"])]
+home += [px(p["x"]) for r in rails for p in r["points"] if py(p["y"]) == LANE_Y[5]]
+mains = {LANE_Y[1], LANE_Y[2]}
+lit = lambda x: {y for y in range(11, HEIGHT) if image.getpixel((x, y)) != (0, 0, 0)}
+clean = lambda x: all(lit(x + k) == mains for k in range(RAISE // 2))     # 本線のほかに何もない列
+first = next(x for x in range(min(home) - 30, 0, -1) if clean(x))
+last = next(x for x in range(max(home) + 4, width - 4) if clean(x))
+block = image.crop((first + RAISE // 2, 11, last, HEIGHT))
+d.rectangle([first, 11, last + RAISE // 2 - 1, HEIGHT - 1], fill=(0, 0, 0))
+image.paste(block, (first + RAISE // 2, 11 - RAISE))
+for y in mains:
+    for k in range(RAISE + 1):      # 横1・縦2
+        d.point((first + min(k // 2, RAISE // 2), y - k), fill=WHITE)
+        d.point((last + min(k // 2, RAISE // 2), y - RAISE + k), fill=WHITE)
 
 # ---- 駅名 ----
 for st in data["stations"]:
