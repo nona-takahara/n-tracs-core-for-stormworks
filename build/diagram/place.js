@@ -68,7 +68,7 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
     const autoRoom = (id, side) => Math.max(0, ...standing.filter((s) => s.def.auto && s.track === id && s.side === side).map(reach));
     const ahead = (id, side) => Math.max(autoRoom(id, side), ...[...nodes.get(id)[side]].map((nb) => roomFrom(nb, outside[side])));
 
-    const needs = { nameWidth, minWidth: adjust.widthOf, trackEnd: overrides.trackEnd, ahead, marks, markGap: (m) => markGaps.get(m) ?? 0 };
+    const needs = { nameWidth, minWidth: adjust.widthOf, trackEnd: overrides.trackEnd, ahead, marks, markGap: (m) => markGaps.get(m) ?? {} };
     const at = tracks ? surveyedPositions(topology, needs, tracks, allSignals, findRailEnd) : schematicPositions(topology, needs);
     const inRange = Object.fromEntries(Object.entries(allSignals).filter(([, d]) => nodes.has(chainOf(d)[0])));
     const { laneOf, laneCount, main, lineOf } = assignLanes(topology, at.extent, inRange, chainOf, {
@@ -342,11 +342,15 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
         putPoints(id, side, tree.reverse, depth + 1);
     }
 
-    /** 標識のある転てつ器から、分かれた線に沿った折れ線。左から順に並べる */
+    /** 標識を付ける転てつ器か交差の、左右の位置 */
+    function markStart(mark, tree) {
+        return tree ? at.pointX(mark.id, mark.side, tree, 0) : at.crossX(mark.id);
+    }
+    /** 標識のある転てつ器や交差から、分かれた線に沿った折れ線。左から順に並べる */
     function legLine(mark, tree, leg) {
         const { side } = mark;
         const back = outside[side];
-        const points = [{ x: at.pointX(mark.id, side, tree, 0), y: y(mark.id) }];
+        const points = [{ x: markStart(mark, tree), y: y(mark.id) }];
         for (let j = 1; j < leg.ids.length && nodes.has(leg.ids[j]); j++) {
             const [a, b] = [leg.ids[j - 1], leg.ids[j]];
             if (!nodes.get(a)[side].has(b)) break;
@@ -393,30 +397,27 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
     }
 
     // 車両接触限界標識。左右の位置は線形に合わせて決まっているので、2本の線の間で高さを選ぶ
-    const short = [];
-    const found = at.marks.map(({ mark, tree, x }) => {
+    const fits = (x) => {
+        const taken = elements.filter((e) => e.type !== "rail").flatMap(draw).filter((q) => q.x0 < x + 5 && q.x1 > x - 5);
+        return (h) => taken.every((q) => q.y1 < h - 5 || q.y0 > h + 5);
+    };
+    const again = new Map();
+    for (const { mark, tree, x } of at.marks) {
         const heights = mark.legs.map((leg) => onLine(legLine(mark, tree, leg), x).y);
-        const start = at.pointX(mark.id, mark.side, tree, 0);
-        const gap = Math.abs(heights[0] - heights[1]);
-        if (gap < CLEARANCE_GAP) short.push([mark, Math.abs(x - start) * (CLEARANCE_GAP / Math.max(gap, 2)) * 1.05]);
-        return { mark, x, heights };
-    });
-    // 線の間が狭すぎて×印が入らなければ、転てつ器からの幅を広げて置き直す
-    if (short.length && options.retry !== 0) {
-        const wider = new Map(markGaps);
-        for (const [mark, width] of short) wider.set(mark, Math.min(400, width));
-        return placeElements(allSignals, topology, { ...options, retry: (options.retry ?? 6) - 1 }, wider);
-    }
-    for (const { mark, x, heights } of found) {
         const own = Math.abs(heights[0] - y(mark.id)) <= Math.abs(heights[1] - y(mark.id)) ? 0 : 1;
         const [a, b] = [heights[own], heights[1 - own]];
         const [gap, d] = [Math.abs(a - b), Math.sign(b - a)];
         const near = Math.min(METRICS.clearance, gap / 2);
-        const taken = elements.filter((e) => e.type !== "rail").flatMap(draw).filter((q) => q.x0 < x + 5 && q.x1 > x - 5);
-        const free = (h) => taken.every((q) => q.y1 < h - 5 || q.y0 > h + 5);
-        const h = [near, gap - near, gap / 2, gap * 0.35, gap * 0.65].map((v) => a + d * v).find(free);
-        if (h === undefined) at.warnings.push(`${view.short(mark.sw)} の車両接触限界標識が、ほかの記号に重なっています`);
+        const h = [near, gap - near, gap / 2, gap * 0.35, gap * 0.65].map((v) => a + d * v).find(fits(x));
+        const before = markGaps.get(mark) ?? {};
+        // 線の間が狭ければ、合流箇所からの幅を広げる。信号機でふさがっていれば、その先まで離す
+        if (gap < CLEARANCE_GAP) again.set(mark, { ...before, width: Math.min(400, Math.abs(x - markStart(mark, tree)) * (CLEARANCE_GAP / Math.max(gap, 2)) * 1.05) });
+        else if (h === undefined && !before.clear) again.set(mark, { ...before, clear: true });
+        else if (h === undefined) at.warnings.push(`${mark.label}の車両接触限界標識が、ほかの記号に重なっています`);
         put("clearance", { x, y: h ?? a + d * near, mark });
+    }
+    if (again.size && options.retry !== 0) {
+        return placeElements(allSignals, topology, { ...options, retry: (options.retry ?? 8) - 1 }, new Map([...markGaps, ...again]));
     }
 
     // 転てつ器の名前が斜めの線に重なるときは、左右へずらす。手で動かした名前は、そのままにする

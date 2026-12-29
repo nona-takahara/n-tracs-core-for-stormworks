@@ -181,6 +181,10 @@ test("セグメントDBがあれば、転てつ器・交差・境目を実際の
     for (let i = 1; i < names.length; i++) assert.ok(at[names[i - 1]].x < at[names[i]].x, `${names[i - 1]} が ${names[i]} より左にありません`);
     assert.equal(at["C と X の境目"].x, at["P の S1"].x, "同じ位置の点がそろっていません");
     assert.ok(Math.abs(at["X の交差"].s - 150) < 0.1);
+    // 交差の左右にも、車両接触限界標識を1つずつ置く
+    const marks = ["左", "右"].map((side) => at[`X の交差の${side}側の標識`]);
+    assert.ok(marks.every(Boolean));
+    assert.ok(marks[0].x < at["X の交差"].x && at["X の交差"].x < marks[1].x);
 
     // 手動補正は、線形に合わせた配置の上でも同じように働く
     const moved = generateDiagram("", signals, { tracks, adjust: [{ signal: "R3", dx: -10 }] }).svg;

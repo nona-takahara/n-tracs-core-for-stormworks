@@ -79,7 +79,7 @@ const FAR = 100;        // 基準の線からこれより離れた点[m]は、�
 const GAP = { edgePoint: 45, pointPoint: 45, crossing: 40, order: 12, mark: 15, markPoint: 24, markStart: 45 };
 const TOUCH = 0.05;     // 標識と境界の差がこれ以下[m]なら、同じ位置とみなす
 
-function surveyedPositions(topology, { nameWidth, minWidth, trackEnd, ahead, marks = [], markGap = () => 0 }, tracks, signals, findRailEnd) {
+function surveyedPositions(topology, { nameWidth, minWidth, trackEnd, ahead, marks = [], markGap = () => ({}) }, tracks, signals, findRailEnd) {
     const { nodes, edges } = topology;
     const place = locate(topology, tracks, signals, findRailEnd);
     const { chains, chainOfNode, main } = buildChains(nodes);
@@ -163,14 +163,15 @@ function surveyedPositions(topology, { nameWidth, minWidth, trackEnd, ahead, mar
             const id = leg.ids[j];
             const from = leg.ids[j - 1];
             const gi = Math.max(0, nodes.get(id).groups.findIndex((g) => from === undefined ? true : g[toRight ? "left" : "right"].includes(from)));
-            const group = j === 0 ? nodes.get(id).turnouts[mark.side].findIndex((t) => t && holds(t, tree)) : gi;
+            const group = j > 0 ? gi : tree ? nodes.get(id).turnouts[mark.side].findIndex((t) => t && holds(t, tree)) : nodes.get(id).groups.findIndex((g) => g[mark.side].includes(leg.ids[1]));
+            if (group < 0) break;
             const g = nodes.get(id).groups[group];
             const [lefts, rights] = [g.left.length ? g.left : [null], g.right.length ? g.right : [null]];
             const next = (toRight ? rights : lefts).includes(leg.ids[j + 1]) ? leg.ids[j + 1] : (toRight ? rights : lefts)[0];
             const back = from ?? (toRight ? lefts : rights)[0];
             const path = [...pathsOf(id, group)[lefts.indexOf(toRight ? back : next) * rights.length + rights.indexOf(toRight ? next : back)]];
             if (!toRight) path.reverse();
-            list.push(...(j === 0 ? path.slice(path.indexOf(pointEvent.get(tree))) : path.slice(1)));
+            list.push(...(j === 0 ? path.slice(path.indexOf(tree ? pointEvent.get(tree) : crossEvent.get(id))) : path.slice(1)));
             if (next !== leg.ids[j + 1]) break;
         }
         return list;
@@ -178,21 +179,29 @@ function surveyedPositions(topology, { nameWidth, minWidth, trackEnd, ahead, mar
     const placed = [];
     const markRules = [];
     for (const mark of marks) {
-        const tree = nodes.get(mark.id)?.turnouts[mark.side].map((t) => findTree(t, mark.sw)).find(Boolean);
-        if (!tree) continue;
+        const tree = mark.sw === null ? null : nodes.get(mark.id)?.turnouts[mark.side].map((t) => findTree(t, mark.sw)).find(Boolean);
+        if (mark.sw === null ? !crossEvent.has(mark.id) : !tree) continue;
         const around = mark.legs.map((leg) => {
+            const owner = new Map(); // 点 → その点を、合流箇所と反対の端に持つ軌道回路
             const list = eventsAlong(mark, tree, leg);
+            leg.ids.forEach((id, j) => {
+                const e = leg.ids[j + 1] && edgeEvent.get(mark.side === "right" ? edgeKey(id, leg.ids[j + 1]) : edgeKey(leg.ids[j + 1], id));
+                if (e !== undefined) owner.set(e, id);
+            });
             const at = list.map((e, i) => (i === 0 ? 0 : positionOf.get(e) ? leg.near(positionOf.get(e)).s : Infinity));
             const after = at.findIndex((s) => s > leg.s + TOUCH);
             const before = at.findLastIndex((s) => s < leg.s - TOUCH);
-            return after < 0 ? null : { before: list[before], after: list[after], start: before === 0 };
+            return after < 0 ? null : { before: list[before], after: list[after], start: before === 0, track: owner.get(list[after]) };
         });
         if (around.some((a) => a === null)) continue; // 標識の所まで、図に線がない
-        const event = add(`${mark.sw} の ${mark.id} の側の標識`, mark.point);
+        const event = add(`${mark.label}の標識`, mark.point);
         const link = (near, far, gap) => markRules.push(mark.side === "right" ? [near, far, gap] : [far, near, gap]);
-        for (const { before, after, start } of around) {
-            link(before, event, start ? Math.max(GAP.markStart, markGap(mark)) : kind.has(before) ? GAP.markPoint : GAP.mark);
-            link(event, after, kind.has(after) ? GAP.markPoint : GAP.mark);
+        const { width = 0, clear = false } = markGap(mark);
+        for (const { before, after, start, track } of around) {
+            // clear なら、外側の境界に立ってこちらへ向く信号機を避ける
+            const room = clear && track !== undefined ? ahead(track, mark.side) : 0;
+            link(before, event, start ? Math.max(GAP.markStart, width) : kind.has(before) ? GAP.markPoint : GAP.mark);
+            link(event, after, kind.has(after) ? GAP.markPoint : GAP.mark + room);
         }
         placed.push({ mark, tree, event });
     }

@@ -125,11 +125,11 @@ function railEndTable(railEnds) {
 function clearanceTable(marks, distance) {
     const border = (b, s) => (b ? `${esc(b.pair.join(" / "))} まで ${Math.abs(b.s - s).toFixed(2)}` : "なし");
     const rows = marks.flatMap((m) => m.legs.map((leg, i) => {
-        const head = i === 0 ? `<td rowspan="2"><b>${esc(m.sw)}</b>(${esc(m.id)} の${m.side === "left" ? "左" : "右"}側)${m.parallel ? "<br>平行が終わる点" : ""}</td>` : "";
+        const head = i === 0 ? `<td rowspan="2"><b>${esc(m.label)}</b>${m.parallel ? "<br>平行が終わる点" : ""}</td>` : "";
         const [inner, outer] = [leg.borders.filter((b) => b.s < leg.s).pop(), leg.borders.find((b) => b.s >= leg.s)];
-        return `<tr>${head}<td>${i === 0 ? "定位" : "反位"}</td><td class="num">${leg.s.toFixed(2)}</td><td>${border(inner, leg.s)}</td><td>${border(outer, leg.s)}</td></tr>`;
+        return `<tr>${head}<td>${esc(leg.ids[1] ?? leg.ids[0])} の方</td><td class="num">${leg.s.toFixed(2)}</td><td>${border(inner, leg.s)}</td><td>${border(outer, leg.s)}</td></tr>`;
     }));
-    return `<table class="data"><thead><tr><th>転てつ器</th><th>分かれた線</th><th>転てつ器から標識まで[m]</th><th>標識の内側(転てつ器の側)の境界[m]</th><th>標識の外側の境界[m]</th></tr></thead><tbody>${rows.join("\n")}</tbody></table><p>標識は、線路の中心の間隔が ${esc(distance)} m になる点に置きました。それより狭い間隔で平行に進む所では、平行が終わる点に置きます。</p>`;
+    return `<table class="data"><thead><tr><th>合流箇所</th><th>分かれた線</th><th>合流箇所から標識まで[m]</th><th>標識の内側(合流箇所の側)の境界[m]</th><th>標識の外側の境界[m]</th></tr></thead><tbody>${rows.join("\n")}</tbody></table><p>標識は、線路の中心の間隔が ${esc(distance)} m になる点に置きました。それより狭い間隔で平行に進む所では、平行が終わる点に置きます。</p>`;
 }
 
 function trackCsv(tracks) {
@@ -260,7 +260,7 @@ function generateDiagram(source, signals, options = {}) {
     if (left.length && from === undefined && station === undefined) warnings.push(`どの図にも入らない軌道回路があります: ${left.join("・")}`);
     if (from === undefined && station === undefined) {
         const shown = new Set(figures.flatMap((f) => f.elements.map((e) => e.mark)));
-        for (const m of clearance.marks) if (!shown.has(m)) warnings.push(`転てつ器 ${m.sw} の ${m.id} の側の車両接触限界標識が、どの図にも入りません`);
+        for (const m of clearance.marks) if (!shown.has(m)) warnings.push(`${m.label}の車両接触限界標識が、どの図にも入りません`);
     }
     const undrawn = topology.unlocated.filter((sw) => !facts.switches.directions.has(sw));
     const found = [...new Set(warnings)];

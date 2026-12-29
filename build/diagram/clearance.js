@@ -1,5 +1,5 @@
 // 車両接触限界標識の位置を、セグメントDBの線形から求める。
-// 合流箇所から外へたどり、線路の中心の間隔が distance になる点とする。それより狭い間隔で平行に進むなら、平行が終わる点とする。
+// 合流箇所(転てつ器と、転換できない交差)から外へたどり、線路の中心の間隔が distance になる点とする。それより狭い間隔で平行に進むなら、平行が終わる点とする。
 const { locate } = require("./survey");
 const { routeTo } = require("./layout");
 
@@ -31,7 +31,9 @@ function measure(points) {
         }
         return best;
     };
-    return { length: at[at.length - 1], pointAt, near };
+    /** s から先の点 */
+    const from = (s) => [pointAt(s), ...line.filter((_, i) => at[i] > s)];
+    return { length: at[at.length - 1], pointAt, near, from };
 }
 
 /**
@@ -70,8 +72,8 @@ function clearancePoint(a, b, distance) {
 }
 
 /**
- * すべての転てつ器について、標識の位置を求める。
- * @returns {{ marks: object[], warnings: string[] }} marks の legs は、分かれた線ごとの { ids: たどる軌道回路, s: 標識の位置, near: 場所から位置を求める関数 }
+ * すべての転てつ器と、転換できない交差の左右について、標識の位置を求める。
+ * @returns {{ marks: object[], warnings: string[] }} marks の sw は転てつ器(交差なら null)、label は場所の呼び名、legs は、分かれた線ごとの { ids: たどる軌道回路, s: 標識の位置, near: 場所から位置を求める関数 }
  */
 function clearanceMarks(topology, tracks, signals, distance) {
     const place = locate(topology, tracks, signals);
@@ -88,7 +90,10 @@ function clearanceMarks(topology, tracks, signals, distance) {
             const line = lines.find((l) => l.id === current && l[side] === (next ?? null) && (from === undefined || l[outside[side]] === from));
             if (!line) break;
             let part = side === "right" ? line.points : [...line.points].reverse();
-            if (from === undefined) part = part.slice(part.reduce((best, p, i) => (dist(p, start) < dist(part[best], start) ? i : best), 0));
+            if (from === undefined) {
+                const whole = measure(part);
+                part = whole.from(whole.near(start).s);
+            }
             ids.push(current);
             points.push(...part);
             length += part.slice(1).reduce((sum, p, i) => sum + dist(p, part[i]), 0);
@@ -103,6 +108,15 @@ function clearanceMarks(topology, tracks, signals, distance) {
 
     const marks = [];
     const warnings = [];
+    const add = (id, side, sw, label, start, firsts) => {
+        const legs = start ? firsts.map((nb) => legOf(id, side, nb, start)) : [];
+        const found = legs.length === 2 && legs.every(Boolean) && clearancePoint(legs[0], legs[1], distance);
+        if (!found) return warnings.push(`${label}の車両接触限界標識の位置を、線形から求められません`);
+        marks.push({
+            id, side, sw, label, point: found.point, parallel: found.parallel,
+            legs: legs.map((leg, i) => ({ ids: leg.ids, s: found.s[i], near: leg.near, borders: bordersOf(leg, side, place) })),
+        });
+    };
     topology.nodes.forEach((n, id) => {
         for (const side of ["left", "right"]) {
             const leaf = (tree) => (tree.leaf ? tree.leaf : tree.unknown ? tree.unknown[0] : leaf(tree.normal));
@@ -110,16 +124,13 @@ function clearanceMarks(topology, tracks, signals, distance) {
                 if (!tree || tree.leaf || tree.unknown) return;
                 visit(tree.normal);
                 visit(tree.reverse);
-                const start = place.points.get(tree);
-                const legs = start ? [tree.normal, tree.reverse].map((t) => legOf(id, side, leaf(t), start)) : [];
-                const found = legs.length === 2 && legs.every(Boolean) && clearancePoint(legs[0], legs[1], distance);
-                if (!found) return warnings.push(`転てつ器 ${tree.sw} の ${id} の側は、車両接触限界標識の位置を線形から求められません`);
-                marks.push({
-                    id, side, sw: tree.sw, point: found.point, parallel: found.parallel,
-                    legs: legs.map((leg, i) => ({ ids: leg.ids, s: found.s[i], near: leg.near, borders: bordersOf(leg, side, place) })),
-                });
+                add(id, side, tree.sw, `${tree.sw}(${id} の側)`, place.points.get(tree), [tree.normal, tree.reverse].map(leaf));
             };
             n.turnouts[side].forEach(visit);
+            if (n.groups.length === 2) {
+                const firsts = n.groups.map((g, i) => (n.turnouts[side][i] ? leaf(n.turnouts[side][i]) : undefined));
+                add(id, side, null, `${id} の交差の${side === "left" ? "左" : "右"}側`, place.crossings.get(id), firsts);
+            }
         }
     });
     return { marks, warnings };
