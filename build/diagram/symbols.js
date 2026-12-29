@@ -61,6 +61,7 @@ function text(x, y, s, anchor = "middle", cls = "") {
     return part(3, box(left, y - 10, w, 12), `<text x="${round(x)}" y="${round(y)}"${cls ? ` class="${cls}"` : ""} text-anchor="${anchor}">${esc(s)}</text>`);
 }
 
+const FORECAST_RADIUS = 3; // 進路予告機の丸
 const S = Math.SQRT1_2;
 /** 円の中の線。立てた形では、水平が警戒、反時計回りに45度ずつ、注意・減速・進行。図では90度倒す */
 const ASPECT_LINES = { 警戒: [0, 1], 注意: [S, S], 減速: [1, 0], 進行: [S, -S] };
@@ -70,10 +71,12 @@ const ASPECT_LINES = { 警戒: [0, 1], 注意: [S, S], 減速: [1, 0], 進行: [
  * arm.base は、同じ柱の途中に付く入換信号機をよけて柱を伸ばす長さ、arm.rise は、枝分かれした主信号機の高低差
  */
 const lampAt = (arm) => 26 + (arm.base || 0) + (arm.rise || 0) + (arm.indicator ? 7 : 0) + (arm.auto && arm.forecast ? 8 : 0);
-const quadrantAt = (arm) => (arm.callOn?.length ? 18 : 8) + (arm.indicator ? 7 : 0);
+/** 主信号機の柱の途中に付く入換信号機を、単独のときより高くする長さ。進路予告機の丸1つぶん */
+const liftOf = (arm) => (arm.trunk ? 2 * FORECAST_RADIUS : 0);
+const quadrantAt = (arm) => liftOf(arm) + (arm.callOn?.length ? 18 : 8) + (arm.indicator ? 7 : 0);
 /** 名前を書き始める位置。柱からの距離 */
 function nameAt(arm) {
-    if (arm.trunk) return 8;
+    if (arm.trunk) return 8 + liftOf(arm);
     if (arm.type === "lamp") return lampAt(arm) + 11;
     if (arm.type === "shunt") return quadrantAt(arm) + 18;
     return arm.kind === "repeater" ? lampAt(arm) + 11 : 28;
@@ -103,11 +106,12 @@ function drawArm(arm, l, x, y, direction) {
 
     if (arm.type === "shunt") {
         const f = quadrantAt(arm);
-        reach(arm.indicator || arm.callOn?.length ? 8 : f);
+        const lift = liftOf(arm);
+        reach(arm.indicator || arm.callOn?.length ? 8 + lift : f);
         if (arm.callOn?.length) {
-            out.push(line(2, [at(8, l), at(18, l)]));
-            ring(12, 5);
-            ring(12, 2.2, "dot");
+            out.push(line(2, [at(8 + lift, l), at(18 + lift, l)]));
+            ring(12 + lift, 5);
+            ring(12 + lift, 2.2, "dot");
         }
         if (arm.indicator) indicator(f - 7);
         const [a, b, c, d] = [at(f, l + 7), at(f + 14, l + 7), at(f, l - 7), at(f + 9.9, l - 2.9)].map((p) => p.map(round));
@@ -116,7 +120,7 @@ function drawArm(arm, l, x, y, direction) {
         const f = arm.type === "lamp" || arm.kind === "repeater" ? lampAt(arm) : 18;
         reach(f - (arm.indicator ? 15 : arm.type === "sign" && arm.kind !== "repeater" ? 6 : 8));
         if (arm.auto) out.push(circle(...at(10 + (arm.base || 0), l - 3.5), 3));
-        if (arm.forecast) for (const d of [3.65, -3.65]) out.push(circle(...at(f - (arm.indicator ? 20 : 13), l + d), 3));
+        if (arm.forecast) for (const d of [3.65, -3.65]) out.push(circle(...at(f - (arm.indicator ? 20 : 13), l + d), FORECAST_RADIUS));
         if (arm.indicator) indicator(f - 15);
         const [cx, cy] = at(f, l);
         const inner = (r, [ux, uy]) => out.push(line(2, [[cx - ux * r, cy - uy * r], [cx + ux * r, cy + uy * r]]));
