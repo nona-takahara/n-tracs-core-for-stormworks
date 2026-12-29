@@ -1,15 +1,17 @@
 // Web CTC の表示画面(試作)を、1つの HTML ファイルに書き出す。
-// 使い方: node tools/web_ctc/generate.js [出力ファイル](既定は dist/web_ctc.html)
+// 使い方: node tools/web_ctc/generate.js [--segments=<セグメントDB>] [--project=<プロジェクト>] [--out=<ファイル>](既定は dist/web_ctc.html)
 //
 // 線路と信号機の位置は、図面(pnpm diagram)の全線の配置をそのまま使う。画面の描き方だけを、ここで持つ。
 // 状態は panel.js の ctc.apply() に、src/n_tracs_soyabridge/web_ctc.lua が送るキーのまま渡す。
 const fs = require("fs");
 const path = require("path");
+const { parseArgs } = require("util");
 const toml = require("toml");
 const { generateDiagram } = require("../../build/diagram/render");
 const { readLuaFacts } = require("../../build/diagram/lua_facts");
 const { readHeadings } = require("../../build/diagram/topology");
 const { readStations } = require("../../build/diagram/sections");
+const { readTracks } = require("../../build/diagram/read_tracks");
 const { draw, esc, textWidth, frame } = require("../../build/diagram/symbols");
 
 const root = path.join(__dirname, "../..");
@@ -22,8 +24,17 @@ const config = toml.parse(read("res/diagram.toml"));
 const facts = readLuaFacts({ signals, codes: Object.keys(config.aspect).map(Number), switchPath: at("res/switch.lua") });
 const stations = readStations(signals, readHeadings(source));
 const interlocked = [...stations].filter(([, s]) => s.interlocked);
+const text_ = { type: "string" };
+const { values } = parseArgs({ args: process.argv.slice(2).filter((a) => a !== "--"), options: { segments: text_, project: text_, out: text_ } });
+const parse = (file) => {
+    const body = fs.readFileSync(file, "utf8");
+    return { data: body.trimStart().startsWith("{") ? JSON.parse(body) : toml.parse(body) };
+};
+// セグメントDBがあると、境界や転てつ器の左右の順番が、実際の線形に合う
+const { tracks, findRailEnd } = readTracks(values, root, parse) ?? {};
+if (!tracks) console.warn("確認: セグメントDBがないので、軌道回路の境界の順番が実際の線形と違うことがあります");
 // 両端の連動駅を指定すると、全線が1枚になる
-const [figure] = generateDiagram(source, signals, { facts, config, from: "HLT", to: "NMC" }).figures;
+const [figure] = generateDiagram(source, signals, { facts, config, tracks, findRailEnd, kilometers: false, from: "HLT", to: "NMC" }).figures;
 // 画面は記号と文字が図面より大きいので、図面の配置を引き伸ばして使う
 const XS = 1.2;
 const YS = 1.5;
@@ -37,7 +48,8 @@ const stretch = (e) => {
     if ("slope" in out) out.slope *= YS / XS;
     return out;
 };
-const elements = figure.elements.map(stretch);
+// 車両接触限界標識は、表示盤には描かない
+const elements = figure.elements.filter((e) => e.type !== "clearance").map(stretch);
 
 /** 'NHB11〜14L' のようにまとめた名前を、1つずつに戻す */
 function expand(name) {
@@ -268,7 +280,7 @@ const data = {
         })))),
 };
 
-const out = path.resolve(process.argv[2] || at("dist/web_ctc.html"));
+const out = path.resolve(values.out || at("dist/web_ctc.html"));
 const template = fs.readFileSync(path.join(__dirname, "panel.html"), "utf8");
 const script = fs.readFileSync(path.join(__dirname, "panel.js"), "utf8");
 fs.mkdirSync(path.dirname(out), { recursive: true });
