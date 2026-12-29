@@ -104,6 +104,7 @@ pnpm test
 | 軽いテスト | `pnpm test` | 適合検査では見つけられない、ロジックとツールチェーンの誤り(下の「既存のテストの分け方」) |
 | minify 結果の比較 | `pnpm test:minify-diff` | 名前を変える最適化が、動作を変えていないか(下の「minify 結果の比較」) |
 | 図面の生成 | `pnpm test:diagram` | `pnpm diagram` が求める線路のつながり・分岐・長さ(架空の小さな配線と、本番の `signal.toml`)。PR では CI が実行する |
+| ATS の机上計算 | `pnpm test:ats` | `pnpm ats` の距離の式、記述の読み取り、代理の配線データでの通し。PR では CI が実行する |
 | Core の規則の照合 | `pnpm test:spec` | `CoreModel.tla` の規則が、Lua の実コードと一致するか([検証指針](../docs/implementation/verification-policy.md)) |
 | 要求の照合 | `pnpm test:requirements` | 動かした Lua が、`CoreRequirements.tla` の要求を守るか(下の「要求の照合」) |
 | フルテスト | `pnpm test:full` | 軽いテストに加えて、minify 後のスクリプト、minify 結果の比較、Core の規則の照合、ARC の総当たり |

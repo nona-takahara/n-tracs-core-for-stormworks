@@ -233,3 +233,6 @@ class SendCompiler {
 }
 
 module.exports = SendCompiler;
+// 机上計算(build/ats)が、同じ読み方で記述を読むのに使う
+module.exports.parseSend = parseSend;
+module.exports.parseDefinitions = parseDefinitions;

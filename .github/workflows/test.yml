@@ -41,3 +41,5 @@ jobs:
         run: pnpm test
       - name: 図面のテスト
         run: pnpm test:diagram
+      - name: ATS の机上計算のテスト
+        run: pnpm test:ats

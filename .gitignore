@@ -25,3 +25,4 @@ area_track.json
 
 # 図面(pnpm diagram)。作り直せるので管理しない
 /dist/diagram*
+/dist/ats*

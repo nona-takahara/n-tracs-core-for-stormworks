@@ -41,6 +41,7 @@ Core・Soya Bridge・ARCの内部処理、ジェネレータ、実行環境と�
 | [信号・てこ](usage/signal-toml.md) | `res/signal.toml`、総括制御、現示コールバック |
 | [転てつ器](usage/switch-lua.md) | `res/switch.lua`、関連軌道回路、現場扱いの設定 |
 | [図面の生成](usage/diagram.md) | `pnpm diagram` で `res/signal.toml` から、駅ごとの配線図と連動表、連動駅の間の配線図を作る方法 |
+| [ATSの減速・停止の机上計算](usage/ats-brake.md) | `pnpm ats` で、ATS の値が下がる境界と照査点について、止まる・落とすのに要る距離を調べる方法 |
 | [エイリアス](usage/aliases-lua.md) | `res/signal_alias.lua`、Add-on Luaの外部から参照する名前 |
 
 自動生成される `res/area_track.lua` と `res/signal.lua` は直接編集しません。設定の変更で内部の判定条件や検査方法を確認する必要がある場合は、実装・検査の文書を参照してください。
