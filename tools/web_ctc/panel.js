@@ -124,4 +124,5 @@ for (const id of DATA.directions) {
 }
 document.getElementById("sample").onclick = sample;
 document.getElementById("clear").onclick = ctc.reset;
+zoom(0.75);
 sample();
