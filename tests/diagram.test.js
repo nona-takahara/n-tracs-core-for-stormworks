@@ -444,6 +444,59 @@ test("ホーム・番線・標識・踏切は、diagram.toml に書いたもの�
     assert.match(make({ platform: [{ track: "OLD", from: 0, to: 1, side: "above" }] }).warnings.join(), /OLD.*使いません/);
 });
 
+test("車両接触限界標識は、線路の中心の間隔が決めた長さになる点か、平行が終わる点とする", () => {
+    const { clearancePoint, measure } = require("../build/diagram/clearance");
+    const straight = measure([{ x: 0, z: 0 }, { x: 200, z: 0 }]);
+    const apart = clearancePoint(straight, measure([{ x: 0, z: 0 }, { x: 200, z: 20 }]), 4);
+    assert.ok(!apart.parallel && Math.abs(apart.s[0] - 40) < 0.3 && Math.abs(apart.s[0] - apart.s[1]) < 0.05);
+    // 3m の間隔で平行に進む線は、4m にならない。合流へ向かって寄り始める点(30m)にする
+    const beside = clearancePoint(straight, measure([{ x: 0, z: 0 }, { x: 30, z: 3 }, { x: 200, z: 3 }]), 4);
+    assert.ok(beside.parallel && Math.abs(beside.s[0] - 30) < 0.5);
+    // 平行のあとでさらに離れても、先にある平行の終わりを選ぶ
+    const later = clearancePoint(straight, measure([{ x: 0, z: 0 }, { x: 30, z: 3 }, { x: 100, z: 3 }, { x: 200, z: 20 }]), 4);
+    assert.ok(later.parallel && Math.abs(later.s[0] - 30) < 0.5);
+    assert.equal(clearancePoint(straight, measure([{ x: 0, z: 0 }, { x: 20, z: 1 }]), 4), null);
+});
+
+test("車両接触限界標識と軌道回路の境界の前後を、図の上でも守る", () => {
+    // P の x=100 で二手に分かれ、x=140 で中心の間隔が 4m になる。境界 P/B と P/C を、標識の前後へ動かす
+    const point = (id, x, z) => ({ id, point: { x, z } });
+    const segment = (id, s, e) => ({ id, name: id, up_end: "start", mileage: { start: "0", end: "+" }, edges: [{ edge_id: s + e, direction: "forward" }] });
+    const db = {
+        raw_nodes: [point("a", 0, 0), point("p", 100, 0), point("b", 300, 0), point("c", 300, -20)],
+        raw_edges: ["ap", "pb", "pc"].map((id) => ({ id, start_node_id: id[0], end_node_id: id[1] })),
+        segments: [segment("元", "a", "p"), segment("上", "p", "b"), segment("下", "p", "c")],
+    };
+    const track = (id, ...sections) => ({ id, sub_tracks: [{ sections: sections.map(([segment_id, start, end]) => ({ segment_id, start, end })) }] });
+    const signals = { R1: route("right", "A", ["P"], "B", { S1: "normal" }), R2: route("right", "A", ["P"], "C", { S1: "reverse" }) };
+    const draw = (b, c, config = {}) => {
+        const tracks = measureTracks(db, { tracks: [
+            track("A", ["元", "0#L", "50"]), track("P", ["元", "50", "0#R"], ["上", "0#L", b], ["下", "0#L", c]),
+            track("B", ["上", b, "0#R"]), track("C", ["下", c, "0#R"]),
+        ] });
+        const [figure] = render.generateDiagram("", signals, { tracks, config }).figures;
+        const x = Object.fromEntries(figure.check.map((e) => [e.name, e.x]));
+        const marks = figure.elements.filter((e) => e.type === "clearance");
+        assert.equal(marks.length, 1);
+        return { mark: marks[0].x, b: x["P と B の境目"], c: x["P と C の境目"], point: x["P の S1"] };
+    };
+    // 標識は、転てつ器からおよそ 40m の所にある。境界との差が 0.5m でも、前後を正しく描く
+    for (const [b, c] of [["39.5", "39.5"], ["40.5", "40.5"], ["39.5", "40.5"], ["40.5", "39.5"], ["10", "120"]]) {
+        const at = draw(b, c);
+        assert.ok(at.point < at.mark);
+        assert.equal(at.b < at.mark, Number(b) < 40, `境界 P/B が ${b} m のとき`);
+        assert.equal(at.c < at.mark, Number(c) < 40, `境界 P/C が ${c} m のとき`);
+    }
+    // 間隔は設定で変えられる
+    const wide = draw("60", "60", { clearance_distance: 8 });
+    assert.ok(wide.b < wide.mark);
+    assert.throws(() => draw("60", "60", { clearance_distance: 0 }), /clearance_distance/);
+    // 線形がなければ描かず、知らせる
+    const plain = render.generateDiagram("", signals);
+    assert.ok(!plain.figures[0].elements.some((e) => e.type === "clearance"));
+    assert.match(plain.html, /車両接触限界標識<\/b>: .*セグメントDBがない/);
+});
+
 test("キロ程は、1m単位に丸めて書く", () => {
     assert.deepEqual([10179.6, 999.6, -180.2, -0.3].map(formatKilometer), ["10k180", "1k000", "-0k180", "0k000"]);
 });

@@ -8,6 +8,7 @@ const { formatKilometer } = require("./mileage");
 
 const CLEAR = 6; // 信号機の名前の先に空ける幅
 const SLANT_LIMIT = 190; // 斜めの線を信号機から離すために広げる、段の間の上限
+const CLEARANCE_GAP = 22; // 車両接触限界標識を置く所の、線の間の最小の高さ
 const outside = { left: "right", right: "left" };
 
 /**
@@ -17,7 +18,8 @@ const outside = { left: "right", right: "left" };
  *   heads は signals.js の buildHeads の結果、view は names.js の view、equipment は equipment.js の結果。
  *   mileageOf は、信号機の名前からキロ程を返す関数(なければ書かない)
  */
-function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, overrides, switchName, isShunt, required = new Set(), heads, view, equipment, mileageOf = null }) {
+function placeElements(allSignals, topology, options, markGaps = new Map()) {
+    const { tracks, findRailEnd, adjust, overrides, switchName, isShunt, required = new Set(), heads, view, equipment, mileageOf = null, marks = [] } = options;
     const { nodes } = topology;
     const drawn = (id) => nodes.has(id) && !nodes.get(id).stub;
     const numbers = new Map(equipment.numbers.map((n) => [n.track, n.number]));
@@ -66,7 +68,7 @@ function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, over
     const autoRoom = (id, side) => Math.max(0, ...standing.filter((s) => s.def.auto && s.track === id && s.side === side).map(reach));
     const ahead = (id, side) => Math.max(autoRoom(id, side), ...[...nodes.get(id)[side]].map((nb) => roomFrom(nb, outside[side])));
 
-    const needs = { nameWidth, minWidth: adjust.widthOf, trackEnd: overrides.trackEnd, ahead };
+    const needs = { nameWidth, minWidth: adjust.widthOf, trackEnd: overrides.trackEnd, ahead, marks, markGap: (m) => markGaps.get(m) ?? 0 };
     const at = tracks ? surveyedPositions(topology, needs, tracks, allSignals, findRailEnd) : schematicPositions(topology, needs);
     const inRange = Object.fromEntries(Object.entries(allSignals).filter(([, d]) => nodes.has(chainOf(d)[0])));
     const { laneOf, laneCount, main, lineOf } = assignLanes(topology, at.extent, inRange, chainOf, {
@@ -155,15 +157,25 @@ function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, over
             n.turnouts[side].forEach((t) => visit(t, 0));
         }
     });
-    const marks = []; // 斜めの線が避けるもの
+    const obstacles = []; // 斜めの線が避けるもの
     for (const p of posts) {
         const up = p.direction === "right";
         reserveDrawn(p.lane, up, postElements(p, 0));
         const parts = p.masts.flatMap((m) => draw({ type: "mast", x: p.x + m.dx, y: m.dy, direction: p.direction, l: m.l, arms: m.arms }));
-        marks.push({ lane: p.lane, up, x0: Math.min(...parts.map((q) => q.x0)), x1: Math.max(...parts.map((q) => q.x1)), h: 4 + Math.max(...parts.map((q) => (up ? -q.y0 : q.y1))) });
+        obstacles.push({ lane: p.lane, up, x0: Math.min(...parts.map((q) => q.x0)), x1: Math.max(...parts.map((q) => q.x1)), h: 4 + Math.max(...parts.map((q) => (up ? -q.y0 : q.y1))) });
     }
     for (const o of openings) reserveDrawn(o.lane, o.direction === "right", [{ type: "opening", ...o, y: 0 }]);
     const tallest = (list, x0, x1) => Math.max(0, ...list.filter((b) => b.x0 < x1 && b.x1 > x0).map((b) => b.h));
+    // 車両接触限界標識は、線路のすぐそばに置く。転てつ器のある線の側が信号機でふさがっていれば、相手の線の側に空ける
+    for (const { mark, x } of at.marks) {
+        const own = laneOf(mark.id);
+        const other = mark.legs.flatMap((leg) => leg.ids.slice(0, 1 + leg.borders.filter((b) => b.s < leg.s).length)).filter((id) => nodes.has(id)).map(laneOf).filter((l) => l !== own).pop()
+            ?? mark.legs.flatMap((leg) => leg.ids).filter((id) => nodes.has(id)).map(laneOf).find((l) => l !== own);
+        if (other === undefined) continue;
+        const up = other < own;
+        const blocked = tallest(boxes[own][up ? "up" : "down"], x - 5, x + 5) > 26;
+        reserve(blocked ? other : own, blocked ? !up : up, x, x, METRICS.clearance + 9);
+    }
     const platforms = equipment.platforms.filter((p) => drawn(p.track) && drawn(p.to_track ?? p.track)).map((p) => {
         const [x0, x1] = [along(p.track, p.from), along(p.to_track ?? p.track, p.to)].sort((a, b) => a - b);
         const up = p.side === "above";
@@ -226,8 +238,8 @@ function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, over
                     const gap = h / (Math.min(Math.abs(x0 - own.x), Math.abs(x1 - own.x)) / Math.abs(other.x - own.x));
                     if (gap <= SLANT_LIMIT) height = Math.max(height, list[upper.lane] + gap);
                 };
-                for (const b of marks.filter((m) => m.up && m.lane === l)) pass(lower, upper, b.h, b);
-                for (const b of marks.filter((m) => !m.up && m.lane === upper.lane)) pass(upper, lower, b.h, b);
+                for (const b of obstacles.filter((m) => m.up && m.lane === l)) pass(lower, upper, b.h, b);
+                for (const b of obstacles.filter((m) => !m.up && m.lane === upper.lane)) pass(upper, lower, b.h, b);
             }
             list.push(height);
         }
@@ -330,6 +342,22 @@ function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, over
         putPoints(id, side, tree.reverse, depth + 1);
     }
 
+    /** 標識のある転てつ器から、分かれた線に沿った折れ線。左から順に並べる */
+    function legLine(mark, tree, leg) {
+        const { side } = mark;
+        const back = outside[side];
+        const points = [{ x: at.pointX(mark.id, side, tree, 0), y: y(mark.id) }];
+        for (let j = 1; j < leg.ids.length && nodes.has(leg.ids[j]); j++) {
+            const [a, b] = [leg.ids[j - 1], leg.ids[j]];
+            if (!nodes.get(a)[side].has(b)) break;
+            const through = (id, from) => nodes.get(id).groups.length > 1 && !nodes.get(id).groups[main.get(id)][from === a ? back : side].includes(from);
+            // 転換できない交差を渡る線は、交差する場所だけを通る
+            if (!through(a, b)) points.push({ x: leave(a, side, b).x, y: y(a) });
+            points.push(through(b, a) ? { x: at.crossX(b), y: y(b) } : { x: leave(b, back, a).x, y: y(b) });
+        }
+        return points.sort((p, q) => p.x - q.x);
+    }
+
     const isMain = (l, r) => {
         const group = (id, side, nb) => nodes.get(id).groups[main.get(id)][side].includes(nb);
         return group(l, "right", r) && group(r, "left", l);
@@ -356,12 +384,39 @@ function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, over
         put("platform", { x0: p.x0, x1: p.x1, y: other ? (near + laneY[next] - d * other) / 2 : least });
     }
     for (const s of equipment.signs) {
-        if (s.kind === "clearance" && drawn(s.track)) put("clearance", { x: along(s.track, s.at), y: y(s.track) + (s.side === "above" ? -15 : 15) });
+        if (s.kind === "clearance" && drawn(s.track)) put("clearance", { x: along(s.track, s.at), y: y(s.track) + (s.side === "above" ? -METRICS.clearance : METRICS.clearance) });
     }
     for (const c of equipment.crossings) {
         if (!drawn(c.track) || !drawn(c.to ?? c.track)) continue;
         const [top, bottom] = [y(c.track), y(c.to ?? c.track)].sort((a, b) => a - b);
         put("roadCrossing", { x: along(c.track, c.at), top, bottom, name: c.name });
+    }
+
+    // 車両接触限界標識。左右の位置は線形に合わせて決まっているので、2本の線の間で高さを選ぶ
+    const short = [];
+    const found = at.marks.map(({ mark, tree, x }) => {
+        const heights = mark.legs.map((leg) => onLine(legLine(mark, tree, leg), x).y);
+        const start = at.pointX(mark.id, mark.side, tree, 0);
+        const gap = Math.abs(heights[0] - heights[1]);
+        if (gap < CLEARANCE_GAP) short.push([mark, Math.abs(x - start) * (CLEARANCE_GAP / Math.max(gap, 2)) * 1.05]);
+        return { mark, x, heights };
+    });
+    // 線の間が狭すぎて×印が入らなければ、転てつ器からの幅を広げて置き直す
+    if (short.length && options.retry !== 0) {
+        const wider = new Map(markGaps);
+        for (const [mark, width] of short) wider.set(mark, Math.min(400, width));
+        return placeElements(allSignals, topology, { ...options, retry: (options.retry ?? 6) - 1 }, wider);
+    }
+    for (const { mark, x, heights } of found) {
+        const own = Math.abs(heights[0] - y(mark.id)) <= Math.abs(heights[1] - y(mark.id)) ? 0 : 1;
+        const [a, b] = [heights[own], heights[1 - own]];
+        const [gap, d] = [Math.abs(a - b), Math.sign(b - a)];
+        const near = Math.min(METRICS.clearance, gap / 2);
+        const taken = elements.filter((e) => e.type !== "rail").flatMap(draw).filter((q) => q.x0 < x + 5 && q.x1 > x - 5);
+        const free = (h) => taken.every((q) => q.y1 < h - 5 || q.y0 > h + 5);
+        const h = [near, gap - near, gap / 2, gap * 0.35, gap * 0.65].map((v) => a + d * v).find(free);
+        if (h === undefined) at.warnings.push(`${view.short(mark.sw)} の車両接触限界標識が、ほかの記号に重なっています`);
+        put("clearance", { x, y: h ?? a + d * near, mark });
     }
 
     // 転てつ器の名前が斜めの線に重なるときは、左右へずらす。手で動かした名前は、そのままにする

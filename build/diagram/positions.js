@@ -68,6 +68,7 @@ function schematicPositions(topology, { nameWidth, minWidth, trackEnd, ahead }) 
             return crossing(n) ? to - nameWidth(id) / 2 - 12 : (from + extent(id, "left") + to - extent(id, "right")) / 2;
         },
         extent: withStops(topology, span, trackEnd),
+        marks: [],
         railEnd: () => ({ state: "unknown" }),
         warnings: [],
     };
@@ -75,9 +76,10 @@ function schematicPositions(topology, { nameWidth, minWidth, trackEnd, ahead }) 
 
 const SAME = 2.5;       // 並び順の差がこれ以下[m]の点は、同じ位置にそろえる
 const FAR = 100;        // 基準の線からこれより離れた点[m]は、自分の線に沿って測る
-const GAP = { edgePoint: 45, pointPoint: 45, crossing: 40, order: 12 };
+const GAP = { edgePoint: 45, pointPoint: 45, crossing: 40, order: 12, mark: 15, markPoint: 24, markStart: 45 };
+const TOUCH = 0.05;     // 標識と境界の差がこれ以下[m]なら、同じ位置とみなす
 
-function surveyedPositions(topology, { nameWidth, minWidth, trackEnd, ahead }, tracks, signals, findRailEnd) {
+function surveyedPositions(topology, { nameWidth, minWidth, trackEnd, ahead, marks = [], markGap = () => 0 }, tracks, signals, findRailEnd) {
     const { nodes, edges } = topology;
     const place = locate(topology, tracks, signals, findRailEnd);
     const { chains, chainOfNode, main } = buildChains(nodes);
@@ -147,10 +149,58 @@ function surveyedPositions(topology, { nameWidth, minWidth, trackEnd, ahead }, t
     pointEvent.forEach((v) => kind.set(v, "point"));
     crossEvent.forEach((v) => kind.set(v, "cross"));
 
-    const order = orderEvents(events, topology, place, chains, pathsOf);
+    // 車両接触限界標識。分かれた線のそれぞれで、境界や転てつ器との前後を線形のとおりに守る
+    const positionOf = new Map();
+    edgeEvent.forEach((e, key) => positionOf.set(e, place.edges.get(key)));
+    endEvent.forEach((e, key) => positionOf.set(e, nodes.get(JSON.parse(key)[0]).stub ? undefined : place.ends.get(key)));
+    pointEvent.forEach((e, tree) => positionOf.set(e, place.points.get(tree)));
+    crossEvent.forEach((e, id) => positionOf.set(e, place.crossings.get(id)));
+    /** 転てつ器から、分かれた線に沿って出会う点を、順に並べる。図に描かない所で終わる */
+    const eventsAlong = (mark, tree, leg) => {
+        const list = [];
+        const toRight = mark.side === "right";
+        for (let j = 0; j < leg.ids.length && nodes.has(leg.ids[j]); j++) {
+            const id = leg.ids[j];
+            const from = leg.ids[j - 1];
+            const gi = Math.max(0, nodes.get(id).groups.findIndex((g) => from === undefined ? true : g[toRight ? "left" : "right"].includes(from)));
+            const group = j === 0 ? nodes.get(id).turnouts[mark.side].findIndex((t) => t && holds(t, tree)) : gi;
+            const g = nodes.get(id).groups[group];
+            const [lefts, rights] = [g.left.length ? g.left : [null], g.right.length ? g.right : [null]];
+            const next = (toRight ? rights : lefts).includes(leg.ids[j + 1]) ? leg.ids[j + 1] : (toRight ? rights : lefts)[0];
+            const back = from ?? (toRight ? lefts : rights)[0];
+            const path = [...pathsOf(id, group)[lefts.indexOf(toRight ? back : next) * rights.length + rights.indexOf(toRight ? next : back)]];
+            if (!toRight) path.reverse();
+            list.push(...(j === 0 ? path.slice(path.indexOf(pointEvent.get(tree))) : path.slice(1)));
+            if (next !== leg.ids[j + 1]) break;
+        }
+        return list;
+    };
+    const placed = [];
+    const markRules = [];
+    for (const mark of marks) {
+        const tree = nodes.get(mark.id)?.turnouts[mark.side].map((t) => findTree(t, mark.sw)).find(Boolean);
+        if (!tree) continue;
+        const around = mark.legs.map((leg) => {
+            const list = eventsAlong(mark, tree, leg);
+            const at = list.map((e, i) => (i === 0 ? 0 : positionOf.get(e) ? leg.near(positionOf.get(e)).s : Infinity));
+            const after = at.findIndex((s) => s > leg.s + TOUCH);
+            const before = at.findLastIndex((s) => s < leg.s - TOUCH);
+            return after < 0 ? null : { before: list[before], after: list[after], start: before === 0 };
+        });
+        if (around.some((a) => a === null)) continue; // 標識の所まで、図に線がない
+        const event = add(`${mark.sw} の ${mark.id} の側の標識`, mark.point);
+        const link = (near, far, gap) => markRules.push(mark.side === "right" ? [near, far, gap] : [far, near, gap]);
+        for (const { before, after, start } of around) {
+            link(before, event, start ? Math.max(GAP.markStart, markGap(mark)) : kind.has(before) ? GAP.markPoint : GAP.mark);
+            link(event, after, kind.has(after) ? GAP.markPoint : GAP.mark);
+        }
+        placed.push({ mark, tree, event });
+    }
+
+    const order = orderEvents(events, topology, place, chains, pathsOf, markRules);
 
     // 点の間に空ける幅
-    const rules = [];
+    const rules = [...markRules];
     const gapOf = (id, path, i) => {
         const kinds = [kind.get(path[i - 1]), kind.get(path[i])];
         const signals = Math.max(i === 1 ? ahead(id, "left") : 0, i === path.length - 1 ? ahead(id, "right") : 0);
@@ -193,14 +243,18 @@ function surveyedPositions(topology, { nameWidth, minWidth, trackEnd, ahead }, t
             const wide = path.slice(1).map((e, i) => [x[path[i]], x[e]]).reduce((p, q) => (q[1] - q[0] > p[1] - p[0] + 0.5 ? q : p));
             return (wide[0] + wide[1]) / 2; // 図の上でいちばん広い所の真ん中
         },
+        marks: placed.map(({ mark, tree, event }) => ({ mark, tree, x: x[event] })),
         warnings: order.warnings,
         /** 並び順の照合に使う、実際の順番と図の上の位置 */
         check: events.map((e, i) => ({ name: e.name, s: order.s[i], x: x[i] })),
     };
 }
 
+const holds = (tree, target) => tree === target || (!tree.leaf && !tree.unknown && [tree.normal, tree.reverse].some((t) => t && holds(t, target)));
+const findTree = (tree, sw) => (!tree || tree.leaf || tree.unknown ? null : tree.sw === sw ? tree : findTree(tree.normal, sw) || findTree(tree.reverse, sw));
+
 /** 点を、基準の線に沿った順に並べ、同じ位置の点をまとめる */
-function orderEvents(events, topology, place, chains, pathsOf) {
+function orderEvents(events, topology, place, chains, pathsOf, extra) {
     const warnings = [];
     const lines = chains.map((c) => reference(c, topology, place));
     const lengthOf = (l) => l.slice(1).reduce((s, p, i) => s + Math.hypot(p.x - l[i].x, p.z - l[i].z), 0);
@@ -231,6 +285,7 @@ function orderEvents(events, topology, place, chains, pathsOf) {
 
     const next = events.map(() => new Set());
     topology.nodes.forEach((n, id) => n.groups.forEach((_, gi) => pathsOf(id, gi).forEach((path) => path.forEach((e, i) => i > 0 && next[path[i - 1]].add(e)))));
+    extra.forEach(([a, b]) => next[a].add(b));
     const reach = events.map((_, i) => {
         const seen = new Set();
         const stack = [i];

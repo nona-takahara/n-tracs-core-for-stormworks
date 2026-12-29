@@ -6,6 +6,7 @@ const { readEquipment } = require("./equipment");
 const { kindOf, readAspectNames, aspectNamer, buildHeads } = require("./signals");
 const { makeNames, towards } = require("./names");
 const { signalMileage } = require("./mileage");
+const { clearanceMarks } = require("./clearance");
 const { placeElements } = require("./place");
 const { interlockingRows, renderTable, TABLE_STYLE } = require("./interlocking");
 const { draw, esc, LEVER, STYLE, FONT } = require("./symbols");
@@ -120,6 +121,17 @@ function railEndTable(railEnds) {
     return `<table class="data"><thead><tr><th>軌道回路の終点</th><th>線路の端との関係</th><th>離れている長さ[m]</th><th>車止めの指定</th></tr></thead><tbody>${rows.join("\n")}</tbody></table><p>車止めを diagram.toml に書くときの参考です。線路の端に車止めがあるとは限りません。</p>`;
 }
 
+/** 標識から、それぞれの線の前後にある境界までの長さ */
+function clearanceTable(marks, distance) {
+    const border = (b, s) => (b ? `${esc(b.pair.join(" / "))} まで ${Math.abs(b.s - s).toFixed(2)}` : "なし");
+    const rows = marks.flatMap((m) => m.legs.map((leg, i) => {
+        const head = i === 0 ? `<td rowspan="2"><b>${esc(m.sw)}</b>(${esc(m.id)} の${m.side === "left" ? "左" : "右"}側)${m.parallel ? "<br>平行が終わる点" : ""}</td>` : "";
+        const [inner, outer] = [leg.borders.filter((b) => b.s < leg.s).pop(), leg.borders.find((b) => b.s >= leg.s)];
+        return `<tr>${head}<td>${i === 0 ? "定位" : "反位"}</td><td class="num">${leg.s.toFixed(2)}</td><td>${border(inner, leg.s)}</td><td>${border(outer, leg.s)}</td></tr>`;
+    }));
+    return `<table class="data"><thead><tr><th>転てつ器</th><th>分かれた線</th><th>転てつ器から標識まで[m]</th><th>標識の内側(転てつ器の側)の境界[m]</th><th>標識の外側の境界[m]</th></tr></thead><tbody>${rows.join("\n")}</tbody></table><p>標識は、線路の中心の間隔が ${esc(distance)} m になる点に置きました。それより狭い間隔で平行に進む所では、平行が終わる点に置きます。</p>`;
+}
+
 function trackCsv(tracks) {
     const cell = (v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
     const rows = [["軌道回路", "軌道回路の長さ_m", "分岐あり", "セグメント", "区間の始まり_m", "区間の終わり_m", "区間の長さ_m"]];
@@ -197,7 +209,8 @@ const page = (title, body) => `<!DOCTYPE html>
  */
 function generateDiagram(source, signals, options = {}) {
     const { tracks = null, findRailEnd = null, facts = NO_FACTS, config = {}, station, from, to, maxWidth = Infinity, kilometers = true } = options;
-    const { title = "信号図面", above = [], adjust = [] } = config;
+    const { title = "信号図面", above = [], adjust = [], clearance_distance: clearanceDistance = 4 } = config;
+    if (!(Number.isFinite(clearanceDistance) && clearanceDistance > 0)) throw new Error("clearance_distance は 0 より大きい数で書いてください");
     const topology = buildTopology(signals);
     if (topology.nodes.size === 0) throw new Error("signal.toml に、図にできる信号機がありません");
     const adjustments = readAdjustments(adjust, above, topology, signals);
@@ -206,7 +219,8 @@ function generateDiagram(source, signals, options = {}) {
     const aspectsOf = aspectNamer(facts.aspects, readAspectNames(config.aspect));
     const { heads, warnings: headWarnings } = buildHeads(signals, aspectsOf, equipment.signs);
     const mileage = tracks && kilometers ? signalMileage(topology, tracks, signals, equipment.masts) : null;
-    const warnings = [...topology.warnings, ...adjustments.warnings, ...overrides.warnings, ...equipment.warnings, ...headWarnings, ...(mileage?.warnings || [])];
+    const clearance = tracks ? clearanceMarks(topology, tracks, signals, clearanceDistance) : { marks: [], warnings: [] };
+    const warnings = [...topology.warnings, ...clearance.warnings, ...adjustments.warnings, ...overrides.warnings, ...equipment.warnings, ...headWarnings, ...(mileage?.warnings || [])];
     if (tracks) for (const id of topology.nodes.keys()) {
         if (!tracks.has(id)) warnings.push(`${id} はプロジェクトにないので、長さが分かりません`);
     }
@@ -222,7 +236,7 @@ function generateDiagram(source, signals, options = {}) {
         const view = { ...names.view(section.station ?? null), openingTrack };
         const lettered = switchLetters(facts.switches.points, overrides, warnings);
         const drawing = placeElements(signals, restrict(topology, section.tracks, section.stubs), {
-            tracks, findRailEnd, adjust: adjustments, overrides, isShunt, required: section.signals, heads, view, equipment,
+            tracks, findRailEnd, adjust: adjustments, overrides, isShunt, required: section.signals, heads, view, equipment, marks: clearance.marks,
             switchName: (sw, track) => view.short(sw) + lettered(sw, track), mileageOf: mileage?.of,
         });
         warnings.push(...drawing.warnings);
@@ -244,6 +258,10 @@ function generateDiagram(source, signals, options = {}) {
     });
     const left = [...topology.nodes.keys()].filter((id) => !drawn.has(id));
     if (left.length && from === undefined && station === undefined) warnings.push(`どの図にも入らない軌道回路があります: ${left.join("・")}`);
+    if (from === undefined && station === undefined) {
+        const shown = new Set(figures.flatMap((f) => f.elements.map((e) => e.mark)));
+        for (const m of clearance.marks) if (!shown.has(m)) warnings.push(`転てつ器 ${m.sw} の ${m.id} の側の車両接触限界標識が、どの図にも入りません`);
+    }
     const undrawn = topology.unlocated.filter((sw) => !facts.switches.directions.has(sw));
     const found = [...new Set(warnings)];
     const noStop = [...railEnds.values()].filter((e) => !e.stop).map((e) => e.track);
@@ -251,6 +269,7 @@ function generateDiagram(source, signals, options = {}) {
         ...(noStop.length ? [["車止め", `書かれていないので、軌道回路の終点までを描きました: ${noStop.join("・")}。車止めは diagram.toml の [[track_end]] で指定できます`]] : []),
         ...(equipment.platforms.length ? [] : [["ホーム", "書かれていないので、描いていません。diagram.toml の [[platform]] で指定できます"]]),
         ...(equipment.numbers.length ? [] : [["番線", "書かれていないので、描いていません。diagram.toml の [[track_number]] で指定できます"]]),
+        ...(tracks ? [] : [["車両接触限界標識", "位置は線形から求めるので、セグメントDBがないと描けません"]]),
         tracks ? ["長さ・上下の並び・転てつ器や交差の並び", "セグメントDBの線形に合わせました。合わせたのは順番で、図の横幅は長さに比例しません。"]
             : ["長さと上下の並び", "書かれていません。横幅は長さを表さず、上下は、右向きの線を上にして線の交わりが少なくなるように選んだものです。"],
         ["信号機の柱の位置", `軌道回路の境界に置きました。${mileage ? "キロ程も境界の値です。" : ""}実際の位置は diagram.toml の [[mast]] で指定できます`],
@@ -259,7 +278,7 @@ function generateDiagram(source, signals, options = {}) {
     const count = adjustments.count + overrides.count;
     const notes = `<section class="sheet"><h2>確かめてほしいところ</h2>${found.length ? `<ul>${found.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : "<p>見つかりませんでした。</p>"}
 <h3>signal.toml に書かれていないこと</h3><ul>${missing.map(([k, v]) => `<li><b>${esc(k)}</b>: ${esc(v)}</li>`).join("")}${count ? `<li>手で指定した所が ${count} か所あります(diagram.toml)</li>` : ""}</ul>
-${tracks ? `<h2>軌道回路の長さとキロ程</h2><div>${trackTable(topology, tracks)}</div><h2>軌道回路の終点と線路の端</h2><div>${railEndTable([...railEnds.values()])}</div>` : ""}</section>`;
+${tracks ? `<h2>軌道回路の長さとキロ程</h2><div>${trackTable(topology, tracks)}</div><h2>車両接触限界標識と軌道回路の境界</h2><div>${clearanceTable(clearance.marks, clearanceDistance)}</div><h2>軌道回路の終点と線路の端</h2><div>${railEndTable([...railEnds.values()])}</div>` : ""}</section>`;
     const html = page(title, `<h1>${esc(title)}</h1>\n${figures.map((f) => f.sheet).join("\n")}\n${notes}`);
     return { figures, railEnds: [...railEnds.values()], html, csv: tracks ? trackCsv(tracks) : null, warnings: found };
 }
