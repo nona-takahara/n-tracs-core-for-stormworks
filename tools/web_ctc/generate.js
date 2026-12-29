@@ -43,7 +43,8 @@ const stretch = (e) => {
     for (const k of ["x", "x0", "x1"]) if (k in out) out[k] *= XS;
     for (const k of ["y", "top", "bottom"]) if (k in out) out[k] *= YS;
     for (const k of ["normal", "reverse"]) if (out[k]) out[k] = { x: out[k].x * XS, y: out[k].y * YS };
-    if (out.points) out.points = out.points.map((p) => ({ x: p.x * XS, y: p.y * YS }));
+    // ホームの形(platformShape)の点は、[x, y] の組
+    if (out.points) out.points = out.points.map((p) => (Array.isArray(p) ? [p[0] * XS, p[1] * YS] : { x: p.x * XS, y: p.y * YS }));
     if (out.cuts) out.cuts = out.cuts.map((x) => x * XS);
     if ("slope" in out) out.slope *= YS / XS;
     return out;
@@ -104,21 +105,25 @@ function addMast(e) {
         see(cx + r, cy + r);
         layers[2].push(`<circle class="${cls}" cx="${n(cx)}" cy="${n(cy)}" r="${r}"${attr}/>`);
     };
+    // flip は、信号機を線路の反対側に描く指定(diagram.toml の opposite_side)。柱と灯の位置だけを移す
+    const side = e.flip ? -1 : 1;
+    const above = right !== Boolean(e.flip);
     const arms = e.arms.map((arm) => {
         const names = arm.names.flatMap(expand);
         const callOn = (arm.callOn || []).flatMap(expand);
-        return { ...arm, all: names, callOn, main: names.filter((x) => !callOn.includes(x)), l: e.l + arm.offset * 2 };
+        return { ...arm, all: names, callOn, main: names.filter((x) => !callOn.includes(x)), l: side * (e.l + arm.offset * 2) };
     });
     const trunk = arms.find((a) => a.trunk);
     const branched = arms.filter((a) => !a.trunk).length > 1;
-    const last = Math.max(...arms.map((a) => a.l));
-    line([at_(0, e.l - 8), at_(0, e.l + 8)]);
-    if (last > e.l) line([at_(10, e.l), at_(10, last)]);
+    const base = side * e.l;
+    const last = side * Math.max(...arms.map((a) => side * a.l));
+    line([at_(0, base - 8), at_(0, base + 8)]);
+    if (last !== base) line([at_(10, base), at_(10, last)]);
     for (const arm of arms) {
         const shunt = arm.type === "shunt";
         const size = arm.auto ? "block" : "home";
         const head = shunt ? (arm.trunk ? 18 : 22) : (trunk ? 50 : 28);
-        const start = arm.l > e.l ? 10 : 0;
+        const start = arm.l !== base ? 10 : 0;
         if (!arm.trunk) line([at_(start, arm.l), at_(head, arm.l)]);
         if (shunt) {
             // 入換信号機: 先の外側を丸めた四角
@@ -129,7 +134,7 @@ function addMast(e) {
             layers[2].push(`<path class="head shunt" d="${d}"${lever(arm.main)}/>`);
         } else {
             circle(head, arm.l, RADIUS[size], "head lamp", lever(arm.main));
-            if (arm.auto) circle(head - RADIUS.block - 7, arm.l - 3, 2.5, "dot");
+            if (arm.auto) circle(head - RADIUS.block - 7, arm.l - side * 3, 2.5, "dot");
         }
         if (arm.callOn.length) circle(shunt ? head + 17 : head - 21, arm.l, 5, "head callon", lever(arm.callOn));
         if (shunt && arm.main.length > 1) {
@@ -151,9 +156,9 @@ function addMast(e) {
     }
     const labels = [...arms].sort((a, b) => Number(!!a.trunk) - Number(!!b.trunk)).reverse().flatMap((a) => a.names);
     const radius = arms.some((a) => a.type !== "shunt") ? RADIUS.home : 9;
-    const [nx, ny] = at_(8, e.l);
+    const [nx, ny] = at_(8, base);
     labels.forEach((label, i) => {
-        const y = right ? ny - radius - 6 - i * LINE : ny + radius + 15 + i * LINE;
+        const y = above ? ny - radius - 6 - i * LINE : ny + radius + 15 + i * LINE;
         text(nx, y, label, "name", right ? "start" : "end", lever(expand(label)));
     });
 }
@@ -222,10 +227,11 @@ for (const e of elements) {
     } else if (e.type === "mast") {
         addMast(e);
     } else {
-        for (const part of draw(e)) {
+        // ホームに「ホーム」の文字は入れない
+        for (const part of draw(e).filter((p) => !(e.type === "platform" && p.svg.startsWith("<text")))) {
             see(part.x0, part.y0);
             see(part.x1, part.y1);
-            layers[Math.min(part.layer, 2)].push(`<g class="still">${part.svg}</g>`);
+            layers[Math.min(part.layer, 2)].push(`<g class="still ${e.type}">${part.svg}</g>`);
         }
     }
 }
