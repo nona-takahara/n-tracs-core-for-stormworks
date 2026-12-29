@@ -31,7 +31,8 @@ function readStations(signals, headings) {
 /**
  * 図ごとに、描く軌道回路を決める。指定がなければ、すべての連動駅の構内と、隣り合う連動駅の間の図を作る。
  * @param {(def: object) => boolean} isShunt 入換信号機など、範囲を決めるときに数えない信号機か
- * @returns {{ id: string|null, title: string|null, tracks: Set<string>, signals: Set<string>, cuts: object[] }[]}
+ * @returns {{ ends: string[], station?: string, stubs: Set<string>, id: string|null, title: string|null, tracks: Set<string>, signals: Set<string>, cuts: object[] }[]}
+ *   ends は図の両端の連動駅、station は構内の図の駅、stubs は範囲の外へ出る線として短く描く軌道回路。
  *   signals は、範囲を決めるのに使った信号機。cuts は、どこで切ったかの説明。id が null なら、全体で1枚
  */
 function planSections(topology, stations, signals, isShunt, { station, from, to } = {}) {
@@ -107,7 +108,7 @@ function planSections(topology, stations, signals, isShunt, { station, from, to 
                 further.forEach((nb) => queue.push({ id: nb, blocks: count }));
             }
         }
-        return { id: code, title: `${stations.get(code).name}駅構内`, tracks, signals: used, cuts };
+        return { ends: [code], stubs: new Set(), station: code, id: code, title: `${stations.get(code).name}駅構内`, tracks, signals: used, cuts };
     };
 
     const sectionFigure = (codes) => {
@@ -150,13 +151,13 @@ function planSections(topology, stations, signals, isShunt, { station, from, to 
             }
             cuts.push({ station: stations.get(code).name, starting: starting.map((s) => s.name), home: home.map((s) => s.name) });
         });
-        // 範囲の中で分かれる線は、転てつ器の形が分かるように、分かれた先の軌道回路を1つだけ描く
+        // 範囲の外へ分かれる線は、転てつ器の形が分かるように、分かれた先を短く描く
         const branches = [...tracks].flatMap((id) => ["left", "right"].flatMap((side) => {
             const list = ahead(id, side);
             return list.some((nb) => tracks.has(nb)) ? list.filter((nb) => !tracks.has(nb)) : [];
         }));
         branches.forEach((id) => tracks.add(id));
-        return { id: `${ends[0]}-${ends[1]}`, title: `${stations.get(ends[0]).name}〜${stations.get(ends[1]).name}`, tracks, signals: used, cuts };
+        return { ends, stubs: new Set(branches), id: `${ends[0]}-${ends[1]}`, title: `${stations.get(ends[0]).name}〜${stations.get(ends[1]).name}`, tracks, signals: used, cuts };
     };
 
     const find = (given) => {
@@ -175,7 +176,7 @@ function planSections(topology, stations, signals, isShunt, { station, from, to 
             ...order.map(stationFigure),
             ...order.flatMap((a, i) => order.slice(i + 1).filter((b) => next.get(a)?.has(b)).map((b) => sectionFigure([a, b]))),
         ];
-        return all.length ? all : [{ id: null, title: null, tracks: new Set(nodes.keys()), signals: new Set(), cuts: [] }];
+        return all.length ? all : [{ ends: [], stubs: new Set(), id: null, title: null, tracks: new Set(nodes.keys()), signals: new Set(), cuts: [] }];
     }
     const [a, b] = [find(from), find(to)];
     if (a === b) throw new Error("--from と --to には、別の駅を指定してください");
@@ -220,7 +221,7 @@ function leftToRight(nodes, stationOf) {
 }
 
 /** つながりのうち、tracks に入るものだけを残す。外へ続く側は、continues に入れる */
-function restrict(topology, tracks) {
+function restrict(topology, tracks, stubs = new Set()) {
     const prune = (tree) => {
         if (!tree) return null;
         if (tree.leaf) return tracks.has(tree.leaf) ? tree : null;
@@ -239,6 +240,7 @@ function restrict(topology, tracks) {
         const used = groups.map((g, i) => i).filter((i) => groups.length === 1 || groups[i].left.length || groups[i].right.length);
         nodes.set(id, {
             ...n,
+            stub: stubs.has(id),
             left: new Set(keep(n.left)),
             right: new Set(keep(n.right)),
             groups: used.map((i) => groups[i]),
@@ -249,4 +251,4 @@ function restrict(topology, tracks) {
     return { ...topology, nodes, edges: topology.edges.filter((e) => tracks.has(e.left) && tracks.has(e.right)) };
 }
 
-module.exports = { readStations, planSections, describeCuts, restrict };
+module.exports = { readStations, planSections, describeCuts, restrict, leftToRight };

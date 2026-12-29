@@ -1,60 +1,182 @@
-// 図に置くもの(線路・転てつ器・信号機・名前)と、その場所を決める。見た目は symbols.js が決める。
+// 図に置くもの(線路・転てつ器・信号機・標識・名前)と、その場所を決める。見た目は symbols.js が決める。
 const { chainOf } = require("./topology");
 const { assignLanes, routeTo } = require("./layout");
 const { comparator } = require("./geometry");
 const { schematicPositions, surveyedPositions, stopX } = require("./positions");
-const { textWidth, METRICS } = require("./symbols");
+const { draw, textWidth, reachOf, METRICS } = require("./symbols");
+const { formatKilometer } = require("./mileage");
+
+const CLEAR = 6; // 信号機の名前の先に空ける幅
+const SLANT_LIMIT = 190; // 斜めの線を信号機から離すために広げる、段の間の上限
+const outside = { left: "right", right: "left" };
 
 /**
- * @param {object} allSignals signal.toml のすべての信号機。図には、受け持つ軌道回路が topology に入るものだけを立てる
+ * @param {object} allSignals signal.toml のすべての信号機
  * @param {object} topology 図に描く範囲のつながり
+ * @param {object} options
+ *   heads は signals.js の buildHeads の結果、view は names.js の view、equipment は equipment.js の結果。
+ *   mileageOf は、信号機の名前からキロ程を返す関数(なければ書かない)
  */
-function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, overrides, switchName, isShunt, required = new Set() }) {
+function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, overrides, switchName, isShunt, required = new Set(), heads, view, equipment, mileageOf = null }) {
     const { nodes } = topology;
-    const nameWidth = (id) => textWidth(id);
-    const signals = Object.fromEntries(Object.entries(allSignals).filter(([, d]) => nodes.has(chainOf(d)[0])));
+    const drawn = (id) => nodes.has(id) && !nodes.get(id).stub;
+    const numbers = new Map(equipment.numbers.map((n) => [n.track, n.number]));
+    const nameWidth = (id) => textWidth(`(${view.short(id)})`) + (numbers.has(id) ? 20 + textWidth(numbers.get(id)) : 0);
     // 本線は、入換でない信号機の進路に入る軌道回路とする
     const mainTracks = new Set(Object.values(allSignals).filter((d) => !isShunt(d)).flatMap(chainOf));
     const isMainTrack = (id) => overrides.mainTrack(id) ?? mainTracks.has(id);
-    const at = tracks
-        ? surveyedPositions(topology, tracks, allSignals, nameWidth, adjust.widthOf, overrides.trackEnd, findRailEnd)
-        : schematicPositions(topology, nameWidth, adjust.widthOf, overrides.trackEnd);
-    const { laneOf, laneCount, main, lineOf } = assignLanes(topology, at.extent, signals, chainOf, {
+
+    // 信号機は、start の終わり(自動の信号機は、受け持つ最初の軌道回路の手前)に立て、進行方向の先へ描く
+    const standing = heads.flatMap((head) => {
+        const first = chainOf(head.def)[0];
+        if (!drawn(first)) return [];
+        const right = head.def.direction === "right";
+        const side = Boolean(head.def.auto) === right ? "left" : "right";
+        const n = nodes.get(first);
+        // 図の端に立ち、外へ向かう信号機は、範囲を決めたもの(required)だけを立てる
+        const leaves = n.continues?.[side] || (n[side].size > 0 && [...n[side]].every((id) => nodes.get(id).stub));
+        if (!head.def.auto && leaves && !head.members.some((m) => required.has(m))) return [];
+        const type = head.kind === "main" ? "lamp" : "shunt";
+        const arm = {
+            type, auto: Boolean(head.def.auto), clear: head.clear, aspects: head.aspects, indicator: head.indicator, forecast: head.forecast, callOn: head.callOn,
+            names: [view.group(head.members), ...head.callOn.map(view.short)],
+        };
+        const distance = equipment.masts.get(head.name);
+        return [{ name: head.name, def: head.def, direction: head.def.direction, track: first, side, arm, distance, shift: distance ? Math.sign(distance) * METRICS.mastShift : 0 }];
+    });
+    const attached = (kind, name) => equipment.signs.find((s) => s.kind === kind && s.on === name);
+    const signs = equipment.signs.filter((s) => ["train_stop", "vehicle_stop", "repeater"].includes(s.kind)).flatMap((s) => {
+        // 軌道回路の間に立つものは、列車が来る側の軌道回路に付ける
+        const ends = s.between && (nodes.get(s.between[0])?.right.has(s.between[1]) ? s.between : [...s.between].reverse());
+        const [track, next] = ends ? (s.direction === "right" ? ends : [ends[1], ends[0]]) : [s.track, null];
+        if (!drawn(track) || (next && !drawn(next))) return [];
+        const arm = {
+            type: "sign", kind: s.kind, names: s.for ? [`(${s.for.map(view.short).join(" ")})`] : [],
+            indicator: attached("route_indicator", s.name) && s.for ? s.for.length : null, forecast: Boolean(attached("route_forecast", s.name)),
+        };
+        return [{ track, next, at: s.at, direction: s.direction, arm, shift: 0 }];
+    });
+
+    const reach = (s) => Math.max(0, s.shift) + reachOf(s.arm) + CLEAR;
+    /** 発点 id から side へ出る信号機の、描く長さ */
+    const roomFrom = (id, side) => Math.max(0,
+        ...standing.filter((s) => !s.def.auto && s.track === id && s.side === side).map(reach),
+        ...signs.filter((s) => s.next && s.track === id && s.direction === side).map(reach));
+    /** 軌道回路 id の side 側の手前に立つ、自動の信号機の長さ */
+    const autoRoom = (id, side) => Math.max(0, ...standing.filter((s) => s.def.auto && s.track === id && s.side === side).map(reach));
+    const ahead = (id, side) => Math.max(autoRoom(id, side), ...[...nodes.get(id)[side]].map((nb) => roomFrom(nb, outside[side])));
+
+    const needs = { nameWidth, minWidth: adjust.widthOf, trackEnd: overrides.trackEnd, ahead };
+    const at = tracks ? surveyedPositions(topology, needs, tracks, allSignals, findRailEnd) : schematicPositions(topology, needs);
+    const inRange = Object.fromEntries(Object.entries(allSignals).filter(([, d]) => nodes.has(chainOf(d)[0])));
+    const { laneOf, laneCount, main, lineOf } = assignLanes(topology, at.extent, inRange, chainOf, {
         above: adjust.above.filter((pair) => pair.every((id) => nodes.has(id))), compare: tracks ? comparator(tracks, nodes) : null,
     });
 
     /** 軌道回路 id が side 側で、段の上を通ってつながる相手 */
     const inLine = (id, side) => nodes.get(id).groups[main.get(id)][side].find((nb) => laneOf(nb) === laneOf(id));
     const endX = (id, side) => at.endX(id, side, inLine(id, side));
+    const along = (id, ratio) => endX(id, "left") + (endX(id, "right") - endX(id, "left")) * ratio;
 
-    // 信号機は、start の終わり(自動の信号機は、受け持つ最初の軌道回路の手前)に立てる
-    const stands = [];
-    const stacks = new Map();
-    for (const [name, def] of Object.entries(signals)) {
-        const first = chainOf(def)[0];
-        if (!first) continue;
-        const right = def.direction === "right";
-        // 図の端に立ち、外へ向かう信号機は、範囲を決めたもの(required)だけを立てる
-        const side = Boolean(def.auto) === right ? "left" : "right";
-        if (!def.auto && nodes.get(first).continues?.[side] && !required.has(name)) continue;
-        const x = endX(first, side);
-        const key = `${laneOf(first)} ${def.direction} ${x}`;
-        const order = stacks.get(key) || 0;
-        stacks.set(key, order + 1);
-        stands.push({ name, def, x, right, order, track: first, lane: laneOf(first) });
+    // 同じ場所に立つものを、柱ごとにまとめる。線路に近いほうから、主信号機、入換信号機、標識とする
+    const places = new Map();
+    for (const s of [...standing, ...signs]) {
+        const x = s.at !== undefined ? along(s.track, s.at) : s.next ? endX(s.track, s.direction) : endX(s.track, s.side);
+        const key = JSON.stringify([laneOf(s.track), s.direction, x]);
+        if (!places.has(key)) places.set(key, { x, track: s.track, lane: laneOf(s.track), direction: s.direction, members: [] });
+        places.get(key).members.push(s);
     }
-    const rows = (lane, right) => Math.max(0, ...stands.filter((s) => s.lane === lane && s.right === right).map((s) => s.order + 1));
-    const room = (lane, right) => METRICS.margin + rows(lane, right) * METRICS.signalRow;
-    const laneY = [];
-    for (let l = 0; l < laneCount; l++) {
-        laneY.push(l === 0 ? room(l, true) : laneY[l - 1] + Math.max(METRICS.laneGap, room(l - 1, false) + room(l, true)));
+    const posts = [...places.values()].map((p) => {
+        const outward = p.direction === "right" ? -1 : 1;
+        // 腕の並びを、着点の段の上下とそろえる
+        const lane = (s) => {
+            const goal = [...chainOf(s.def)].reverse().find((id) => nodes.has(id));
+            return goal === undefined ? 0 : laneOf(goal) * outward;
+        };
+        const masts = [];
+        let l = null;
+        for (const type of ["lamp", "shunt", "sign"]) {
+            const list = p.members.filter((s) => s.arm.type === type);
+            if (type !== "sign") list.sort((a, b) => lane(a) - lane(b));
+            for (const group of type === "sign" ? list.map((s) => [s]) : list.length ? [list] : []) {
+                l = l === null ? (type === "shunt" ? METRICS.shuntOffset : METRICS.lampOffset) : l + METRICS.mastGap;
+                let offset = 0;
+                const arms = group.map((s, i) => {
+                    if (i > 0) offset += s.arm.callOn?.length || group[i - 1].arm.callOn?.length ? METRICS.callOnRow : METRICS.lampRow;
+                    return { ...s.arm, offset };
+                });
+                const move = group.map((s) => (s.name ? adjust.shift("signal", s.name) : { dx: 0, dy: 0 })).find((m) => m.dx || m.dy) || { dx: 0, dy: 0 };
+                const shift = group.find((s) => s.shift)?.shift || 0;
+                masts.push({ l, arms, dx: (p.direction === "right" ? shift : -shift) + move.dx, dy: move.dy, signals: group, moved: move.dx !== 0 || move.dy !== 0 });
+                l += offset;
+            }
+        }
+        // キロ程は、いちばん外の腕の先へ引き出す
+        const leaders = [];
+        if (mileageOf) {
+            // 柱の実際の位置が書かれていれば、柱から引き出す。同じ柱の信号機は、1基に書けば足りる
+            const signal = (m) => m.signals.find((s) => s.distance !== undefined) ?? m.signals.find((s) => s.name);
+            const actual = masts.filter((m) => signal(m)?.distance !== undefined).map((m) => ({ m, km: mileageOf(signal(m).name).mast })).filter((x) => x.km !== null);
+            for (const { m, km } of actual) leaders.push({ dx: m.dx, dy: m.dy, from: m.l + m.arms[m.arms.length - 1].offset + 9, text: formatKilometer(km) });
+            const plain = masts.filter((m) => signal(m) && !actual.some((a) => a.m === m));
+            const km = plain.length ? mileageOf(signal(plain[0]).name).boundary : null;
+            if (km !== null) leaders.push({ dx: 0, dy: 0, from: plain.some((m) => m.dx === 0 && m.dy === 0) ? l + 9 : 9, text: formatKilometer(km) });
+        }
+        return { ...p, masts, leaders: leaders.map((k) => ({ ...k, to: l + METRICS.leader })) };
+    });
+    const postElements = (p, y) => [
+        ...p.masts.map((m) => ({ type: "mast", x: p.x + m.dx, y: y + m.dy, direction: p.direction, l: m.l, arms: m.arms })),
+        ...p.leaders.map((k) => ({ type: "kilometer", x: p.x + k.dx, y: y + k.dy, direction: p.direction, from: k.from, to: k.to, text: k.text })),
+    ];
+
+    // 開通てこ。過走余裕の区間の手前にある着発線に描く
+    const openings = Object.entries(allSignals).filter(([, d]) => d.opening_lever).flatMap(([name, def]) => {
+        const track = view.openingTrack(name);
+        if (!track || !drawn(track)) return [];
+        return [{ track, x: endX(track, def.direction), lane: laneOf(track), direction: def.direction, name: view.short(name) }];
+    });
+
+    // 線の上下に、記号が入る高さを空ける。左右が重ならない記号どうしは、同じ高さに入れる
+    const boxes = Array.from({ length: laneCount }, () => ({ up: [], down: [] }));
+    const reserve = (lane, up, x0, x1, h) => boxes[lane][up ? "up" : "down"].push({ x0: x0 - 8, x1: x1 + 8, h });
+    const reserveDrawn = (lane, up, elements) => elements.flatMap(draw).forEach((q) => reserve(lane, up, q.x0, q.x1, up ? -q.y0 : q.y1));
+    nodes.forEach((n, id) => {
+        const { from, to } = at.extent.get(id);
+        for (const up of [true, false]) reserve(laneOf(id), up, from, to, 12);
+        for (const side of ["left", "right"]) {
+            const visit = (tree, depth) => {
+                if (!tree || tree.leaf) return;
+                const x = at.pointX(id, side, tree, depth);
+                for (const up of [true, false]) reserve(laneOf(id), up, x - 14, x + 14, 26);
+                if (tree.unknown) return;
+                visit(tree.normal, depth + 1);
+                visit(tree.reverse, depth + 1);
+            };
+            n.turnouts[side].forEach((t) => visit(t, 0));
+        }
+    });
+    const marks = []; // 斜めの線が避けるもの
+    for (const p of posts) {
+        const up = p.direction === "right";
+        reserveDrawn(p.lane, up, postElements(p, 0));
+        const parts = p.masts.flatMap((m) => draw({ type: "mast", x: p.x + m.dx, y: m.dy, direction: p.direction, l: m.l, arms: m.arms }));
+        marks.push({ lane: p.lane, up, x0: Math.min(...parts.map((q) => q.x0)), x1: Math.max(...parts.map((q) => q.x1)), h: 4 + Math.max(...parts.map((q) => (up ? -q.y0 : q.y1))) });
     }
-    const y = (id) => laneY[laneOf(id)] + adjust.lineShift(lineOf(id));
+    for (const o of openings) reserveDrawn(o.lane, o.direction === "right", [{ type: "opening", ...o, y: 0 }]);
+    const tallest = (list, x0, x1) => Math.max(0, ...list.filter((b) => b.x0 < x1 && b.x1 > x0).map((b) => b.h));
+    const platforms = equipment.platforms.filter((p) => drawn(p.track) && drawn(p.to_track ?? p.track)).map((p) => {
+        const [x0, x1] = [along(p.track, p.from), along(p.to_track ?? p.track, p.to)].sort((a, b) => a - b);
+        const up = p.side === "above";
+        const lane = laneOf(p.track);
+        const near = tallest(boxes[lane][up ? "up" : "down"], x0, x1);
+        return { x0, x1, up, lane, near };
+    });
+    for (const p of platforms) reserve(p.lane, p.up, p.x0, p.x1, p.near + METRICS.platform + 8);
 
     const elements = [];
     const railEnds = [];
     const put = (type, values) => elements.push({ type, ...values });
-    const rail = (points, reverse, thick) => put("rail", { points, reverse, main: thick });
+    const rail = (points, thick) => put("rail", { points, main: thick });
     /** 段の間を渡る線を、本線として太くするか */
     const thickSlant = (ids, ...paths) => {
         const path = paths.flatMap((p) => p.path);
@@ -63,25 +185,70 @@ function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, over
         return given ?? (reversed.length === 0 && ids.every(isMainTrack));
     };
 
-    /** nb へ向かう線が、id の段から離れる位置と、反位で通るか */
+    /** 斜めに渡る線が、境界を越えてから傾き始めるまでの長さ。その場所に描く信号機を避ける */
+    const run = (id, side, nb) => {
+        if (nodes.get(id).stub) return 0;
+        const signalsAbove = side === "right"; // 右へ進む信号機は線路の上に描く
+        const goesUp = laneOf(nb) < laneOf(id);
+        const beside = inLine(nb, outside[side]);
+        return signalsAbove === goesUp ? roomFrom(id, side) : Math.max(beside === undefined ? 0 : roomFrom(beside, side), autoRoom(nb, outside[side]));
+    };
+    /** nb へ向かう線が、id の段から離れる位置と、通る転てつ器 */
     const leave = (id, side, nb) => {
         const path = routeTo(nodes.get(id), side, nb);
-        if (path.length === 0) return { x: side === "left" ? at.edgeX(nb, id) : at.edgeX(id, nb), reverse: false, path };
+        if (path.length === 0) {
+            const edge = side === "left" ? at.edgeX(nb, id) : at.edgeX(id, nb);
+            return { x: laneOf(nb) === laneOf(id) ? edge : edge + (side === "left" ? -1 : 1) * run(id, side, nb), path };
+        }
         const own = inLine(id, side);
         const ownPath = own ? routeTo(nodes.get(id), side, own) : [];
         const split = own ? path.findIndex((p, i) => ownPath[i]?.t !== p.t || p.sw === null) : path.length - 1;
         const p = path[Math.max(0, split)];
-        return { x: at.pointX(id, side, p.tree, p.depth), reverse: path.some((q) => q.t === "reverse"), path };
+        return { x: at.pointX(id, side, p.tree, p.depth), path };
     };
-    /** 折れ線の、x での高さ */
-    const heightAt = (points, x) => {
-        const i = Math.max(1, points.findIndex((p) => p.x >= x));
+    const laneY = stackLanes();
+    const y = (id) => laneY[laneOf(id)] + adjust.lineShift(lineOf(id));
+
+    /** 段の高さ。記号どうしが重ならず、斜めの線が信号機に触れないだけ離す */
+    function stackLanes() {
+        const slants = topology.edges.filter((e) => laneOf(e.left) !== laneOf(e.right)).map((e) => {
+            const ends = [{ lane: laneOf(e.left), x: leave(e.left, "right", e.right).x }, { lane: laneOf(e.right), x: leave(e.right, "left", e.left).x }];
+            return ends.sort((p, q) => p.lane - q.lane);
+        });
+        const list = [];
+        for (let l = 0; l < laneCount; l++) {
+            let height = l === 0 ? 0 : list[l - 1] + METRICS.laneGap;
+            for (let k = 0; k < l; k++) for (const b of boxes[l].up) height = Math.max(height, list[k] + b.h + tallest(boxes[k].down, b.x0, b.x1));
+            for (const [upper, lower] of slants.filter((e) => e[1].lane === l)) {
+                const pass = (own, other, h, b) => {
+                    const [x0, x1] = [Math.max(b.x0, Math.min(own.x, other.x)), Math.min(b.x1, Math.max(own.x, other.x))];
+                    if (x0 >= x1) return;
+                    const gap = h / (Math.min(Math.abs(x0 - own.x), Math.abs(x1 - own.x)) / Math.abs(other.x - own.x));
+                    if (gap <= SLANT_LIMIT) height = Math.max(height, list[upper.lane] + gap);
+                };
+                for (const b of marks.filter((m) => m.up && m.lane === l)) pass(lower, upper, b.h, b);
+                for (const b of marks.filter((m) => !m.up && m.lane === upper.lane)) pass(upper, lower, b.h, b);
+            }
+            list.push(height);
+        }
+        return list;
+    }
+
+    const inside = (id) => !nodes.get(id).stub;
+    /** 折れ線の、x での高さと傾き。線の外では、端の高さのまま延ばす */
+    const onLine = (points, x) => {
+        const [first, last] = [points[0], points[points.length - 1]];
+        if (x <= first.x) return { y: first.y, slope: 0 };
+        if (x >= last.x) return { y: last.y, slope: 0 };
+        const i = points.findIndex((p) => p.x >= x);
         const [a, b] = [points[i - 1], points[i]];
-        return a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x || 1);
+        const slope = (b.y - a.y) / (b.x - a.x || 1);
+        return { y: a.y + slope * (x - a.x), slope };
     };
-    const boundaryOn = (points, x) => {
-        const inside = Math.min(Math.max(x, points[0].x), points[points.length - 1].x);
-        put("boundary", { x: inside, y: heightAt(points, inside) });
+    /** 2つの軌道回路の境界。片方が図の範囲の外なら、範囲に入るほうの終点として描く */
+    const border = (left, right, x, height, slope = 0) => {
+        if (inside(left) && inside(right)) put("boundary", { x, y: height, slope });
+        else put("circuitEnd", { x, y: height, side: inside(left) ? "right" : "left" });
     };
 
     nodes.forEach((n, id) => {
@@ -91,38 +258,34 @@ function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, over
             const edge = endX(id, side);
             const own = inLine(id, side);
             const group = n.groups[main.get(id)][side];
+            const out = (d) => edge + (side === "left" ? -d : d);
             ends[side] = edge;
-            if (group.length === 0) {
-                put(n.continues?.[side] ? "boundary" : "end", { x: edge, y: ty });
-                if (!n.continues?.[side]) {
-                    const stop = overrides.trackEnd(id);
-                    if (stop) {
-                        const x = stopX(edge, side, stop);
-                        if (x !== edge) rail([{ x: Math.min(x, edge), y: ty }, { x: Math.max(x, edge), y: ty }], false, isMainTrack(id));
-                        put("trackStop", { x, y: ty, side, apart: x !== edge, sign: stop.sign });
-                    }
-                    const { state, distance } = at.railEnd(id, side);
-                    railEnds.push({ track: id, state, distance, stop: stop?.stop ?? null });
+            if (group.length === 0 && n.stub) continue;
+            if (group.length === 0 && n.continues?.[side]) {
+                put("circuitEnd", { x: edge, y: ty, side });
+                ends[side] = out(METRICS.leaving);
+            } else if (group.length === 0) {
+                const stop = overrides.trackEnd(id);
+                if (stop) {
+                    const x = stopX(edge, side, stop);
+                    ends[side] = x;
+                    put("trackStop", { x, y: ty, side, sign: stop.sign });
                 }
+                if (stop?.stop !== "at") put("circuitEnd", { x: edge, y: ty, side });
+                const { state, distance } = at.railEnd(id, side);
+                railEnds.push({ track: id, state, distance, stop: stop?.stop ?? null });
             } else if (own === undefined) {
                 const xs = group.map((nb) => leave(id, side, nb).x);
                 ends[side] = side === "left" ? Math.min(...xs) : Math.max(...xs);
-            } else {
-                if (side === "right") {
-                    put("boundary", { x: edge, y: ty });
-                    // 隣の軌道回路が、列をそろえるために離れて置かれたときは、間をつなぐ
-                    const next = endX(own, "left");
-                    if (next > edge) rail([{ x: edge, y: ty }, { x: next, y: ty }], false, isMainTrack(id) && isMainTrack(own));
-                }
-                const from = leave(id, side, own);
-                if (from.reverse) {
-                    ends[side] = from.x;
-                    rail([{ x: edge, y: ty }, { x: from.x, y: ty }], true, isMainTrack(id));
-                }
+            } else if (side === "right") {
+                border(id, own, edge, ty);
+                // 隣の軌道回路が、列をそろえるために離れて置かれたときは、間をつなぐ
+                const next = endX(own, "left");
+                if (next > edge) rail([{ x: edge, y: ty }, { x: next, y: ty }], isMainTrack(id) && isMainTrack(own));
             }
             for (const tree of n.turnouts[side]) putPoints(id, side, tree, 0);
         }
-        rail([{ x: ends.left, y: ty }, { x: ends.right, y: ty }], false, isMainTrack(id));
+        rail([{ x: ends.left, y: ty }, { x: ends.right, y: ty }], isMainTrack(id));
 
         // 転換できない交差は、相手側の線を、交差する場所を通る1本の線にして描く
         n.groups.forEach((g, i) => {
@@ -131,31 +294,38 @@ function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, over
                 const [p, q] = [leave(l, "right", id), leave(r, "left", id)];
                 const [a, b] = [{ x: p.x, y: y(l) }, { x: q.x, y: y(r) }];
                 const straight = a.y === b.y ? (a.x + b.x) / 2 : a.x + ((b.x - a.x) * (ty - a.y)) / (b.y - a.y);
-                const cross = at.crossX(id, straight);
-                put("crossing", { x: cross, y: ty, name: id });
-                const line = [a, { x: cross, y: ty }, b];
-                rail(line, p.reverse || q.reverse, thickSlant([l, id, r], p, q));
-                boundaryOn(line, at.edgeX(l, id));
-                boundaryOn(line, at.edgeX(id, r));
+                const points = [a, { x: at.crossX(id, straight), y: ty }, b];
+                rail(points, thickSlant([l, id, r], p, q));
+                for (const [left, right] of [[l, id], [id, r]]) {
+                    const h = onLine(points, at.edgeX(left, right));
+                    border(left, right, at.edgeX(left, right), h.y, h.slope);
+                }
             }
         });
 
+        if (n.stub) return;
         const move = adjust.shift("track_label", id);
-        put("trackName", { x: at.nameX(id) + move.dx, y: ty + move.dy, name: id });
+        put("trackName", { x: at.nameX(id) + move.dx, y: ty + move.dy, name: `(${view.short(id)})`, number: numbers.get(id) });
     });
 
     function putPoints(id, side, tree, depth) {
         if (!tree || tree.leaf) return;
         const x = at.pointX(id, side, tree, depth);
+        const d = side === "left" ? -1 : 1;
+        if (tree.unknown) {
+            put("point", { x, y: y(id), name: "転てつ器不明", known: false });
+            return;
+        }
         const leaves = (t) => (!t ? [] : t.leaf ? [t.leaf] : t.unknown || [...leaves(t.normal), ...leaves(t.reverse)]);
-        // 分かれる線と反対の側に名前を書く
-        const up = leaves(tree).some((nb) => laneOf(nb) < laneOf(id));
-        const known = !tree.unknown;
-        const name = known ? switchName(tree.sw, id) : "転てつ器不明";
-        const move = known ? adjust.shift("switch_label", tree.sw, id) : { dx: 0, dy: 0 };
-        put("point", { x, y: y(id), name, known });
-        put("switchName", { x: x + move.dx, y: y(id) + move.dy + (up ? METRICS.switchNameDown : METRICS.switchNameUp), name, known });
-        if (!known) return;
+        /** この転てつ器から先の、線路の向き。ここで段を離れるなら斜め、そうでなければまっすぐ */
+        const heading = (t) => {
+            const list = leaves(t);
+            const nb = list[0];
+            if (list.length > 1 || laneOf(nb) === laneOf(id) || leave(id, side, nb).x !== x) return { x: d, y: 0 };
+            return { x: leave(nb, outside[side], id).x - x || d, y: y(nb) - y(id) };
+        };
+        const move = adjust.shift("switch_label", tree.sw, id);
+        put("point", { x, y: y(id), normal: heading(tree.normal), reverse: heading(tree.reverse), name: switchName(tree.sw, id), known: true, ...move });
         putPoints(id, side, tree.normal, depth + 1);
         putPoints(id, side, tree.reverse, depth + 1);
     }
@@ -167,30 +337,54 @@ function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, over
     for (const e of topology.edges) {
         if (laneOf(e.left) === laneOf(e.right) || !isMain(e.left, e.right)) continue;
         const [p, q] = [leave(e.left, "right", e.right), leave(e.right, "left", e.left)];
-        const line = [{ x: p.x, y: y(e.left) }, { x: q.x, y: y(e.right) }];
-        rail(line, p.reverse || q.reverse, thickSlant([e.left, e.right], p, q));
-        boundaryOn(line, at.edgeX(e.left, e.right));
+        const points = [{ x: p.x, y: y(e.left) }, { x: q.x, y: y(e.right) }];
+        rail(points, thickSlant([e.left, e.right], p, q));
+        const x = at.edgeX(e.left, e.right);
+        const h = onLine(points, x);
+        border(e.left, e.right, x, h.y, h.slope);
     }
 
-    for (const s of stands) {
-        const move = adjust.shift("signal", s.name);
-        put("signal", {
-            x: s.x + move.dx,
-            y: y(s.track) + (s.right ? -1 : 1) * (METRICS.signalOffset + s.order * METRICS.signalRow) + move.dy,
-            name: s.name,
-            direction: s.def.direction,
-            auto: Boolean(s.def.auto),
-            shunt: isShunt(s.def),
-        });
+    for (const p of posts) elements.push(...postElements(p, y(p.track)));
+    for (const o of openings) put("opening", { x: o.x, y: y(o.track), direction: o.direction, name: o.name });
+    for (const p of platforms) {
+        // 線路の間にあれば、空いている高さの中央に置く
+        const next = p.up ? p.lane - 1 : p.lane + 1;
+        const other = tallest(boxes[next]?.[p.up ? "down" : "up"] ?? [], p.x0, p.x1);
+        const [own, d] = [laneY[p.lane], p.up ? -1 : 1];
+        const near = own + d * p.near;
+        const least = near + d * (METRICS.platform / 2 + 4);
+        put("platform", { x0: p.x0, x1: p.x1, y: other ? (near + laneY[next] - d * other) / 2 : least });
+    }
+    for (const s of equipment.signs) {
+        if (s.kind === "clearance" && drawn(s.track)) put("clearance", { x: along(s.track, s.at), y: y(s.track) + (s.side === "above" ? -15 : 15) });
+    }
+    for (const c of equipment.crossings) {
+        if (!drawn(c.track) || !drawn(c.to ?? c.track)) continue;
+        const [top, bottom] = [y(c.track), y(c.to ?? c.track)].sort((a, b) => a - b);
+        put("roadCrossing", { x: along(c.track, c.at), top, bottom, name: c.name });
     }
 
-    /** 左右の範囲に入る線の、上端と下端 */
-    const verticalRange = (x0, x1) => {
-        const lanes = [...at.extent].filter(([, s]) => s.to >= x0 && s.from <= x1).map(([id]) => laneOf(id));
-        const [first, last] = [Math.min(...lanes), Math.max(...lanes)];
-        return { top: laneY[first] - room(first, true) - adjust.reach.up, bottom: laneY[last] + room(last, false) + adjust.reach.down };
+    // 転てつ器の名前が斜めの線に重なるときは、左右へずらす。手で動かした名前は、そのままにする
+    const slants = elements.filter((e) => e.type === "rail").flatMap((e) => e.points.slice(1).map((b, i) => [e.points[i], b])).filter(([a, b]) => a.y !== b.y);
+    const crossed = (t) => slants.some(([a, b]) => {
+        const xs = [t.y0 - 1, t.y1 + 1].map((h) => a.x + ((b.x - a.x) * (Math.min(Math.max(h, Math.min(a.y, b.y)), Math.max(a.y, b.y)) - a.y)) / (b.y - a.y));
+        return Math.max(t.y0, Math.min(a.y, b.y)) <= Math.min(t.y1, Math.max(a.y, b.y)) && Math.max(...xs) > t.x0 - 2 && Math.min(...xs) < t.x1 + 2;
+    });
+    for (const e of elements.filter((q) => q.type === "point" && q.known && !q.dx && !q.dy)) {
+        const label = (dx) => draw({ ...e, dx }).find((q) => q.layer === 3);
+        const dx = [0, -8, 8, -16, 16, -24, 24, -32, 32].find((d) => !crossed(label(d)));
+        if (dx) e.dx = dx;
+    }
+
+    /** 図の左右の端で、外へ続く線の高さ */
+    const heights = (side) => [...nodes].filter(([, n]) => !n.stub && n.continues?.[side]).map(([id]) => y(id));
+    const extents = [...at.extent.values()];
+    return {
+        elements, railEnds, heights, spanOf: (id) => at.extent.get(id),
+        from: Math.min(...extents.map((s) => s.from)), to: Math.max(...extents.map((s) => s.to)),
+        stands: standing.map((s) => ({ name: s.name, x: endX(s.track, s.side), def: s.def })),
+        warnings: at.warnings, check: at.check,
     };
-    return { elements, stands, railEnds, verticalRange, width: Math.max(...[...at.span.values()].map((s) => s.to)), warnings: at.warnings, check: at.check };
 }
 
 module.exports = { placeElements };

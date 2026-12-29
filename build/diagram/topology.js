@@ -33,17 +33,6 @@ function nextSignals(name, def, signals) {
     return [...new Set(ids)].filter((id) => id !== name && Object.hasOwn(signals, id));
 }
 
-/** 現示の上限。コールバックの式から読み取れないときは null */
-function maxAspect(def) {
-    const code = (def.update_callback || "").trim();
-    const fixed = code.match(/^[\w.]+\(\s*(\d+)\s*\)$/);
-    if (fixed) return Number(fixed[1]);
-    if (!/^function\b/.test(code)) return null;
-    const returns = [...code.matchAll(/\breturn\s+([^\s;]+)/g)].map((m) => m[1]);
-    if (returns.length === 0 || returns.some((r) => !/^\d+$/.test(r))) return null;
-    return Math.max(...returns.map(Number));
-}
-
 function buildTopology(signals) {
     const nodes = new Map();
     const edges = new Map();
@@ -172,4 +161,4 @@ function pointPath(tree, neighbor, depth = 0) {
     return null;
 }
 
-module.exports = { readHeadings, chainOf, nextSignals, maxAspect, buildTopology, pointPath };
+module.exports = { readHeadings, chainOf, nextSignals, buildTopology, pointPath };

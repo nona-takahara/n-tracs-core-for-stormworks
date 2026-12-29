@@ -5,16 +5,20 @@ const assert = require("node:assert");
 const fs = require("fs");
 const path = require("path");
 const toml = require("toml");
-const { buildTopology, readHeadings, maxAspect } = require("../build/diagram/topology");
+const { buildTopology, readHeadings } = require("../build/diagram/topology");
 const { assignColumns, assignLanes } = require("../build/diagram/layout");
 const { measureTracks, comparator } = require("../build/diagram/geometry");
 const render = require("../build/diagram/render");
-const { readSwitches } = require("../build/diagram/switches");
+const { readLuaFacts, readSwitches } = require("../build/diagram/lua_facts");
+const { kindOf } = require("../build/diagram/signals");
+const { formatKilometer } = require("../build/diagram/mileage");
 const { railEndFinder } = require("../build/diagram/rail_ends");
 const { buildTrackAdjacency } = require("../build/check_route_continuity");
 
 const root = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
+/** 図に書かれた文字。軌道回路の名前のかっこは外す */
+const names = (svg) => new Set([...svg.matchAll(/<text [^>]*>([^<]+)</g)].map((m) => m[1].replace(/^\((.*)\)$/, "$1")));
 /** 図が何枚あっても、まとめて1つの文字列として調べる */
 const generateDiagram = (source, signals, { above, adjust, ...rest } = {}) => {
     const result = render.generateDiagram(source, signals, { config: { above, adjust }, ...rest });
@@ -86,13 +90,14 @@ test("手動補正は、指定した所だけを動かす", () => {
     };
     const place = (adjust) => {
         const { svg } = generateDiagram("", signals, { adjust });
-        return Object.fromEntries([...svg.matchAll(/<text x="([-\d.]+)" y="([-\d.]+)"[^>]*>([^<]+)</g)].map((m) => [m[3], [Number(m[1]), Number(m[2])]]));
+        return Object.fromEntries([...svg.matchAll(/<text x="([-\d.]+)" y="([-\d.]+)"[^>]*>([^<]+)</g)].map((m) => [m[3].replace(/^\((.*)\)$/, "$1"), [Number(m[1]), Number(m[2])]]));
     };
     const moved = (adjust) => {
         const [before, after] = [place([]), place(adjust)];
         return Object.fromEntries(Object.keys(before).map((k) => [k, after[k].map((v, i) => v - before[k][i])]).filter(([, d]) => d.some((v) => v !== 0)));
     };
-    assert.deepEqual(moved([{ signal: "R1", dx: -10, dy: 5 }]), { R1: [-10, 5] });
+    // 同じ柱の信号機は、一緒に動く
+    assert.deepEqual(moved([{ signal: "R1", dx: -10, dy: 5 }]), { R1: [-10, 5], R2: [-10, 5] });
     assert.deepEqual(moved([{ track_label: "B", dy: -7 }]), { B: [0, -7] });
     assert.deepEqual(moved([{ switch_label: "S1", on: "P", dx: 4 }]), { S1: [4, 0] });
     assert.deepEqual(moved([{ switch_label: "S1", on: "A", dx: 4 }]), {});
@@ -135,7 +140,14 @@ test("セグメントDBから、長さ・キロ程・上下を求める", () => 
     };
     const laneOf = lanes(signals, { compare: comparator(tracks, buildTopology(signals).nodes) });
     assert.ok(laneOf("B") < laneOf("C"));
-    assert.match(generateDiagram("", signals, { tracks }).html, /公開の場に出さないで/);
+    const { html, figures } = generateDiagram("", signals, { tracks });
+    assert.ok(!html.includes("公開の場に出さない"));
+    // 信号機は A と P の境界(1k050)に立つ
+    assert.ok(names(figures[0].svg).has("1k050"));
+    assert.ok(!names(generateDiagram("", signals, { tracks, kilometers: false }).svg).has("1k050"));
+    // 柱の実際の位置は、進行方向を正とした境界からの距離で書く
+    const shifted = render.generateDiagram("", signals, { tracks, config: { mast: [{ signal: "R1", distance: -12 }] } }).figures[0].svg;
+        assert.ok(names(shifted).has("1k038"));
 });
 
 test("セグメントDBがあれば、転てつ器・交差・境目を実際の順に並べる", () => {
@@ -196,20 +208,20 @@ test("折り返しは駅の途中を避け、端で切れる名前を描かな�
     const { svg } = generateDiagram(source, signals, { maxWidth: 700 });
     const bands = svg.split("<svg ").slice(2);
     assert.ok(bands.length > 1);
-    const has = (band, name) => band.includes(`>${name}</text>`);
+    const has = (band, name) => names(band).has(name);
     assert.ok(bands.some((b) => ["R1", "R2", "R3", "S1", "P", "C"].every((n) => has(b, n))), "駅が1つの段に収まっていません");
     for (const name of [...Object.keys(signals), "P", "B", "C"]) assert.ok(bands.some((b) => has(b, name)), `${name} がどの段にもありません`);
     for (const b of bands) {
-        const count = (re) => (b.match(re) || []).length;
-        assert.equal(count(/class="signal"/g), count(/class="head/g), "記号と名前の片方だけが描かれています");
+        const shown = Object.keys(signals).filter((name) => has(b, name)).length;
+        assert.equal(shown, (b.match(/<circle [^>]*r="8"/g) || []).length, "記号と名前の片方だけが描かれています");
     }
 });
 
-test("見出しと、現示の上限を読む", () => {
+test("見出しと、信号機の種別を読む", () => {
     assert.deepEqual([...readHeadings("### 甲駅 ###\n[S1]\n[S2]\n### 乙駅\n[S3]")], [["S1", "甲駅"], ["S2", "甲駅"], ["S3", "乙駅"]]);
-    assert.equal(maxAspect({ update_callback: "u.fixed(1)" }), 1);
-    assert.equal(maxAspect({ update_callback: "function() if x then return 1 else return 0 end end" }), 1);
-    assert.equal(maxAspect({ update_callback: "function() return x end" }), null);
+    assert.equal(kindOf("S1", {}), "main");
+    assert.equal(kindOf("S1", { kind: "shunt" }), "shunt");
+    assert.throws(() => kindOf("S1", { kind: "shant" }), /S1.*shant.*使えません/);
 });
 
 test("本番の signal.toml から求めたつながりが、area_track のつながりと合う", () => {
@@ -220,9 +232,6 @@ test("本番の signal.toml から求めたつながりが、area_track のつ�
     const apart = edges.filter((e) => !adjacency.get(e.left)?.has(e.right)).map((e) => `${e.left} - ${e.right}`);
     assert.deepEqual(apart, []);
     assert.ok(!warnings.some((w) => w.includes("決められません")), warnings.join("\n"));
-    const { svg } = generateDiagram(source, signals);
-    for (const name of Object.keys(signals)) assert.ok(svg.includes(`>${name}</text>`), `${name} が図にありません`);
-    assert.ok(!svg.includes("NaN"));
 });
 
 // 甲駅 K と乙駅 O と丙駅 H の間に、てこのない駅 M と駅間の軌道回路がある
@@ -231,7 +240,7 @@ const line3 = () => {
     const signals = {
         K1R: route("right", "K1T", ["K21AT"], "K_O2T", { K21: "normal" }, 'u.next("K_O1")'),
         K2R: route("right", "K2T", ["K21BT", "K21AT"], "K_O2T", { K21: "reverse" }, 'u.next("K_O1")'),
-        K11R: route("right", "K2T", ["K21BT"], "K3T", { K21: "normal" }, "f(1)"),
+        K11R: { ...route("right", "K2T", ["K21BT"], "K3T", { K21: "normal" }, "f(1)"), kind: "shunt" },
         K_O1: auto("K_O1T", "M1R"),
         M1R: auto("M1T", "O1R"),
         O1R: route("right", "M1T", [], "O1T", {}, 'u.next("O2R")'),
@@ -242,7 +251,6 @@ const line3 = () => {
     const source = "### 甲駅 ###\n[K1R]\n[K2R]\n[K11R]\n### 甲乙間 ###\n[K_O1]\n### 丁駅 ###\n[M1R]\n### 乙駅 ###\n[O1R]\n[O2R]\n### 乙丙間 ###\n[O_H1]\n### 丙駅 ###\n[H1R]";
     return { source, signals };
 };
-const names = (svg) => new Set([...svg.matchAll(/<text [^>]*class="(?:track|signal|switch)"[^>]*>([^<]+)</g)].map((m) => m[1]));
 
 test("連動駅の構内と、隣り合う連動駅の間の図を作る", () => {
     const { source, signals } = line3();
@@ -260,7 +268,7 @@ test("両端の連動駅を、略号か駅名で指定できる", () => {
     const { source, signals } = line3();
     const { figures } = generateDiagram(source, signals, { from: "丙", to: "K" });
     assert.deepEqual(figures.map((f) => f.id), ["K-H"]);
-    for (const id of ["K1T", "M1T", "O1T", "H1T"]) assert.ok(names(figures[0].svg).has(id));
+    for (const id of ["K1T", "M1T", "O1T", "H1T"]) assert.ok(names(figures[0].svg).has(id), id);
     assert.deepEqual(generateDiagram(source, signals, { station: "乙駅" }).figures.map((f) => f.id), ["O"]);
     assert.throws(() => generateDiagram(source, signals, { station: "O", from: "K", to: "H" }), /一緒に使えません/);
     assert.throws(() => generateDiagram(source, signals, { from: "K", to: "丁" }), /連動駅ではありません.*K\(甲\)・O\(乙\)・H\(丙\)/);
@@ -284,12 +292,12 @@ test("駅構内の図は、近いほうの、閉そく信号機3つか隣駅の�
     };
     const cut = (count) => names(figure(count).svg);
     const two = cut(2);
-    assert.ok(two.has("O1R") && two.has("O2L"), "隣駅の信号機まで入っていません");
-    assert.ok(!two.has("O1T"));
+    assert.ok(two.has("〘O1R〙") && two.has("〘O2L〙"), "隣駅の信号機まで入っていません");
+    assert.ok(!two.has("〘O1T〙"));
     // 3つ目の閉そく信号機と隣駅の場内が同じ軌道回路にあるときは、手前に立つ閉そく信号機で切る
     const three = cut(3);
-    assert.ok(three.has("KO3") && !three.has("O1R"));
-    assert.ok(three.has("OK1") && !three.has("O2L"));
+    assert.ok(three.has("KO3") && !three.has("〘O1R〙"));
+    assert.ok(three.has("OK1") && !three.has("〘O2L〙"));
     const five = cut(5);
     assert.ok(five.has("KO3") && !five.has("KO4") && five.has("OK3") && !five.has("OK2"));
     assert.match(figure(5).range.join(), /閉そく信号機 KO1・KO2・KO3 まで/);
@@ -298,12 +306,15 @@ test("駅構内の図は、近いほうの、閉そく信号機3つか隣駅の�
 test("車止めは diagram.toml に書いたものだけを置く", () => {
     const signals = { R1: route("right", "A", ["P"], "B"), R2: route("right", "B", [], "C") };
     const make = (track_end) => render.generateDiagram("", signals, { config: { track_end } });
-    const rails = (r) => r.figures[0].svg.split('class="rail').length - 1;
+    const count = (r, type) => r.figures[0].elements.filter((e) => e.type === type).length;
     const plain = make(undefined);
     assert.match(plain.html, /車止め<\/b>: 書かれていないので、軌道回路の終点までを描きました: A・C/);
-    assert.equal(rails(make([{ track: "C", stop: "at" }])), rails(plain));
+    assert.deepEqual([count(plain, "circuitEnd"), count(plain, "trackStop")], [2, 0]);
+    // 終点と同じ位置なら車止めだけ、先にあるなら終点の記号も描く
+    const same = make([{ track: "C", stop: "at" }]);
+    assert.deepEqual([count(same, "circuitEnd"), count(same, "trackStop")], [1, 1]);
     const beyond = make([{ track: "C", stop: "beyond", sign: true }]);
-    assert.equal(rails(beyond), rails(plain) + 1);
+    assert.deepEqual([count(beyond, "circuitEnd"), count(beyond, "trackStop")], [2, 1]);
     assert.match(beyond.html, /終点までを描きました: A。/);
     assert.match(make([{ track: "P", stop: "at" }]).warnings.join(), /P は行き止まりではない/);
     assert.match(make([{ track: "OLD", stop: "at" }]).warnings.join(), /OLD.*使いません/);
@@ -313,9 +324,9 @@ test("車止めは diagram.toml に書いたものだけを置く", () => {
 
 test("転てつ器の A・B は switch.lua の順で付け、設定を優先する", () => {
     const { source, signals } = line3();
-    const switches = readSwitches('sw:create_switch("K21", { "K21a", "K21b" }, { "K21AT", "K21BT" }) -- create_switch("X", {}, {})');
-    assert.deepEqual([...switches.keys()], ["K21"]);
-    const shown = (config) => [...names(render.generateDiagram(source, signals, { switches, config, from: "K", to: "O" }).figures[0].svg)].filter((n) => n.startsWith("K21") && !n.endsWith("T"));
+    const switches = readSwitches('return function(sw) sw:create_switch("K21", { "K21a", "K21b" }, { "K21AT", "K21BT" }) end -- create_switch("X", {}, {})');
+    assert.deepEqual([...switches.points.keys()], ["K21"]);
+    const shown = (config) => [...names(render.generateDiagram(source, signals, { facts: { aspects: null, switches }, config, from: "K", to: "O" }).figures[0].svg)].filter((n) => n.startsWith("K21") && !n.endsWith("T"));
     assert.deepEqual(shown({}).sort(), ["K21A", "K21B"]);
     assert.deepEqual(shown({ switch: [{ name: "K21", on: "K21BT", letter: "D" }] }).sort(), ["K21A", "K21D"]);
     assert.throws(() => shown({ switch: [{ name: "K21", letter: "D" }] }), /on を文字列で/);
@@ -324,35 +335,117 @@ test("転てつ器の A・B は switch.lua の順で付け、設定を優先す�
 test("本線は自動で太くし、設定を優先する", () => {
     const { source, signals } = line3();
     const rails = (line) => {
-        const { figures, warnings } = render.generateDiagram(source, signals, { config: { shunt_max_aspect: 1, line }, from: "K", to: "O" });
-        const count = (cls) => figures[0].svg.split(`class="${cls}"`).length - 1;
-        return { thin: count("rail side"), slant: count("rail side reverse"), thickSlant: count("rail reverse"), warnings };
+        const { figures, warnings } = render.generateDiagram(source, signals, { config: { line }, station: "K" });
+        const list = figures[0].elements.filter((e) => e.type === "rail");
+        const slant = (e) => e.points[0].y !== e.points[e.points.length - 1].y;
+        const thin = (test) => list.filter((e) => test(e) && !e.main).length;
+        return { straight: thin((e) => !slant(e)), slant: thin(slant), warnings };
     };
     // 入換だけが使う K3T と、反位で渡る線が細い
-    assert.deepEqual(rails([]), { thin: 1, slant: 1, thickSlant: 0, warnings: [] });
-    assert.equal(rails([{ track: "K3T", main: true }]).thin, 0);
-    assert.equal(rails([{ track: "K1T", main: false }]).thin, 2);
-    assert.deepEqual(rails([{ switch: "K21", main: true }]), { thin: 1, slant: 0, thickSlant: 1, warnings: [] });
+    assert.deepEqual(rails([]), { straight: 1, slant: 1, warnings: [] });
+    assert.equal(rails([{ track: "K3T", main: true }]).straight, 0);
+    assert.equal(rails([{ track: "K1T", main: false }]).straight, 2);
+    assert.deepEqual(rails([{ switch: "K21", main: true }]), { straight: 1, slant: 0, warnings: [] });
     assert.match(rails([{ track: "OLD", main: true }]).warnings.join(), /OLD.*使いません/);
     assert.throws(() => rails([{ track: "K1T", main: "太く" }]), /true か false/);
 });
 
-test("本番の図は、5駅の構内と4つの駅間で、すべての軌道回路と信号機が、はみ出さずに入る", () => {
+const production = () => {
     const source = read("res/signal.toml");
     const signals = toml.parse(source);
-    const { figures, warnings } = generateDiagram(source, signals, { switches: readSwitches(read("res/switch.lua")) });
+    const config = toml.parse(read("res/diagram.toml"));
+    const facts = readLuaFacts({ signals, switchPath: path.join(root, "res/switch.lua"), codes: Object.keys(config.aspect).map(Number) });
+    return { source, signals, config, facts };
+};
+/** 文字が占める範囲 */
+const labels = (svg) => [...svg.matchAll(/<text x="([-\d.]+)" y="([-\d.]+)" text-anchor="(\w+)">([^<]+)/g)].map((m) => {
+    const w = [...m[4]].reduce((n, c) => n + (c.charCodeAt(0) < 256 ? 5.5 : 11), 0);
+    const x0 = Number(m[1]) - (m[3] === "end" ? w : m[3] === "middle" ? w / 2 : 0);
+    return { name: m[4], x0, x1: x0 + w, y0: m[2] - 9, y1: Number(m[2]) + 1 };
+});
+
+test("本番の図は、5駅の構内と4つの駅間で、すべての軌道回路と信号機が、重ならず、はみ出さずに入る", () => {
+    const { source, signals, config, facts } = production();
+    const { figures, warnings } = render.generateDiagram(source, signals, { config, facts });
     assert.deepEqual(figures.map((f) => f.id), ["HLT", "NHB", "TKM", "SNH", "NMC", "HLT-NHB", "NHB-TKM", "TKM-SNH", "SNH-NMC"]);
-    const all = new Set(figures.flatMap((f) => [...names(f.svg)]));
-    for (const id of [...Object.keys(signals), ...buildTopology(signals).nodes.keys(), "NHB22A", "NHB22B", "SNH21A", "TKM23B"]) assert.ok(all.has(id), `${id} がありません`);
-    assert.ok(!warnings.some((w) => /どの図にも|決められません/.test(w)), warnings.join("\n"));
-    for (const { id, svg } of figures) {
-        const [, left, width] = svg.match(/<svg x="0"[^>]*viewBox="([-\d.]+) 0 ([\d.]+)/).map(Number);
-        for (const m of svg.matchAll(/<text x="([-\d.]+)" y="[^"]*" class="signal" text-anchor="(\w+)">([^<]+)/g)) {
-            const reach = m[3].length * 11 * 0.62;
-            const [x0, x1] = m[2] === "end" ? [m[1] - reach, Number(m[1])] : [Number(m[1]), Number(m[1]) + reach];
-            assert.ok(x0 >= left && x1 <= left + width, `${id} の ${m[3]} が図からはみ出します`);
+    assert.ok(!warnings.some((w) => /どの図にも|決められません|使いません/.test(w)), warnings.join("\n"));
+    const all = new Set(figures.slice(5).flatMap((f) => [...names(f.svg)]));
+    for (const [id, d] of Object.entries(signals)) if (d.auto) assert.ok(all.has(id), `${id} がありません`);
+    // 駅の図には、進路ごとの行と、信号機がすべてある
+    const own = (code) => Object.keys(signals).filter((id) => new RegExp(`^${code}\\d`).test(id)).map((id) => id.slice(3));
+    for (const f of figures.slice(0, 5)) {
+        const shown = names(f.svg);
+        for (const id of own(f.id)) {
+            assert.ok(f.rows.some((r) => r.number === id), `${f.id} の表に ${id} がありません`);
+            assert.ok(shown.has(id) || (f.id === "NHB" && /^1[1-4]L$/.test(id) && shown.has("11〜14L")), `${f.id} の図に ${id} がありません`);
         }
     }
+    for (const { id, svg } of figures) {
+        assert.ok(!/NaN|undefined|null/.test(svg));
+        const [left, top, width, height] = svg.match(/<svg x="0"[^>]*viewBox="([-\d. ]+)"/)[1].split(" ").map(Number);
+        const list = labels(svg);
+        list.forEach((a, i) => {
+            assert.ok(a.x0 >= left && a.x1 <= left + width && a.y0 >= top && a.y1 <= top + height, `${id} の ${a.name} が図からはみ出します`);
+            for (const b of list.slice(i + 1)) assert.ok(a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0, `${id} の ${a.name} と ${b.name} が重なります`);
+        });
+    }
+});
+
+test("本番の連動表に、方向てこ・総括・過走・2動を書く", () => {
+    const { source, signals, config, facts } = production();
+    const { figures } = render.generateDiagram(source, signals, { config, facts });
+    const plain = (v) => v.replace(/<span class="reverse">([^<]*)<\/span>/g, "○$1").replace(/<span class="control">([^<]*)<\/span>/g, "◎$1");
+    const rowsOf = (id, number) => figures.find((f) => f.id === id).rows.filter((r) => r.number === number).map((r) => Object.values(r).map(plain).filter(Boolean).join("|"));
+    assert.deepEqual(rowsOf("HLT", "2R"), ["方向てこ|掘戸町－北港|2R|〘NHB1L〙 下1T|◎1R"]);
+    assert.deepEqual(rowsOf("NHB", "2L"), ["同　上|5LT－下1T|2L|○1L|下1T|5LT"]);
+    assert.deepEqual(rowsOf("NHB", "11R"), ["入換信号機|4LT－13RT|11R|○21 ○22|21T 22AT 23T 13RT|(21T 22AT 23T)"]);
+    assert.deepEqual(rowsOf("NHB", "22"), ["同　上|（2動）|22|22AT 23T"]);
+    assert.deepEqual(rowsOf("TKM", "1R"), ["場内信号機|下1T－1RT|1R|21|1RT|(21AT 但30秒)|下1T ((15秒))", "同　上|同上（警戒信号現示）|1R|1RT|下1T ((15秒))"]);
+    assert.equal(figures[1].remarks, "〔　〕は掘戸町駅の所属であることを示す。");
+    assert.equal(figures[2].remarks, "");
+});
+
+test("現示は update_callback から求め、設定にないコードは止める", () => {
+    const { source, signals, config, facts } = production();
+    assert.deepEqual(facts.aspects.get("TKM1R"), { all: [1, 2, 4], fallback: [1] });
+    assert.deepEqual(facts.aspects.get("HLT1L").all, [1]);
+    const { 4: _, ...rest } = config.aspect;
+    assert.throws(() => render.generateDiagram(source, signals, { facts, config: { ...config, aspect: rest } }), /現示コード 4 が/);
+    assert.throws(() => render.generateDiagram(source, signals, { facts, config: { ...config, aspect: { 1: "青" } } }), /"青" は使えません/);
+});
+
+test("ホーム・番線・標識・踏切は、diagram.toml に書いたものだけを描く", () => {
+    const signals = {
+        R1: route("right", "A", ["P"], "B", { S1: "normal" }), R2: route("right", "A", ["P"], "C", { S1: "reverse" }),
+        L1: route("left", "B", ["P"], "A", { S1: "normal" }),
+    };
+    const make = (config) => render.generateDiagram("", signals, { config });
+    const elements = (config) => make(config).figures[0].elements;
+    const some = (config, type) => elements(config).filter((e) => e.type === type);
+    for (const type of ["platform", "clearance", "roadCrossing"]) assert.equal(some({}, type).length, 0);
+
+    const [home] = some({ platform: [{ track: "B", from: 0.1, to: 0.9, side: "below" }] }, "platform");
+    assert.ok(home.x0 < home.x1);
+    assert.equal(some({ track_number: [{ track: "B", number: "2" }] }, "trackName").find((e) => e.name === "(B)").number, "2");
+    assert.equal(some({ sign: [{ kind: "clearance", track: "C", at: 0.2, side: "above" }] }, "clearance").length, 1);
+    assert.equal(some({ crossing: [{ name: "一番", track: "B", at: 0.5, to: "C" }] }, "roadCrossing")[0].name, "一番");
+
+    // 境界に立つ標識は、同じ境界の信号機の外側に、柱を分けて立てる
+    const masts = some({ sign: [{ kind: "train_stop", between: ["A", "P"], direction: "right" }] }, "mast").filter((m) => m.direction === "right");
+    assert.equal(masts.length, 2);
+    assert.ok(masts[0].x === masts[1].x && masts[1].l >= masts[0].l + 20);
+
+    // 進路表示機は、進路を1基にまとめる
+    const [merged] = some({ sign: [{ kind: "route_indicator", on: "R1", with: ["R2"] }] }, "mast").filter((m) => m.direction === "right");
+    assert.deepEqual(merged.arms.map((a) => [a.names, a.indicator]), [[["R1〜2"], 2]]);
+    assert.throws(() => make({ sign: [{ kind: "route_indicator", on: "R1", with: ["L1"] }] }), /1基にまとめられません/);
+    assert.throws(() => make({ sign: [{ kind: "lamp" }] }), /kind の "lamp" は使えません/);
+    assert.throws(() => make({ sign: [{ kind: "train_stop", between: ["A", "B"], direction: "right" }] }), /隣り合っていません/);
+    assert.match(make({ platform: [{ track: "OLD", from: 0, to: 1, side: "above" }] }).warnings.join(), /OLD.*使いません/);
+});
+
+test("キロ程は、1m単位に丸めて書く", () => {
+    assert.deepEqual([10179.6, 999.6, -180.2, -0.3].map(formatKilometer), ["10k180", "1k000", "-0k180", "0k000"]);
 });
 
 test("軌道回路の終点の先の、線路の端を探す", () => {

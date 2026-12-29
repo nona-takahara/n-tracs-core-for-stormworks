@@ -1,21 +1,27 @@
 // 略図の左右の位置を決める。
+// needs は、軌道回路ごとに要る幅:
+//   nameWidth(id) 名前  minWidth(id) 手動補正  trackEnd(id) 行き止まりに書かれた車止め
+//   ahead(id, side) side 側の境界に立ち、この軌道回路の中へ向かって描かれる信号機の長さ
 //   schematicPositions … signal.toml の並びだけから決める
 //   surveyedPositions  … セグメントDBの線形で分かった並び順に合わせる。縮尺は表さず、順番だけを合わせる
 // どちらも同じ形の結果を返すので、図を組み立てる側は区別しない。
-const { assignColumns, buildChains } = require("./layout");
+const { assignColumns, buildChains, routeTo } = require("./layout");
 const { locate, ruler, reference, edgeKey } = require("./survey");
+const { METRICS } = require("./symbols");
 
 const PLAIN = 100;      // 分岐のない軌道回路の最小の幅
 const POINT = 55;       // 軌道回路の端から転てつ器まで
 const POINT_STEP = 50;  // 続く転てつ器どうしの間
+const SLANT = 40;       // 信号機の先で、斜めに渡る線の最小の幅
 const STOP_GAP = 30;    // 軌道回路の終点から、その先の車止めまで
 const SIGN_ROOM = 17;   // 車止めの先に、車止標識を置く幅
 
 const depthOf = (tree) => (!tree || tree.leaf ? 0 : tree.unknown ? 1 : 1 + Math.max(depthOf(tree.normal), depthOf(tree.reverse)));
-const extent = (n, side) => {
-    const d = Math.max(0, ...n.turnouts[side].map(depthOf));
-    return d ? POINT + POINT_STEP * (d - 1) : 0;
-};
+/** 境界から転てつ器までの幅。信号機と、その先で斜めに渡る線が入るだけ空ける */
+const pointGap = (room, least, cross = false) => Math.max(least, room ? room + SLANT * (cross ? 2 : 1) : 0);
+/** 隣の軌道回路の側にも転てつ器があり、2つの転てつ器の間を渡る線があるか */
+const crossesOver = (nodes, id, side) => [...nodes.get(id)[side]].some((nb) => routeTo(nodes.get(id), side, nb).some((p) => p.t === "reverse")
+    && routeTo(nodes.get(nb), side === "left" ? "right" : "left", id).some((p) => p.t === "reverse"));
 
 /** 車止めの位置。終点の先にあるときは、STOP_GAP だけ離す */
 const stopX = (x, side, { stop }) => (stop === "at" ? x : x + (side === "left" ? -STOP_GAP : STOP_GAP));
@@ -24,40 +30,42 @@ const withStops = (topology, span, trackEnd) => new Map([...span].map(([id, { fr
     const n = topology.nodes.get(id);
     const end = trackEnd(id);
     const tail = end ? (end.stop === "beyond" ? STOP_GAP : 0) + (end.sign ? SIGN_ROOM : 0) : 0;
-    const at = (side) => (n[side].size === 0 && !n.continues?.[side] ? tail : 0);
+    const at = (side) => (n[side].size > 0 || n.stub ? 0 : n.continues?.[side] ? METRICS.leaving : tail);
     return [id, { from: from - at("left"), to: to + at("right") }];
 }));
 
-/**
- * @param {(id: string) => number} nameWidth 軌道回路の名前の幅
- * @param {(id: string) => number} minWidth 手動補正の幅
- * @param {(id: string) => object|undefined} trackEnd 行き止まりに書かれた車止め
- */
-function schematicPositions(topology, nameWidth, minWidth, trackEnd) {
+function schematicPositions(topology, { nameWidth, minWidth, trackEnd, ahead }) {
     const { nodes } = topology;
     const crossing = (n) => n.groups.length > 1;
+    const extent = (id, side) => {
+        const d = Math.max(0, ...nodes.get(id).turnouts[side].map(depthOf));
+        return d ? pointGap(ahead(id, side), POINT, crossesOver(nodes, id, side)) + POINT_STEP * (d - 1) : 0;
+    };
     const span = assignColumns(nodes, (id) => {
         const n = nodes.get(id);
+        const [l, r] = [extent(id, "left"), extent(id, "right")];
+        if (n.stub && l + r === 0) return METRICS.leaving;
         const room = nameWidth(id) + 24;
-        return Math.max(PLAIN, minWidth(id), room + extent(n, "left") + extent(n, "right"), crossing(n) ? room * 2 + 20 : 0);
+        const [a, b] = [ahead(id, "left"), ahead(id, "right")];
+        return Math.max(PLAIN, minWidth(id), l + room + r, a + 20 + r, l + b + 20, crossing(n) ? room * 2 + 20 + a + b : 0);
     });
     return {
         span,
         endX: (id, side) => (side === "left" ? span.get(id).from : span.get(id).to),
         edgeX: (left) => span.get(left).to,
         pointX: (id, side, tree, depth) => {
-            const at = extent(nodes.get(id), side) - depth * POINT_STEP;
+            const at = extent(id, side) - depth * POINT_STEP;
             return side === "left" ? span.get(id).from + at : span.get(id).to - at;
         },
         /** まっすぐ引いた線が、この軌道回路の外や名前の上で交わるときだけ、交わる場所を寄せる */
         crossX: (id, straight) => {
             const { from, to } = span.get(id);
-            return Math.min(Math.max(straight, from + 10), Math.max(from + 10, to - nameWidth(id) - 30));
+            return Math.min(Math.max(straight, from + 10 + ahead(id, "left")), Math.max(from + 10, to - nameWidth(id) - 30 - ahead(id, "right")));
         },
         nameX: (id) => {
             const n = nodes.get(id);
             const { from, to } = span.get(id);
-            return crossing(n) ? to - nameWidth(id) / 2 - 12 : (from + extent(n, "left") + to - extent(n, "right")) / 2;
+            return crossing(n) ? to - nameWidth(id) / 2 - 12 : (from + extent(id, "left") + to - extent(id, "right")) / 2;
         },
         extent: withStops(topology, span, trackEnd),
         railEnd: () => ({ state: "unknown" }),
@@ -69,7 +77,7 @@ const SAME = 2.5;       // 並び順の差がこれ以下[m]の点は、同じ�
 const FAR = 100;        // 基準の線からこれより離れた点[m]は、自分の線に沿って測る
 const GAP = { edgePoint: 45, pointPoint: 45, crossing: 40, order: 12 };
 
-function surveyedPositions(topology, tracks, signals, nameWidth, minWidth, trackEnd, findRailEnd) {
+function surveyedPositions(topology, { nameWidth, minWidth, trackEnd, ahead }, tracks, signals, findRailEnd) {
     const { nodes, edges } = topology;
     const place = locate(topology, tracks, signals, findRailEnd);
     const { chains, chainOfNode, main } = buildChains(nodes);
@@ -84,7 +92,7 @@ function surveyedPositions(topology, tracks, signals, nameWidth, minWidth, track
     nodes.forEach((n, id) => {
         for (const side of ["left", "right"]) {
             const key = JSON.stringify([id, side]);
-            if (n[side].size === 0) endEvent.set(key, add(`${id} の端`, place.ends.get(key)));
+            if (n[side].size === 0) endEvent.set(key, add(`${id} の端`, n.stub ? undefined : place.ends.get(key)));
             const visit = (tree) => {
                 if (!tree || tree.leaf) return;
                 pointEvent.set(tree, add(`${id} の ${tree.sw || "分岐"}`, place.points.get(tree)));
@@ -143,16 +151,20 @@ function surveyedPositions(topology, tracks, signals, nameWidth, minWidth, track
 
     // 点の間に空ける幅
     const rules = [];
-    const gapOf = (a, b) => {
-        const kinds = [kind.get(a), kind.get(b)];
-        if (kinds.includes("cross")) return GAP.crossing;
-        return kinds[0] && kinds[1] ? GAP.pointPoint : kinds[0] || kinds[1] ? GAP.edgePoint : PLAIN;
+    const gapOf = (id, path, i) => {
+        const kinds = [kind.get(path[i - 1]), kind.get(path[i])];
+        const signals = Math.max(i === 1 ? ahead(id, "left") : 0, i === path.length - 1 ? ahead(id, "right") : 0);
+        if (kinds.includes("cross")) return pointGap(signals, GAP.crossing);
+        if (kinds[0] && kinds[1]) return GAP.pointPoint;
+        if (kinds[0] || kinds[1]) return pointGap(signals, GAP.edgePoint);
+        return nodes.get(id).stub ? METRICS.leaving : Math.max(PLAIN, signals + 20);
     };
     nodes.forEach((n, id) => {
         n.groups.forEach((_, gi) => pathsOf(id, gi).forEach((path) => {
-            for (let i = 1; i < path.length; i++) rules.push([path[i - 1], path[i], gapOf(path[i - 1], path[i])]);
+            for (let i = 1; i < path.length; i++) rules.push([path[i - 1], path[i], gapOf(id, path, i)]);
             if (gi === main.get(id)) rules.push([path[0], path[path.length - 1], Math.max(0, minWidth(id))]);
         }));
+        if (n.stub) return;
         // 名前は、実際にいちばん長く空いている所に書く。斜めの線が来る転てつ器や交差からは、少し離す
         const path = straight(id);
         const lengths = path.slice(1).map((e, i) => (order.s[e] === null || order.s[path[i]] === null ? 0 : order.s[e] - order.s[path[i]]));

@@ -23,5 +23,5 @@ area_track.json
 # Web CTC のログ用サーバーの出力
 /logs/
 
-# 図面(pnpm diagram)。セグメントDBを使うと、非公開の長さが入る
+# 図面(pnpm diagram)。作り直せるので管理しない
 /dist/diagram*

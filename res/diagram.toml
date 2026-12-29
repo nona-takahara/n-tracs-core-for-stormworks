@@ -1,8 +1,24 @@
-# 図面(pnpm diagram)の見せ方だけを決める設定。省いても図面は作れる。説明は docs/usage/diagram.md
+# 図面(pnpm diagram)の設定。信号の動作には関係しない。説明は docs/usage/diagram.md
 title = "宗弥急行 信号図面"
 
-# 現示がこの番号までの信号機を、扇形の記号で描く(番号の意味は docs/usage/signal-toml.md)
-shunt_max_aspect = 1
+# 下りの列車が進む向き。駅間の軌道回路の名前に「下」「上」を付けるときに使う
+down = "right"
+
+# 線の上下を入れ替えるときだけ書く。[aspect] より前に書くこと。例:
+# above = [["NMC2RT", "NMC1RT"]]
+
+# 現示コードの意味。図の灯の線と、連動表に使う。書けるのは 警戒・注意・減速・進行
+[aspect]
+1 = "警戒"
+2 = "注意"
+3 = "減速"
+4 = "進行"
+
+# 進路表示機で1基にまとめる信号機
+[[sign]]
+kind = "route_indicator"
+on = "NHB11L"
+with = ["NHB12L", "NHB13L", "NHB14L"]
 
 # 転てつ器の A・B と、本線の太い線。自動で決めたものと違うときだけ書く。例:
 # [[switch]]
@@ -21,8 +37,6 @@ shunt_max_aspect = 1
 # sign = true        # 車止標識も立てる
 
 # 手動補正。自動の配置で足りない所だけを書く。例:
-# above = [["NMC2RT", "NMC1RT"]]
-#
 # [[adjust]]
 # signal = "NHB5R"
 # dx = -10
