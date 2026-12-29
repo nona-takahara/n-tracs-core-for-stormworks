@@ -221,6 +221,19 @@ def label(x, y, text):
         x += w + 1
 
 
+# 行き止まりの端は、実際の長さや他の線との位置合わせに引きずられず、手前の境界や転てつ器から決まった長さにする
+STUB = 24
+ends = {}       # (図の x, 画素の y) → 画素の x
+for e in kinds("circuitEnd"):
+    s = 1 if e["side"] == "left" else -1      # 内側の向き
+    inner = [(o["x"] - e["x"]) * s for o in kinds("boundary") + kinds("point")
+             if py(o["y"]) == py(e["y"]) and (o["x"] - e["x"]) * s > 0]
+    if inner:
+        near = e["x"] + s * min(inner)
+        ends[round(e["x"], 1), py(e["y"])] = px(near) - s * min(STUB, abs(px(near) - px(e["x"])))
+end_x = lambda x, y: ends.get((round(x, 1), py(y)), px(x))
+
+
 switches = [(px(p["x"]), py(p["y"])) for p in kinds("point")]
 slants = []     # (図の x0, x1, 画素の始点, 画素の終点)
 
@@ -292,7 +305,7 @@ def diagonal(x0, y0, x1, y1, path):
 
 problems = []
 for r in rails:
-    pts = [(px(p["x"]), py(p["y"]), p["x"], k) for k, p in enumerate(r["points"])]
+    pts = [(end_x(p["x"], p["y"]), py(p["y"]), p["x"], k) for k, p in enumerate(r["points"])]
     # 同じ向きに続く斜めは、1本にまとめる
     k = 1
     while k < len(pts) - 1:
@@ -330,7 +343,7 @@ for b in kinds("boundary"):
                 tick = [(x - 1, y), (x, y), (x + 1, y), (x + 2, y)]
             d.point(tick, fill=WHITE)
 for e in kinds("circuitEnd"):
-    x, y, s = px(e["x"]), py(e["y"]), 1 if e["side"] == "left" else -1
+    x, y, s = end_x(e["x"], e["y"]), py(e["y"]), 1 if e["side"] == "left" else -1
     d.line([(x, y - 2), (x, y + 2)], fill=WHITE)
     d.point([(x + s, y - 2), (x + s, y + 2)], fill=WHITE)
 
