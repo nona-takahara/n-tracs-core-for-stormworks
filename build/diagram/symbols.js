@@ -5,6 +5,8 @@
 //   rail       { points: [{x, y}, ...], reverse, main }  線路。reverse は反位で通る線、main は本線
 //   boundary   { x, y }                            軌道回路の境目。線路が図の外へ続く所にも置く
 //   end        { x, y }                            軌道回路の終点
+//   railEnd    { x, y, side, apart }               線路の端(車止めの場所)。場所が分かるときだけ来る。
+//                                                  apart なら軌道回路の終点より先にある。今は記号を描かない
 //   point      { x, y, name, known }               転てつ器の場所。known が false なら、どの転てつ器か分からない
 //   crossing   { x, y, name }                      転換できない交差
 //   trackName  { x, y, name }                      軌道回路の名前
@@ -34,7 +36,7 @@ text{font-family:"Yu Gothic UI","Hiragino Sans","Noto Sans JP",sans-serif;font-s
 
 const LEGEND = [
     "太い線: 本線、細い線: 側線と、反位で隣の線へ渡る線",
-    "黒い線: 定位で通る線、灰色の破線: 反位で通る線、青: 転てつ器、赤い丸: 軌道回路の終点",
+    "黒い線: 定位で通る線、灰色の破線: 反位で通る線、青: 転てつ器、赤い丸: 軌道回路の終点(先に線があれば、線路が続いている)",
     "緑の丸: 自動の信号機、白い丸: 半自動の信号機",
 ];
 const shuntLegend = (max) => `扇形: 現示が ${max} までの信号機(入換信号機など)`;
@@ -54,6 +56,7 @@ const SYMBOLS = {
     },
     boundary: ({ x, y }) => [part(x, x, 1, `<line x1="${x}" y1="${y - 6}" x2="${x}" y2="${y + 6}" class="cut"/>`)],
     end: ({ x, y }) => [part(x - 5, x + 5, 2, `<circle cx="${x}" cy="${y}" r="4" class="end"/>`)],
+    railEnd: () => [],
     point: ({ x, y, known }) => [part(x - 3, x + 3, 2, `<circle cx="${x}" cy="${y}" r="3" class="${known ? "point" : "unknown"}"/>`)],
     crossing: () => [],
     trackName: ({ x, y, name }) => {

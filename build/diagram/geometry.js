@@ -183,4 +183,4 @@ function nearestOn(sections, m) {
     return best;
 }
 
-module.exports = { measureTracks, comparator };
+module.exports = { measureTracks, comparator, nearestOn };

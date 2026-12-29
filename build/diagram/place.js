@@ -9,7 +9,7 @@ const { textWidth, METRICS } = require("./symbols");
  * @param {object} allSignals signal.toml のすべての信号機。図には、受け持つ軌道回路が topology に入るものだけを立てる
  * @param {object} topology 図に描く範囲のつながり
  */
-function placeElements(allSignals, topology, { tracks, adjust, overrides, switchName, shuntMaxAspect }) {
+function placeElements(allSignals, topology, { tracks, findRailEnd, adjust, overrides, switchName, shuntMaxAspect }) {
     const { nodes } = topology;
     const nameWidth = (id) => textWidth(id);
     const signals = Object.fromEntries(Object.entries(allSignals).filter(([, d]) => nodes.has(chainOf(d)[0])));
@@ -21,9 +21,9 @@ function placeElements(allSignals, topology, { tracks, adjust, overrides, switch
     const mainTracks = new Set(Object.values(allSignals).filter((d) => !isShunt(d)).flatMap(chainOf));
     const isMainTrack = (id) => overrides.mainTrack(id) ?? mainTracks.has(id);
     const at = tracks
-        ? surveyedPositions(topology, tracks, allSignals, nameWidth, adjust.widthOf)
+        ? surveyedPositions(topology, tracks, allSignals, nameWidth, adjust.widthOf, findRailEnd)
         : schematicPositions(topology, nameWidth, adjust.widthOf);
-    const { laneOf, laneCount, main, lineOf } = assignLanes(topology, at.span, signals, chainOf, {
+    const { laneOf, laneCount, main, lineOf } = assignLanes(topology, at.extent ?? at.span, signals, chainOf, {
         above: adjust.above.filter((pair) => pair.every((id) => nodes.has(id))), compare: tracks ? comparator(tracks, nodes) : null,
     });
 
@@ -53,6 +53,7 @@ function placeElements(allSignals, topology, { tracks, adjust, overrides, switch
     const y = (id) => laneY[laneOf(id)] + adjust.lineShift(lineOf(id));
 
     const elements = [];
+    const railEnds = [];
     const put = (type, values) => elements.push({ type, ...values });
     const rail = (points, reverse, thick) => put("rail", { points, reverse, main: thick });
     /** 段の間を渡る線を、本線として太くするか */
@@ -94,6 +95,12 @@ function placeElements(allSignals, topology, { tracks, adjust, overrides, switch
             ends[side] = edge;
             if (group.length === 0) {
                 put(n.continues?.[side] ? "boundary" : "end", { x: edge, y: ty });
+                if (!n.continues?.[side]) {
+                    const { state, distance, x = edge } = at.railEnd(id, side);
+                    if (state === "apart") rail([{ x: Math.min(x, edge), y: ty }, { x: Math.max(x, edge), y: ty }], false, isMainTrack(id));
+                    if (state === "apart" || state === "same") put("railEnd", { x, y: ty, side, apart: state === "apart" });
+                    railEnds.push({ track: id, state, distance });
+                }
             } else if (own === undefined) {
                 const xs = group.map((nb) => leave(id, side, nb).x);
                 ends[side] = side === "left" ? Math.min(...xs) : Math.max(...xs);
@@ -171,11 +178,11 @@ function placeElements(allSignals, topology, { tracks, adjust, overrides, switch
 
     /** 左右の範囲に入る線の、上端と下端 */
     const verticalRange = (x0, x1) => {
-        const lanes = [...at.span].filter(([, s]) => s.to >= x0 && s.from <= x1).map(([id]) => laneOf(id));
+        const lanes = [...(at.extent ?? at.span)].filter(([, s]) => s.to >= x0 && s.from <= x1).map(([id]) => laneOf(id));
         const [first, last] = [Math.min(...lanes), Math.max(...lanes)];
         return { top: laneY[first] - room(first, true) - adjust.reach.up, bottom: laneY[last] + room(last, false) + adjust.reach.down };
     };
-    return { elements, stands, verticalRange, width: Math.max(...[...at.span.values()].map((s) => s.to)), warnings: at.warnings, check: at.check };
+    return { elements, stands, railEnds, verticalRange, width: Math.max(...[...at.span.values()].map((s) => s.to)), warnings: at.warnings, check: at.check };
 }
 
 module.exports = { placeElements };

@@ -85,10 +85,10 @@ class Net {
 const edgeKey = (l, r) => JSON.stringify([l, r]);
 
 /** 図の点の、実際の場所を求める。分からない点は入れない */
-function locate(topology, tracks, signals) {
+function locate(topology, tracks, signals, findRailEnd) {
     const nets = new Map();
     for (const id of topology.nodes.keys()) if (tracks.has(id)) nets.set(id, new Net(tracks.get(id).sections));
-    const place = { edges: new Map(), points: new Map(), crossings: new Map(), ends: new Map(), routes: new Map() };
+    const place = { edges: new Map(), points: new Map(), crossings: new Map(), ends: new Map(), railEnds: new Map(), routes: new Map() };
 
     // 境目は、列車が次に入る軌道回路の始まり。手前の軌道回路が、その先まで重なっていることがある
     for (const e of topology.edges) {
@@ -121,7 +121,9 @@ function locate(topology, tracks, signals) {
             const far = net.tips().filter((i) => !other.has(i)).map((i) => ({ i, d: dist(net.points[i], net.points[from]) })).sort((a, b) => b.d - a.d)[0];
             if (!far) continue;
             pins[side].set(null, far.i);
-            place.ends.set(JSON.stringify([id, side]), net.points[far.i]);
+            const key = JSON.stringify([id, side]);
+            place.ends.set(key, net.points[far.i]);
+            if (findRailEnd && !n.continues?.[side]) place.railEnds.set(key, findRailEnd(tracks.get(id).sections, net.points[far.i]));
         }
         const routeOf = (l, r) => {
             const path = net.path(l, r);

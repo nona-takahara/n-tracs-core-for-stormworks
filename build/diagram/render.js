@@ -69,6 +69,7 @@ function renderSvg(drawing, headings, maxWidth) {
     // from〜to は、記号と名前を合わせた範囲。片方だけが描かれないように、まとめて扱う
     const layers = drawing.elements.flatMap((e) => {
         const parts = draw(e);
+        if (parts.length === 0) return [];
         const [from, to] = [Math.min(...parts.map((p) => p.x0)), Math.max(...parts.map((p) => p.x1))];
         return parts.map((p) => ({ ...p, from, to }));
     }).sort((a, b) => a.layer - b.layer);
@@ -136,6 +137,12 @@ function trackTable(topology, tracks) {
     return `<table><thead><tr><th>軌道回路</th><th>長さ[m]</th><th>セグメントとキロ程[m]</th></tr></thead><tbody>${rows.join("\n")}</tbody></table><p>※ 分岐を含むので、最も長い枝を通る長さです。</p>`;
 }
 
+function railEndTable(railEnds) {
+    const names = { same: "同じ位置", apart: "離れている", through: "決められない", unknown: "分からない" };
+    const rows = railEnds.map((e) => `<tr><td><b>${esc(e.track)}</b></td><td>${names[e.state]}</td><td class="num">${e.state === "apart" ? e.distance.toFixed(1) : ""}</td></tr>`);
+    return `<table><thead><tr><th>軌道回路の終点</th><th>線路の端との関係</th><th>離れている長さ[m]</th></tr></thead><tbody>${rows.join("\n")}</tbody></table>`;
+}
+
 function trackCsv(tracks) {
     const cell = (v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
     const rows = [["軌道回路", "軌道回路の長さ_m", "分岐あり", "セグメント", "区間の始まり_m", "区間の終わり_m", "区間の長さ_m"]];
@@ -161,10 +168,11 @@ function switchNames(switches, overrides, warnings) {
  * @param {string} source signal.toml の中身
  * @param {object} signals それを読んだもの
  * @param {{ tracks?: Map, switches?: Map, config?: object, from?: string, to?: string, maxWidth?: number }} options
+ *   findRailEnd は、rail_ends.js の railEndFinder で作る関数。tracks と一緒に渡す
  *   config は diagram.toml を読んだもの。from と to は、図の両端の連動駅
  */
 function generateDiagram(source, signals, options = {}) {
-    const { tracks = null, switches = new Map(), config = {}, from, to, maxWidth = Infinity } = options;
+    const { tracks = null, findRailEnd = null, switches = new Map(), config = {}, from, to, maxWidth = Infinity } = options;
     const { title = "信号図面", above = [], adjust = [], shunt_max_aspect: shuntMaxAspect = null } = config;
     const topology = buildTopology(signals);
     if (topology.nodes.size === 0) throw new Error("signal.toml に、図にできる信号機がありません");
@@ -177,16 +185,21 @@ function generateDiagram(source, signals, options = {}) {
     const headings = readHeadings(source);
     const switchName = switchNames(switches, overrides, warnings);
     const drawn = new Set();
+    const railEnds = new Map();
     const figures = planSections(topology, readStations(signals, headings), { from, to }).map((section) => {
-        const drawing = placeElements(signals, restrict(topology, section.tracks), { tracks, adjust: adjustments, overrides, switchName, shuntMaxAspect });
+        const drawing = placeElements(signals, restrict(topology, section.tracks), { tracks, findRailEnd, adjust: adjustments, overrides, switchName, shuntMaxAspect });
         warnings.push(...drawing.warnings);
+        drawing.railEnds.forEach((e) => railEnds.set(e.track, e));
         section.tracks.forEach((id) => drawn.add(id));
         return { id: section.id, title: section.title, svg: renderSvg(drawing, headings, maxWidth), check: drawing.check };
     });
     const left = [...topology.nodes.keys()].filter((id) => !drawn.has(id));
     if (left.length && from === undefined) warnings.push(`どの図にも入らない軌道回路があります: ${left.join("・")}`);
     const found = [...new Set(warnings)];
+    const ending = (state) => [...railEnds.values()].filter((e) => e.state === state).map((e) => e.track).join("・");
     const missing = [
+        ...(ending("unknown") ? [["線路の端(車止めの場所)", `軌道回路の終点の先に線路が続くかどうかは、セグメントDBの線形がないと分かりません: ${ending("unknown")}`]] : []),
+        ...(ending("through") ? [["線路の端(車止めの場所)", `軌道回路の終点の先にも線路が続き、途中で分かれるなどして、行き止まりを1つに決められません: ${ending("through")}`]] : []),
         ["ホームと番線", "書かれていないので、描いていません。"],
         tracks ? ["長さ・上下の並び・転てつ器や交差の並び", "セグメントDBの線形に合わせました。合わせたのは順番で、図の横幅は長さに比例しません。"]
             : ["長さと上下の並び", "書かれていません。横幅は長さを表さず、上下は、右向きの線を上にして線の交わりが少なくなるように選んだものです。"],
@@ -209,10 +222,10 @@ ${figures.map((f) => `${f.title ? `<h2>${esc(f.title)}</h2>` : ""}<div class="sc
 <h2>確かめてほしいところ</h2>${found.length ? `<ul>${found.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>` : "<p>見つかりませんでした。</p>"}
 <h3>signal.toml に書かれていないこと</h3><ul>${missing.map(([k, v]) => `<li><b>${esc(k)}</b>: ${esc(v)}</li>`).join("")}</ul>
 <h2>進路表</h2><div>${routeTable(signals, headings)}</div>
-${tracks ? `<h2>軌道回路の長さとキロ程</h2><div>${trackTable(topology, tracks)}</div>` : ""}
+${tracks ? `<h2>軌道回路の長さとキロ程</h2><div>${trackTable(topology, tracks)}</div><h2>軌道回路の終点と線路の端</h2><div>${railEndTable([...railEnds.values()])}</div>` : ""}
 </body></html>
 `;
-    return { figures, html, csv: tracks ? trackCsv(tracks) : null, warnings: found };
+    return { figures, railEnds: [...railEnds.values()], html, csv: tracks ? trackCsv(tracks) : null, warnings: found };
 }
 
 module.exports = { generateDiagram };

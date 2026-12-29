@@ -10,6 +10,7 @@ const { assignColumns, assignLanes } = require("../build/diagram/layout");
 const { measureTracks, comparator } = require("../build/diagram/geometry");
 const render = require("../build/diagram/render");
 const { readSwitches } = require("../build/diagram/switches");
+const { railEndFinder } = require("../build/diagram/rail_ends");
 const { buildTrackAdjacency } = require("../build/check_route_continuity");
 
 const root = path.join(__dirname, "..");
@@ -305,4 +306,44 @@ test("本番の図は4枚で、すべての軌道回路と信号機が、はみ�
             assert.ok(x0 >= left && x1 <= left + width, `${id} の ${m[3]} が図からはみ出します`);
         }
     }
+});
+
+test("軌道回路の終点の先の、線路の端を探す", () => {
+    // 右へ進む線 a-b-c-d。上の線は d で行き止まり、下の線は g で二手に分かれる
+    const point = (id, x, z) => ({ id, point: { x, z } });
+    const segment = (id, ...nodes) => ({ id, name: id, up_end: "start", mileage: { start: "0", end: "+" }, edges: nodes.slice(1).map((n, i) => ({ edge_id: nodes[i] + n, direction: "forward" })) });
+    const db = {
+        raw_nodes: [point("a", 0, 0), point("b", 100, 0), point("c", 150, 0), point("d", 200, 0), point("s", 50, -5), point("e", 100, -10), point("g", 160, -10), point("h", 200, -10), point("i", 200, -20)],
+        raw_edges: ["ab", "bc", "cd", "se", "eg", "gh", "gi"].map((id) => ({ id, start_node_id: id[0], end_node_id: id[1] })),
+        segments: [segment("上", "a", "b", "c", "d"), segment("下", "s", "e", "g", "h"), segment("枝", "g", "i")],
+    };
+    const find = railEndFinder(db);
+    const ends = (to) => {
+        const tracks = measureTracks(db, { tracks: [
+            { id: "A", sub_tracks: [{ sections: [{ segment_id: "上", start: "0#L", end: "60" }] }] },
+            { id: "B", sub_tracks: [{ sections: [{ segment_id: "上", start: "60", end: to }] }] },
+        ] });
+        return render.generateDiagram("", { R1: route("right", "A", [], "B"), L1: route("left", "B", [], "A") }, { tracks, findRailEnd: find });
+    };
+    const of = (result, id) => result.railEnds.find((e) => e.track === id);
+    // 図の線の途中で終わるときも、節の上で終わるときも、端までの長さを測る
+    for (const [to, distance] of [["120", 80], ["150", 50]]) {
+        const result = ends(to);
+        assert.equal(of(result, "B").state, "apart");
+        assert.ok(Math.abs(of(result, "B").distance - distance) < 1e-6);
+        const at = Object.fromEntries(result.figures[0].check.map((e) => [e.name, e.x]));
+        assert.ok(at["B の先の線路の端"] > at["B の端"]);
+    }
+    const whole = ends("0#R");
+    assert.deepEqual(whole.railEnds.map((e) => [e.track, e.state]), [["A", "same"], ["B", "same"]]);
+    assert.ok(!whole.figures[0].check.some((e) => e.name.includes("先の線路の端")));
+
+    const lower = [{ points: [{ x: 50, z: -5 }, { x: 100, z: -10 }, { x: 130, z: -10 }] }];
+    assert.equal(find(lower, { x: 130, z: -10 }).state, "through");
+    assert.equal(find(lower, { x: 130, z: 40 }).state, "through");
+
+    // 線形がなければ、推測せずに知らせる
+    const plain = render.generateDiagram("", { R1: route("right", "A", [], "B") });
+    assert.deepEqual(plain.railEnds.map((e) => e.state), ["unknown", "unknown"]);
+    assert.match(plain.html, /セグメントDBの線形がないと分かりません: A・B/);
 });

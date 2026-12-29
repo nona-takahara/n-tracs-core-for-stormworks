@@ -7,6 +7,7 @@ const { parseArgs } = require("util");
 const toml = require("toml");
 const { generateDiagram } = require("./build/diagram/render");
 const { readSwitches } = require("./build/diagram/switches");
+const { railEndFinder } = require("./build/diagram/rail_ends");
 const { measureTracks } = require("./build/diagram/geometry");
 
 const text = { type: "string" };
@@ -30,12 +31,12 @@ function main() {
     const maxWidth = values.width === undefined ? undefined : Number(values.width);
     if (maxWidth !== undefined && !(maxWidth >= 600)) throw new Error("--width は 600 以上の数にしてください");
 
-    const tracks = readTracks(values, at, parse);
+    const { tracks, findRailEnd } = readTracks(values, at, parse) ?? {};
     const out = at(values.out, "dist");
     // 転てつ器の登録は、signal.toml と同じ場所の switch.lua から読む。なくても図は作れる
     const switchPath = values.switch ? path.resolve(values.switch) : path.join(path.dirname(signalPath), "switch.lua");
     const switches = values.switch || fs.existsSync(switchPath) ? readSwitches(fs.readFileSync(switchPath, "utf8")) : undefined;
-    const result = generateDiagram(signal.body, signal.data, { tracks, switches, config, maxWidth, from: values.from, to: values.to });
+    const result = generateDiagram(signal.body, signal.data, { tracks, findRailEnd, switches, config, maxWidth, from: values.from, to: values.to });
     fs.mkdirSync(out, { recursive: true });
     // 前に作った図を残すと、今の signal.toml と合わないものが混ざる
     for (const f of fs.readdirSync(out)) if (/^diagram(-[A-Za-z]+-[A-Za-z]+)?\.svg$|^diagram\.tracks\.csv$/.test(f)) fs.rmSync(path.join(out, f));
@@ -69,7 +70,8 @@ function readTracks(values, at, parse) {
         console.log("セグメントDBがないので、長さは入れません(--segments=<ファイル> で渡せます)");
         return null;
     }
-    return measureTracks(parse(segmentsPath).data, project);
+    const db = parse(segmentsPath).data;
+    return { tracks: measureTracks(db, project), findRailEnd: railEndFinder(db) };
 }
 
 try {
