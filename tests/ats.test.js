@@ -5,7 +5,7 @@ const assert = require("node:assert");
 const fs = require("fs");
 const path = require("path");
 const toml = require("toml");
-const { brakingDistance, requiredDecel, entryRuns } = require("../build/ats/braking");
+const { brakingDistance, requiredDecel, entryRuns, checkRuns } = require("../build/ats/braking");
 const { splitSend } = require("../build/ats/plan");
 const { analyze } = require("../build/ats/analyze");
 
@@ -44,6 +44,14 @@ test("半重複区間があれば、その終わりまでに止まれればよ�
     const steps = [[-100, -10, 18, "T"], [-10, 0, 0, "R"]];
     const [run] = entryRuns({ steps, grades: [], overlap: 100 }, 2, 0.8);
     assert.ok(run.stop > 0 && run.over < 0, JSON.stringify([run.stop, run.over]));
+});
+
+test("照査点には、直前の照査速度で着いた列車を走らせる", () => {
+    const data = { steps: [[-100, 0, 30, "YY"]], grades: [], checks: [{ name: "a", x: -60, over: 25 }, { name: "b", x: -10, over: 10 }] };
+    const runs = checkRuns(data, 2, 0.8);
+    assert.deepStrictEqual(runs.map((r) => r.v0), [30, 25]);
+    // 25 km/h は、空走 13.9 m + 30.1 m
+    assert.ok(Math.abs(runs[1].stop - 34) < 3, String(runs[1].stop));
 });
 
 test("set の括弧でまとめた列は、どの sub track にも同じ値を送る", () => {

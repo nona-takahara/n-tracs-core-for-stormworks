@@ -116,9 +116,22 @@ function analyze({ project, signals, db, free, decel, grades = null }) {
             const overlap = Math.round(beyondSignal.length);
             const grades = [...gradesFrom(route, profile.end, -APPROACH, 0), ...beyondSignal.grades.map(([a, b, g]) => [Math.round(a), Math.round(b), Math.round(g)]).filter((x) => x[2])];
             const track = route.at(-1).id;
-            const key = JSON.stringify([direction, stop, track, steps, grades, overlap]);
+            // 通り道の照査点のうち、越えると停止の値になるもの。進む順
+            const checks = [];
+            for (const t of route) for (const check of plan.sends.get(t.id)?.checks || []) {
+                if (check.toward !== (scene.direction === "right" ? "R" : "L")) continue;
+                const local = t.locateCheck(check.at);
+                const piece = local !== null && t.pieces.find((p) => p.from <= local && local <= p.to);
+                if (!piece) continue;
+                const normal = valueAt(false)(t.id, t.index, piece.sub);
+                const after = valueAt(true)(t.id, t.index, piece.sub);
+                if (!after || after.h0 > STOP_MAX || (normal && normal.h0 <= STOP_MAX)) continue;
+                checks.push({ name: check.name, track: t.id, x: Math.round((t.start + local - profile.end) * 10) / 10, over: parseFloat(check.over) });
+            }
+            checks.sort((a, b) => a.x - b.x);
+            const key = JSON.stringify([direction, stop, track, steps, grades, overlap, checks]);
             if (!approaches.has(key)) approaches.set(key, {
-                direction, stop, track, steps, grades, overlap, route: scene.signals.join(" → "),
+                direction, stop, track, steps, grades, overlap, checks, route: scene.signals.join(" → "),
                 tracks: route.map((t) => [rel(t.start), rel(t.start + t.length), t.id]).filter((t) => t[1] > -APPROACH),
             });
         }

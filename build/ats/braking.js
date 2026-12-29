@@ -83,4 +83,25 @@ function entryRuns({ steps, grades, overlap = 0 }, free, decel) {
     return out;
 }
 
-module.exports = { brakingDistance, requiredDecel, gradedDistance, entryRuns };
+/**
+ * 照査点ごとに、直前の照査速度で照査点に着いた列車を走らせる(最初の照査点は、そこの ATS の値の速度)。
+ * 照査速度を超えるので、照査点から空走の後、止まるまで制動する。位置と停止限界は entryRuns と同じ。
+ */
+function checkRuns({ steps, grades, overlap = 0, checks = [] }, free, decel) {
+    const out = [];
+    checks.forEach((check, i) => {
+        const v0 = i > 0 ? checks[i - 1].over : (steps.find(([from, to]) => check.x > from && check.x <= to)?.[2] ?? 0);
+        if (v0 < check.over) return;
+        const curve = [[check.x, v0]];
+        const end = run({ steps: [], grades, free, decel, beyond: 0 }, check.x, v0 / 3.6, (x, v) => {
+            curve.push([x, v * 3.6]);
+            return false;
+        });
+        curve.push([end.x, end.v * 3.6]);
+        const passed = curve.find(([m]) => m >= overlap);
+        out.push({ check, v0, from: check.x, stop: end.x, over: end.x - overlap, limitSpeed: passed && end.x > overlap ? passed[1] : 0, curve });
+    });
+    return out;
+}
+
+module.exports = { checkRuns,  brakingDistance, requiredDecel, gradedDistance, entryRuns };
