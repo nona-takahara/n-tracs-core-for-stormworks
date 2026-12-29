@@ -1,6 +1,6 @@
 -- ゲーム内CTC卓との通信。仕様は Claude Doc「ゲーム内CTC 通信仕様」。
 -- 卓は表示と要求入力だけを受け持ち、要求のラッチ、版の照合、操作権の管理はここで行う。
--- チャンネルの割り当ては res/ctc_layout.lua(res/ctc_channel_layout.csv から生成)。
+-- チャンネルの割り当てと窓は res/ctc_layout.lua(res/ctc_layout.json から生成)。
 
 local NtracsObject = require("src.n_tracs_core.n_tracs_object")
 local SetRoute = require("src.n_tracs_core.switch.set_route")
@@ -40,9 +40,8 @@ GameCtc.decode = decode
 
 ---@param sw SoyaBridge
 ---@param layout table res/ctc_layout.lua
----@param windows string[][] res/ctc_window.lua
 ---@return GameCtc
-function GameCtc.new(sw, layout, windows)
+function GameCtc.new(sw, layout)
     local self = NtracsObject.create_instance({}, GameCtc)
     self.name = "GameCtc"
     self.sw = sw
@@ -54,7 +53,7 @@ function GameCtc.new(sw, layout, windows)
     self.beat = 0
     self.window = 0
     self.windows = {}
-    for i, levers in ipairs(windows) do
+    for i, levers in ipairs(layout[4]) do
         local set = {}
         for _, lever in ipairs(levers) do set[lever] = true end
         self.windows[i] = set

@@ -5,7 +5,7 @@ local h = require("tests.harness")
 local SetRoute = require("src.n_tracs_core.switch.set_route")
 local GameCtc = require("src.n_tracs_soyabridge.game_ctc")
 local layout = require("res.ctc_layout")
-local windows = require("res.ctc_window")
+local windows = layout[4]
 local c = h.new_checker()
 
 local VERSION = 37367
@@ -34,7 +34,7 @@ server = {
 
 local sw = h.new_production_sw()
 require("res.arc")(sw)
-local ctc = GameCtc.new(sw, layout, windows)
+local ctc = GameCtc.new(sw, layout)
 sw.ctc = ctc
 
 -- 割り当て表のIDが、本番の定義にすべてあること(なければ実行時に止まる)

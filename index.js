@@ -146,7 +146,7 @@ async function main() {
     await Promise.all([
         writeAreaTrackIfStale(areaTrack),
         generateIfStale("res/signal.lua", "res/signal.toml", "utf8", (val) => generateSignal(toml.parse(val))),
-        generateIfStale("res/ctc_layout.lua", "res/ctc_channel_layout.csv", "utf8", generateCtcLayout)
+        generateIfStale("res/ctc_layout.lua", "res/ctc_layout.json", "utf8", generateCtcLayout)
     ]);
 
     checkArcConfig();

@@ -33,7 +33,7 @@ apply_arc(sw)
 local crossing = crossing_factory(sw)
 local command_module = apply_command(sw)
 sw.web = WebCtc.new(sw, CTC_VERSION, command_module.run_remote)
-sw.ctc = GameCtc.new(sw, require("res.ctc_layout"), require("res.ctc_window"))
+sw.ctc = GameCtc.new(sw, require("res.ctc_layout"))
 
 dofile("res.maplabel")
 

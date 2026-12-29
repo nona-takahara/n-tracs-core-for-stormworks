@@ -6,9 +6,8 @@
 
 | ファイル | 内容 |
 |---|---|
-| `res/ctc_channel_layout.csv` | ビット割り当て表(仕様の付属ファイル)。版はここから計算します |
-| `res/ctc_layout.lua` | 上の表からの自動生成(`build/generate_ctc_layout.js`) |
-| `res/ctc_window.lua` | ARC要求の窓と、対象のてこ(仕様 C4) |
+| `res/ctc_layout.json` | ビット割り当てと窓の正本([書式](../usage/ctc-layout.md)) |
+| `res/ctc_layout.lua` | 上のファイルからの自動生成(`build/generate_ctc_layout.js`) |
 | `src/n_tracs_soyabridge/game_ctc.lua` | 卓の発見、版の照合、操作権、要求の処理、状態の送信 |
 | `Arc:window_request()` | 窓に出す列車の選択 |
 | `tests/repro_game_ctc.lua` | `server` を差し替えた確認 |

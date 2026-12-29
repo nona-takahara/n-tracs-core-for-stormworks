@@ -25,6 +25,7 @@ Core・Soya Bridge・ARCの内部処理、ジェネレータ、実行環境と�
 | [Core の検証指針](implementation/verification-policy.md) | 要求・モデル・Lua の検査方法、モデルの境界、文書の破棄 |
 | [Soya Bridge](implementation/soya-bridge.md) | ゲーム内の設備とCoreの接続、現在のアドオンの実行周期 |
 | [ゲーム内CTC](implementation/game-ctc.md) | ゲーム内CTC卓との送受信のアドオン側 |
+| [ゲーム内CTCの割り当て](usage/ctc-layout.md) | `res/ctc_layout.json` の書式 |
 | [ARCの実装](implementation/arc.md) | 観測・候補検索、要求と採用、資源・警報・指令値の送信処理 |
 | [ARCの検査](implementation/arc-check.md) | ビルド時の設定検査、回帰テスト、運転シミュレーションと計測 |
 | [Areaの送信ルール](implementation/area-send-rules.md) | 送信条件の生成、空Areaの処理、照査点の監視 |

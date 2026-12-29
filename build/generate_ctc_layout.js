@@ -1,54 +1,92 @@
-// res/ctc_channel_layout.csv(ゲーム内CTC 通信仕様の割り当て表)から、res/ctc_layout.lua の中身を作る。
-// 版 = 「channel,first_bit,width,key」を1行1件(LF)で並べた文字列のSHA-256の先頭16bit(仕様の付録1)
+// res/ctc_layout.json(ゲーム内CTCの割り当ての正本。卓を作る人にもこのファイルを渡す)から、
+// res/ctc_layout.lua の中身を作る。書式は docs/usage/ctc-layout.md。
+// bit と version は、並び順と types から決まる値。編集したら node build/generate_ctc_layout.js --fix で書き直す
 const crypto = require("crypto");
+const fs = require("fs");
 
-// key の書式。id は、軌道回路・転てつ器・てこ・駅の名前
-const KINDS = [
-    [/^(version|beat|control|control\.held)$/, (m) => [m[1]]],
-    [/^arc\.window\.(index|train|state)$/, (m) => ["arc.window." + m[1]]],
-    [/^arc\.([^.]+)\.(running|deadlock|stalled)$/, (m) => ["arc." + m[2], m[1]]],
-    [/^(track)\.([^.]+)\.(short|locked)$/, (m) => [m[1] + "." + m[3], m[2]]],
-    [/^switch\.([^.]+)\.(k|request_normal|request_reverse)$/, (m) => ["switch." + m[2], m[1]]],
-    [/^signal\.([^.]+)\.(input|aspect|proceed|request)$/, (m) => ["signal." + m[2], m[1]]],
-    [/^reset$/, () => ["reset"]],
-];
+const SOURCE = "res/ctc_layout.json";
+const DIRECTIONS = ["addon_to_desk", "desk_to_addon"];
 
-function parseKey(key) {
-    for (const [pattern, make] of KINDS) {
-        const m = key.match(pattern);
-        if (m) return make(m);
-    }
-    throw new Error(`ctc_channel_layout.csv: 知らない key '${key}'`);
-}
-
-/** @returns {{ version: number, tx: object[], rx: object[] }} tx はアドオンから卓へ、rx は卓からアドオンへ */
-function readCtcLayout(csv) {
-    const rows = csv.replace(/^\uFEFF/, "").split(/\r?\n/).filter((l) => l !== "").slice(1).map((l) => {
-        const [channel, direction, , firstBit, width, key] = l.split(",");
-        return { channel, direction, firstBit, width, key };
-    });
-    const canon = rows.map((r) => `${r.channel},${r.firstBit},${r.width},${r.key}\n`).join("");
-    const version = parseInt(crypto.createHash("sha256").update(canon).digest("hex").slice(0, 4), 16);
-    const channels = (direction) => {
-        const list = [];
-        for (const r of rows.filter((r) => r.direction === direction)) {
-            if (list.length === 0 || list[list.length - 1].name !== r.channel) list.push({ name: r.channel, fields: [] });
-            const [kind, id = ""] = parseKey(r.key);
-            list[list.length - 1].fields.push({ kind, id, bit: Number(r.firstBit), width: Number(r.width) });
+/** 1チャンネルの items を、ビット位置の順のフィールドに展開する */
+function expand(types, channel) {
+    let bit = 1;
+    const items = [];
+    const fields = [];
+    for (const item of channel.items) {
+        const type = types[item.type];
+        if (!type) throw new Error(`${SOURCE}: ${channel.name} に知らない type '${item.type}'`);
+        items.push(bit);
+        for (const [field, width] of type.fields) {
+            const key = [type.prefix, item.id, field].filter(Boolean).join(".");
+            fields.push({ type: type.prefix, field, id: item.id || "", key, bit, width });
+            bit += width;
         }
-        return list;
-    };
-    return { version, tx: channels("addon->desk"), rx: channels("desk->addon") };
+    }
+    if (bit > 31) throw new Error(`${SOURCE}: ${channel.name} が30bitを超えています(${bit - 1}bit)`);
+    return { items, fields };
 }
 
-function generateCtcLayout(csv) {
-    const { version, tx, rx } = readCtcLayout(csv);
-    const lua = (channels) => channels.map((c) =>
-        `{"${c.name}",{\n` + c.fields.map((f) => `{"${f.kind}","${f.id}",${f.bit},${f.width}},`).join("\n") + "\n}},"
+/** 版 = 「channel,first_bit,width,key」を1行1件(LF)で並べた文字列のSHA-256の先頭16bit(通信仕様の付録1) */
+function versionOf(layout) {
+    const canon = DIRECTIONS.flatMap((d) => layout[d])
+        .flatMap((c) => expand(layout.types, c).fields.map((f) => `${c.name},${f.bit},${f.width},${f.key}\n`))
+        .join("");
+    return parseInt(crypto.createHash("sha256").update(canon).digest("hex").slice(0, 4), 16);
+}
+
+/** 書かれている bit と version が、並び順から決まる値と違う箇所を返す */
+function staleValues(layout) {
+    const errors = [];
+    for (const channel of DIRECTIONS.flatMap((d) => layout[d])) {
+        const { items } = expand(layout.types, channel);
+        channel.items.forEach((item, i) => {
+            if (item.bit !== items[i]) errors.push(`${channel.name} ${item.type} ${item.id || ""}: bit は ${items[i]}`);
+        });
+    }
+    if (layout.version !== versionOf(layout)) errors.push(`version は ${versionOf(layout)}`);
+    return errors;
+}
+
+// アドオン内で使う種類の名前。signal の aspect などは、種類の prefix とフィールド名で決まる
+function kindOf(f) {
+    if (!f.type) return f.field;
+    if (f.type === "arc") return "arc." + f.field;
+    return f.type + "." + f.field;
+}
+
+function generateCtcLayout(json) {
+    const layout = JSON.parse(json);
+    const errors = staleValues(layout);
+    if (errors.length > 0) {
+        throw new Error(`${SOURCE} の値が並び順と合いません。node build/generate_ctc_layout.js --fix で直せます\n` + errors.join("\n"));
+    }
+    const lua = (direction) => layout[direction].map((c) =>
+        `{"${c.name}",{\n` + expand(layout.types, c).fields.map((f) =>
+            `{"${kindOf(f)}","${f.id}",${f.bit},${f.width}},`).join("\n") + "\n}},"
     ).join("\n");
-    return "-- res/ctc_channel_layout.csv から生成。編集しない\n" +
-        "-- {版, 表示用のチャンネル, 操作用のチャンネル}。チャンネルは {名前, {種類, ID, 開始ビット(1始まり), 幅}の列}\n" +
-        `return {${version},{\n${lua(tx)}\n},{\n${lua(rx)}\n}}\n`;
+    const windows = layout.arc_windows.map((w, i) => {
+        if (w.index !== i + 1) throw new Error(`${SOURCE}: arc_windows の index は 1 からの連番にする`);
+        return `{${w.levers.map((l) => `"${l}"`).join(",")}},`;
+    }).join("\n");
+    return `-- ${SOURCE} から生成。編集しない\n` +
+        "-- {版, 表示用のチャンネル, 操作用のチャンネル, ARC要求の窓の対象てこ}。チャンネルは {名前, {種類, ID, 開始ビット(1始まり), 幅}の列}\n" +
+        `return {${layout.version},{\n${lua("addon_to_desk")}\n},{\n${lua("desk_to_addon")}\n},{\n${windows}\n}}\n`;
 }
 
-module.exports = { readCtcLayout, generateCtcLayout };
+/** bit と version を書き直す。ファイルの書式は変えない */
+function fix() {
+    let text = fs.readFileSync(SOURCE, "utf8");
+    const layout = JSON.parse(text);
+    const bits = DIRECTIONS.flatMap((d) => layout[d]).flatMap((c) => expand(layout.types, c).items);
+    let i = 0;
+    text = text.replace(/"bit": \d+/g, () => `"bit": ${bits[i++]}`);
+    text = text.replace(/"version": \d+/, `"version": ${versionOf(layout)}`);
+    fs.writeFileSync(SOURCE, text);
+}
+
+if (require.main === module) {
+    if (process.argv[2] === "--fix") fix();
+    console.log("version", versionOf(JSON.parse(fs.readFileSync(SOURCE, "utf8"))));
+}
+
+module.exports = { generateCtcLayout };

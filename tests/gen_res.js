@@ -32,10 +32,10 @@ async function main() {
         // tests/repro_send_rule.lua が比較に使う、callback を元の Lua のまま書き出したもの
         fs.promises.writeFile("res/area_track_plain.lua", mark + generateAreaTrack(areaTrack.data, { plain: true })),
         fs.promises.writeFile("res/signal.lua", generateSignal(signalObj)),
-        fs.promises.writeFile("res/ctc_layout.lua", generateCtcLayout(fs.readFileSync("res/ctc_channel_layout.csv", "utf8"))),
+        fs.promises.writeFile("res/ctc_layout.lua", generateCtcLayout(fs.readFileSync("res/ctc_layout.json", "utf8"))),
     ]);
 
-    console.log("Generated res/area_track.lua, res/signal.lua and res/ctc_layout.lua from " + areaTrack.path + ", res/signal.toml and res/ctc_channel_layout.csv.");
+    console.log("Generated res/area_track.lua, res/signal.lua and res/ctc_layout.lua from " + areaTrack.path + ", res/signal.toml and res/ctc_layout.json.");
 }
 
 main().catch((err) => {
