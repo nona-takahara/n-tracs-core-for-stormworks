@@ -118,6 +118,31 @@ width = 150
 track = "NMC1RT"
 width = 150
 
+# 信号機から分からない駅の名前。連動駅間の図の上に書く。track は駅のある軌道回路
+[[station]]
+name = "赤土"
+code = "AKA"
+track = "NHB_TKM3T"
+
+[[station]]
+name = "尾根留"
+code = "ONL"
+track = "TKM_SGN3T"
+
+[[station]]
+name = "大熊"
+code = "SGN"
+track = "TKM_SGN1T"
+
+[[station]]
+name = "鏡が池"
+code = "KGM"
+track = "SGN_SNH3T"
+
+[[station]]
+name = "南江街道"
+track = "SNH_NMC2T"
+
 # ホームと主な踏切道。opposite は反対側の線の外側にも同じ位置の箱を描き、crossing は箱の端に踏切を描く。
 # wrap は行き止まりの軌道回路を回り込み、both_sides はその軌道回路の両側に箱を描く
 # 堀戸町
