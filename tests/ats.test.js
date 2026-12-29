@@ -42,6 +42,12 @@ test("値が下がる区間ごとに、その速度で入った列車を別々�
     assert.ok(Math.abs(runs[2].over - 15.6) < 3, String(runs[2].over));
 });
 
+test("半重複区間があれば、その終わりまでに止まれればよい", () => {
+    const steps = [[-100, -10, 18, "T"], [-10, 0, 0, "R"]];
+    const [run] = entryRuns({ steps, grades: [], overlap: 100 }, 2, 0.8);
+    assert.ok(run.stop > 0 && run.over < 0, JSON.stringify([run.stop, run.over]));
+});
+
 test("set の括弧でまとめた列は、どの sub track にも同じ値を送る", () => {
     const send = splitSend("set sub-1 (sub-2 sub-3)\n  RY ~ R: - Yh\ncheck SC: at=5#R toward=R over=25km/h hold=3s\nalways(): RY\n");
     assert.deepStrictEqual([...send.rows.get("RY").cells], [["sub-1", "-"], ["sub-2", "Yh"], ["sub-3", "Yh"]]);

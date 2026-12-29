@@ -148,7 +148,17 @@ function createGeometry(db, project, topology, signals, table = null) {
             if (a !== null && b !== null) grades.push([s - from, end - from, ((b - a) / (end - s)) * 1000]);
         }
         const key = JSON.stringify([prev, id, next, direction]);
+        /** この軌道回路の線の上を、id の軌道回路の区間が始点からどこまで覆うか[m] */
+        const reach = (other) => {
+            let far = 0;
+            for (const sec of tracks.get(other)?.sections || []) for (const p of sampled(sec.points)) {
+                const q = m.project(p);
+                if (q.d <= NEAR && q.s - from <= to - from) far = Math.max(far, q.s - from);
+            }
+            return far;
+        };
         return {
+            reach,
             key,
             grades: heights || !table ? grades : (table[key] ?? []),
             locateCheck,
@@ -157,14 +167,35 @@ function createGeometry(db, project, topology, signals, table = null) {
             kilometer: (s) => tracks.get(id) && kilometerAt(tracks.get(id), m.point(from + s)),
         };
     }
-    return { trackOnPath, graded: !!(heights || table) };
+    /**
+     * 停止させる信号機を越えて、手前の軌道回路が先へ重なる長さ(半重複区間)。重なる間は、手前の軌道回路の在線扱いが続く
+     * @param rear 信号機の手前の軌道回路 @param ahead 信号機の先の軌道回路を、進む順に
+     */
+    function overlap(rear, ahead, direction) {
+        let length = 0;
+        const grades = [];
+        for (let i = 0; i < ahead.length; i++) {
+            const t = trackOnPath(ahead[i], ahead[i - 1] ?? rear, ahead[i + 1] ?? null, direction);
+            const far = t.reach(rear);
+            for (const [a, b, g] of t.grades) if (a < far) grades.push([length + a, length + Math.min(b, far), g]);
+            length += far;
+            if (far < t.length - 2) break;
+        }
+        return { length, grades, keys: ahead.map((id, i) => JSON.stringify([ahead[i - 1] ?? rear, id, ahead[i + 1] ?? null, direction])) };
+    }
+    return { trackOnPath, overlap, graded: !!(heights || table) };
 }
 
 /** 場面の通り道の先で、停止させる信号機が受け持つ最初の軌道回路 */
 function beyond(scene, signals) {
-    if (!scene.stop) return null;
+    return ahead(scene, signals)[0] ?? null;
+}
+
+/** 停止させる信号機の先の軌道回路を、進む順に返す */
+function ahead(scene, signals) {
+    if (!scene.stop) return [];
     const chain = chainOf(signals[scene.stop]);
-    return (signals[scene.stop].auto ? chain[0] : chain[1]) ?? null;
+    return signals[scene.stop].auto ? chain : chain.slice(1);
 }
 
 /** 0 はじまりの通り道の長さの上に、軌道回路と sub track を並べる */
@@ -203,4 +234,4 @@ function steps(path, valueAt) {
     return { steps: out, end, missing };
 }
 
-module.exports = { createGeometry, layout, steps, STOP_MAX };
+module.exports = { createGeometry, layout, steps, ahead, STOP_MAX };

@@ -72,10 +72,11 @@ function stopRun({ steps, grades }, free, decel) {
 
 /**
  * 停止限界へ向けて値が下がっていく区間ごとに、その値の速度で区間の終わりに達した列車を走らせる。
- * 前の区間の速度は持ち越さない。位置は停止限界が 0。
+ * 前の区間の速度は持ち越さない。位置は停止信号機が 0。停止限界は、そこから半重複区間の長さ overlap だけ先。
+ * stop は止まる位置、over は停止限界を越える距離。
  * @returns {{ name: string, v0: number, from: number, over: number|null, limitSpeed: number, curve: number[][] }[]} 速い順
  */
-function entryRuns({ steps, grades }, free, decel) {
+function entryRuns({ steps, grades, overlap = 0 }, free, decel) {
     const stops = steps.length > 0 && steps.at(-1)[2] === 0;
     let first = steps.length - 1;
     while (first > 0 && steps[first - 1][2] > steps[first][2]) first--;
@@ -91,7 +92,9 @@ function entryRuns({ steps, grades }, free, decel) {
             return !stops && x >= 0;
         });
         curve.push([end.x, end.v * 3.6]);
-        out.push({ name, v0, from: x0, over: stops ? end.x : null, limitSpeed: limit ?? 0, curve });
+        // 停止限界を通る速度は、曲線から読む
+        const passed = stops ? curve.find(([m]) => m >= overlap) : null;
+        out.push({ name, v0, from: x0, stop: stops ? end.x : null, over: stops ? end.x - overlap : null, limitSpeed: stops ? (passed && end.x > overlap ? passed[1] : 0) : (limit ?? 0), curve });
     }
     return out;
 }

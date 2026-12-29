@@ -6,7 +6,7 @@ const { spawnSync } = require("child_process");
 const { findLua } = require("../find_lua");
 const { readPlan } = require("./plan");
 const { buildScenes } = require("./scenes");
-const { createGeometry, layout, steps, STOP_MAX } = require("./profile");
+const { createGeometry, layout, steps, ahead, STOP_MAX } = require("./profile");
 const { requiredDecel, gradedDistance, stopRun } = require("./braking");
 const { formatKilometer } = require("../diagram/mileage");
 
@@ -72,6 +72,9 @@ function analyze({ project, signals, db, free, decel, grades = null }) {
 
     const add = (scene, row, at, list, route) => {
         const grades = gradesFrom(route, at, 0, 3000);
+        // 停止する行は、半重複区間の終わりまで使える
+        const extra = row.v1 === 0 ? Math.round(geometry.overlap(route.at(-1).id, ahead(scene, signals), scene.direction).length) : 0;
+        if (extra) row = { ...row, available: row.available + extra, toLimit: row.toLimit + extra };
         const need = gradedDistance(row.v0, row.v1, free, decel, grades);
         const full = { ...row, need, margin: row.available - need, required: requiredDecel(row.v0, row.v1, free, row.available), grades, stop: scene.stop, route: scene.signals.join(" → ") };
         // 同じ境界と速度の組は、使える距離がいちばん短い場面を残す
@@ -110,11 +113,13 @@ function analyze({ project, signals, db, free, decel, grades = null }) {
             const stop = scene.stop ?? "(通り道の終わり)";
             const rel = (v) => Math.round(v - profile.end);
             const steps = list.filter((s) => rel(s.to) > -APPROACH).map((s) => [Math.max(-APPROACH, rel(s.from)), rel(s.to), s.h0, s.name]);
-            const grades = gradesFrom(route, profile.end, -APPROACH, APPROACH);
+            const beyondSignal = geometry.overlap(route.at(-1).id, ahead(scene, signals), scene.direction);
+            const overlap = Math.round(beyondSignal.length);
+            const grades = [...gradesFrom(route, profile.end, -APPROACH, 0), ...beyondSignal.grades.map(([a, b, g]) => [Math.round(a), Math.round(b), Math.round(g)]).filter((x) => x[2])];
             const track = route.at(-1).id;
-            const key = JSON.stringify([direction, stop, track, steps, grades]);
+            const key = JSON.stringify([direction, stop, track, steps, grades, overlap]);
             if (!approaches.has(key)) approaches.set(key, {
-                direction, stop, track, steps, grades, route: scene.signals.join(" → "),
+                direction, stop, track, steps, grades, overlap, route: scene.signals.join(" → "),
                 tracks: route.map((t) => [rel(t.start), rel(t.start + t.length), t.id]).filter((t) => t[1] > -APPROACH),
             });
         }
