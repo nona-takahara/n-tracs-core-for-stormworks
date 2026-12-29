@@ -177,6 +177,27 @@ test("プロジェクトに一部の軌道回路しかなくても、図を作�
     assert.ok(!/NaN|undefined|null/.test(svg));
 });
 
+test("折り返しは駅の途中を避け、端で切れる名前を描かない", () => {
+    const auto = (n, next) => ({ auto: true, direction: "right", signal_track: [`T${n}`], update_callback: `u.next("${next}")` });
+    const signals = {};
+    for (let i = 1; i <= 5; i++) signals[`A${i}`] = auto(i, i < 5 ? `A${i + 1}` : "R1");
+    signals.R1 = route("right", "T5", ["P"], "B", { S1: "normal" }, 'u.next("R3")');
+    signals.R2 = route("right", "T5", ["P"], "C", { S1: "reverse" });
+    signals.R3 = route("right", "B", [], "T6", {}, 'u.next("A7")');
+    for (let i = 7; i <= 12; i++) signals[`A${i}`] = auto(i, `A${i + 1}`);
+    const source = `### 甲乙間 ###\n${[1, 2, 3, 4, 5].map((i) => `[A${i}]`).join("\n")}\n### 乙駅 ###\n[R1]\n[R2]\n[R3]\n### 乙丙間 ###\n[A7]`;
+    const { svg } = generateDiagram(source, signals, { maxWidth: 700 });
+    const bands = svg.split("<svg ").slice(2);
+    assert.ok(bands.length > 1);
+    const has = (band, name) => band.includes(`>${name}</text>`);
+    assert.ok(bands.some((b) => ["R1", "R2", "R3", "S1", "P", "C"].every((n) => has(b, n))), "駅が1つの段に収まっていません");
+    for (const name of [...Object.keys(signals), "P", "B", "C"]) assert.ok(bands.some((b) => has(b, name)), `${name} がどの段にもありません`);
+    for (const b of bands) {
+        const count = (re) => (b.match(re) || []).length;
+        assert.equal(count(/class="signal"/g), count(/class="head/g), "記号と名前の片方だけが描かれています");
+    }
+});
+
 test("見出しと、現示の上限を読む", () => {
     assert.deepEqual([...readHeadings("### 甲駅 ###\n[S1]\n[S2]\n### 乙駅\n[S3]")], [["S1", "甲駅"], ["S2", "甲駅"], ["S3", "乙駅"]]);
     assert.equal(maxAspect({ update_callback: "u.fixed(1)" }), 1);

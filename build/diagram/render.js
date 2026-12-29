@@ -33,30 +33,49 @@ function drawHeadings(stands, headings) {
     return { list, height: ends.length * 24 };
 }
 
-/** 横に長い略図を、maxWidth ごとに折り返す。前後の段には、同じ場所を OVERLAP だけ重ねて描く */
-function splitBands(width, elements, maxWidth) {
-    // 転てつ器と、反位の線の途中では、なるべく折り返さない
-    const blocked = elements.flatMap((e) => {
+/**
+ * 横に長い略図を、maxWidth ごとに折り返す。前後の段には、同じ場所を OVERLAP だけ重ねて描く。
+ * 転てつ器や駅の途中、文字や記号の途中を避けて、折り返す場所を選ぶ
+ */
+function splitBands(width, elements, parts, stations, maxWidth) {
+    const inside = elements.flatMap((e) => {
         if (e.type === "point") return [{ x0: e.x - 3, x1: e.x + 3 }];
         return e.type === "rail" && e.reverse ? [{ x0: Math.min(...e.points.map((p) => p.x)), x1: Math.max(...e.points.map((p) => p.x)) }] : [];
     });
+    const small = parts.filter((p) => p.layer >= 2);
+    const cost = (to, limit) => {
+        const from = to - OVERLAP;
+        const touching = (list) => list.filter((b) => b.x1 > from && b.x0 < to).length;
+        const cut = small.filter((p) => (p.from < from && p.to > from) || (p.from < to && p.to > to)).length;
+        return touching(inside) * 1000 + touching(stations) * 100 + cut * 10 + ((limit - to) / maxWidth) * 10;
+    };
     const bands = [];
     for (let from = 0; ; ) {
         if (width - from <= maxWidth) return [...bands, { from, to: width }];
-        let to = from + maxWidth;
-        const clear = (x) => !blocked.some((b) => b.x1 > x - OVERLAP && b.x0 < x);
-        for (let x = to; x > from + maxWidth * 0.55; x -= 10) if (clear(x)) { to = x; break; }
-        bands.push({ from, to });
-        from = to - OVERLAP;
+        const limit = from + maxWidth;
+        let best = { to: limit, cost: cost(limit, limit) };
+        for (let to = limit - 2; to > from + maxWidth * 0.55; to -= 2) {
+            const c = cost(to, limit);
+            if (c < best.cost) best = { to, cost: c };
+        }
+        bands.push({ from, to: best.to });
+        from = best.to - OVERLAP;
     }
 }
 
 function renderSvg(drawing, headings, maxWidth) {
     const top = drawHeadings(drawing.stands, headings);
-    const bands = splitBands(drawing.width, drawing.elements, maxWidth);
+    // from〜to は、記号と名前を合わせた範囲。片方だけが描かれないように、まとめて扱う
+    const layers = drawing.elements.flatMap((e) => {
+        const parts = draw(e);
+        const [from, to] = [Math.min(...parts.map((p) => p.x0)), Math.max(...parts.map((p) => p.x1))];
+        return parts.map((p) => ({ ...p, from, to }));
+    }).sort((a, b) => a.layer - b.layer);
+    // てこのある見出しを、駅とみなす
+    const stations = top.list.filter((h) => drawing.stands.some((s) => !s.def.auto && headings.get(s.name) === h.name));
+    const bands = splitBands(drawing.width, drawing.elements, layers, stations, maxWidth);
     let y = 0;
     const width = Math.max(...bands.map((b) => b.to - b.from)) + EDGE * 2;
-    const layers = drawing.elements.flatMap(draw).sort((a, b) => a.layer - b.layer);
     const body = bands.map((b, i) => {
         const [left, right] = [i === 0 ? b.from - EDGE : b.from, i === bands.length - 1 ? b.to + EDGE : b.to];
         const range = drawing.verticalRange(b.from, b.to);
@@ -70,7 +89,9 @@ function renderSvg(drawing, headings, maxWidth) {
             const ty = h.row * 24 + 16;
             return `<text x="${(x0 + x1) / 2}" y="${ty}" class="area" text-anchor="middle">${esc(h.name)}</text><line x1="${x0}" y1="${ty + 5}" x2="${x1}" y2="${ty + 5}" class="span"/>`;
         });
-        const inside = layers.filter((it) => it.x1 >= left && it.x0 <= right).map((it) => it.svg);
+        // 端で切れる文字と記号は描かない。重ねて描く幅があるので、となりの段には全体が入る
+        const whole = (it) => (i === 0 || it.from >= left) && (i === bands.length - 1 || it.to <= right);
+        const inside = layers.filter((it) => it.x1 >= left && it.x0 <= right && (it.layer < 2 || whole(it))).map((it) => it.svg);
         return `<svg x="${left - b.from + EDGE}" y="${bandY}" width="${right - left}" height="${bandHeight}" viewBox="${left} 0 ${right - left} ${bandHeight}">` +
             `${heads.join("")}<g transform="translate(0 ${top.height - range.top})">${inside.join("\n")}</g>` +
             (i > 0 ? shade(b.from) : "") + (i < bands.length - 1 ? shade(b.to - OVERLAP) : "") + "</svg>";
