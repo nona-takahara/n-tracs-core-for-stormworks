@@ -141,6 +141,7 @@ track = "SGN_SNH3T"
 
 [[station]]
 name = "南江街道"
+code = "NAK"
 track = "SNH_NMC2T"
 
 # ホームと主な踏切道。opposite は反対側の線の外側にも同じ位置の箱を描き、crossing は箱の端に踏切を描く。
