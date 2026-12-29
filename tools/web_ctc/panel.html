@@ -16,28 +16,28 @@ button:hover{background:#2a2a2a}
 .legend{display:flex;flex-wrap:wrap;gap:12px;padding:6px 12px;color:#999}
 .key::before{content:"";display:inline-block;width:18px;height:4px;margin-right:5px;vertical-align:middle;background:var(--c)}
 #scroll{overflow:auto}
-svg{display:block}
-svg text{font:15px Arial,sans-serif;fill:#fff}
-.rail{fill:none;stroke:#fff;stroke-width:5;cursor:pointer}
+svg{display:block;--k:2}
+svg text{font:19px Arial,sans-serif;fill:#fff}
+.rail{fill:none;stroke:#fff;stroke-width:calc(3.75px * var(--k));cursor:pointer}
 .rail.locked{stroke:#fa5}
 .rail.short{stroke:#f05}
-.gap{fill:none;stroke:#000;stroke-width:11;display:none}
+.gap{fill:none;stroke:#000;stroke-width:calc(8.25px * var(--k));display:none}
 .gap.closed{display:inline}
 .through.closed{display:none}
-.separator{stroke:#fff;stroke-width:4}
-.pole{fill:none;stroke:#fff;stroke-width:2.5}
-.head{fill:#000;stroke:#fff;stroke-width:2.5;cursor:pointer}
+.separator{stroke:#fff;stroke-width:calc(3px * var(--k))}
+.pole{fill:none;stroke:#fff;stroke-width:calc(1.875px * var(--k))}
+.head{fill:#000;stroke:#fff;stroke-width:calc(1.875px * var(--k));cursor:pointer}
 .head.a1{fill:#fa5}.head.a2{fill:#fd0}.head.a3{fill:#af3}.head.a4{fill:#3f5}
 .head.shunt.on,.head.callon.on{fill:#fd0}
-.dot{fill:#000;stroke:#fff;stroke-width:2}
-.indicator{fill:#000;stroke:#fff;stroke-width:2.5}
+.dot{fill:#000;stroke:#fff;stroke-width:calc(1.5px * var(--k))}
+.indicator{fill:#000;stroke:#fff;stroke-width:calc(1.875px * var(--k))}
 svg text.route{fill:#fa5;font-weight:700}
 .name,.switch{cursor:pointer}
 svg .name.input{text-decoration:underline}
 .plate{fill:#000;stroke:#fff;display:none}
 svg text.train{font-weight:700;fill:#fd0}
-svg text.station{font-size:18px;font-weight:700}
-.still *{stroke:#808080;stroke-width:1.5}
+svg text.station{font-size:24px;font-weight:700}
+.still *{stroke:#808080;stroke-width:calc(1.125px * var(--k))}
 .still text{stroke:none;fill:#fff}
 .still polyline,.still path{fill:none}
 .still rect{fill:#000}
@@ -49,7 +49,7 @@ svg text.station{font-size:18px;font-weight:700}
 <h1>宗弥急行 Web CTC(試作・仮データ)</h1>
 <div class="group" id="jumps">駅へ移動</div>
 <div class="group" id="zoom">表示
-<button data-zoom="fit">全線</button><button data-zoom="0.75">標準</button><button data-zoom="1">大</button></div>
+<button data-zoom="fit">全線</button><button data-zoom="0.5">標準</button><button data-zoom="0.75">大</button></div>
 <div class="group"><button id="sample">例を表示</button><button id="clear">消去</button></div>
 <div class="group" id="directions">方向</div>
 </header>

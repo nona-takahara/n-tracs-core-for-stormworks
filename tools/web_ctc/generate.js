@@ -92,7 +92,7 @@ function splitRail({ points, tracks, cuts }) {
 
 // 信号機の形と色は、Teinishi さんの表示盤の試作に合わせている(コードは書き起こし)
 const RADIUS = { home: 13, block: 10 };
-const LINE = 15; // 名前の1行
+const LINE = 19; // 名前の1行
 
 function addMast(e) {
     const at_ = frame(e.x, e.y, e.direction);
@@ -155,10 +155,10 @@ function addMast(e) {
         return;
     }
     const labels = [...arms].sort((a, b) => Number(!!a.trunk) - Number(!!b.trunk)).reverse().flatMap((a) => a.names);
-    const radius = arms.some((a) => a.type !== "shunt") ? RADIUS.home : 9;
+    const radius = arms.some((a) => a.type !== "shunt") ? RADIUS.home : 11;
     const [nx, ny] = at_(8, base);
     labels.forEach((label, i) => {
-        const y = above ? ny - radius - 6 - i * LINE : ny + radius + 15 + i * LINE;
+        const y = above ? ny - radius - 6 - i * LINE : ny + radius + 18 + i * LINE;
         text(nx, y, label, "name", right ? "start" : "end", lever(expand(label)));
     });
 }
@@ -217,7 +217,7 @@ for (const e of elements) {
     } else if (e.type === "trackName") {
         const track = e.name.replace(/^\(|\)$/g, "");
         // 列車がいれば、軌道回路の位置に運行番号の札を出す
-        layers[2].push(`<rect class="plate" x="${n(e.x - 15)}" y="${n(e.y - 9)}" width="30" height="18" data-plate="${track}"/>`);
+        layers[2].push(`<rect class="plate" x="${n(e.x - 18)}" y="${n(e.y - 11)}" width="36" height="22" data-plate="${track}"/>`);
         text(e.x, e.y + 5, "", "train", "middle", ` data-arc="${track}"`);
     } else if (e.type === "boundary") {
         const len = Math.hypot(1, e.slope);
@@ -267,7 +267,8 @@ const jumps = interlocked.map(([code, s]) => {
     const own = elements.filter((e) => e.type === "mast" && e.arms.some((a) => a.names.some((x) => x.startsWith(code) && !x.startsWith(`${code}_`))));
     const at_ = own.map((e) => e.x);
     const x = (Math.min(...at_) + Math.max(...at_)) / 2;
-    text(x, view[1] + 20, `${s.name} ${code}`, "station", "middle", "", 16);
+    // 図面側が駅名を置いていれば、それをそのまま使う
+    if (!elements.some((e) => e.type === "stationName")) text(x, view[1] + 20, `${s.name} ${code}`, "station", "middle", "", 16);
     return { code, x };
 }).sort((a, b) => a.x - b.x);
 

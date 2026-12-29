@@ -104,6 +104,8 @@ function zoom(z) {
     const scale = z === "fit" ? Math.min(1, document.getElementById("scroll").clientWidth / w) : Number(z);
     map.setAttribute("width", w * scale);
     map.setAttribute("height", h * scale);
+    // 線は画面上の太さを保つ。全線表示は図が小さいので、太くしすぎない
+    map.style.setProperty("--k", Math.min(2, 1 / scale));
 }
 for (const b of $("#zoom button")) b.onclick = () => zoom(b.dataset.zoom);
 for (const j of DATA.jumps) {
@@ -124,5 +126,5 @@ for (const id of DATA.directions) {
 }
 document.getElementById("sample").onclick = sample;
 document.getElementById("clear").onclick = ctc.reset;
-zoom(0.75);
+zoom(0.5);
 sample();
