@@ -244,7 +244,7 @@ function Signal:getLockSwitches(nt)
         end
         self.lockSwitches = { path = {}, overrun = {} }
         for name, switch in pairs(nt.switch) do
-            if needs[name] or switch:isRelatedToAny(self.routeLock) or switch:isRelatedToAny({ self.destination }) then
+            if needs[name] or switch:isRelatedToAny(self.routeLock) or switch:isRelatedToAny(self.destinationList) then
                 table.insert(self.lockSwitches.path, switch)
             elseif switch:isRelatedToAny(self.overrunLock) then
                 table.insert(self.lockSwitches.overrun, switch)
@@ -284,7 +284,7 @@ end
 function Signal:isOutside(switch)
     for _, value in ipairs(self.switches) do
         if value.switch == switch.itemName then
-            return not (switch:isRelatedToAny(self.routeLock) or switch:isRelatedToAny({ self.destination })
+            return not (switch:isRelatedToAny(self.routeLock) or switch:isRelatedToAny(self.destinationList)
                 or switch:isRelatedToAny(self.overrunLock))
         end
     end
