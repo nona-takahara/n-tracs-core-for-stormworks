@@ -401,7 +401,8 @@ test("図の範囲の切れ目は、軌道回路の終点の記号にしない",
     const { figures } = render.generateDiagram(source, signals, { config, facts });
     const ends = (id) => figures.find((f) => f.id === id).elements.filter((e) => e.type === "circuitEnd").length;
     // 終点の記号は、行き止まりの線だけに付く
-    assert.deepEqual(["NHB", "TKM", "NMC", "NHB-TKM"].map(ends), [3, 2, 2, 1]);
+    // 南江町の終端は車止めと同じ位置なので、終点の記号を描かない
+    assert.deepEqual(["NHB", "TKM", "NMC", "NHB-TKM"].map(ends), [3, 2, 0, 1]);
 });
 
 test("1本の柱に付く信号機を、書いた順の高さで描く", () => {
