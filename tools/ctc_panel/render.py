@@ -346,6 +346,19 @@ for p in kinds("platform"):     # ホームと、両端の境界の信号機の�
         together.append([(left, a, a), (right, -b, -b)])
 
 
+STOP = 6            # 行き止まりの端から車止めまで
+POST = 4            # 車止めから、先を回り込むホームの縦の部分の外側まで
+# 右端で線の先を回り込むホームが、画面に入るように、両側に箱がある線の始まりの境界を、ここより右に置かない
+limits = []
+for w in kinds("platformShape"):
+    xs = [q[0] for q in w["points"]]
+    beside = [y for x, y in w["points"] if x == min(xs)]
+    for e in kinds("circuitEnd"):
+        if e["side"] == "right" and min(xs) - 120 <= e["x"] <= max(xs) + 120 and min(beside) < e["y"] < max(beside):
+            near = max(b["x"] for b in kinds("boundary") if lane(b["y"]) == lane(e["y"]) and b["x"] < e["x"])
+            limits.append((index[round(near, 2)], WIDTH - 1 - EDGE - POST - STOP - WRAP_STUB))
+
+
 def relax(X, edges):
     """X を下限として、条件を満たすまで右へ詰め直す。矛盾すれば None"""
     order = sorted(edges, key=lambda n: n[1])
@@ -379,7 +392,7 @@ def solve(scale, tol):
         else:
             edges.append((a[1], b[1], gap))
     X = relax([MARGIN] * len(anchors), edges)
-    return (X, edges) if X and max(X) + 2 * MARGIN <= WIDTH else None
+    return (X, edges) if X and max(X) + 2 * MARGIN <= WIDTH and all(X[i] <= x for i, x in limits) else None
 
 
 # ずれの許す幅が小さい順に、幅に入るいちばん大きい縮尺を探す
@@ -446,7 +459,6 @@ def label(x, y, text):
 
 # 行き止まりの端は、実際の長さや他の線との位置合わせに引きずられず、手前の境界や転てつ器から決まった長さにする
 STUB = 24
-STOP = 6            # 行き止まりの端から車止めまで
 PLATFORM = 16
 ends = {}       # (図の x, 画素の y) → 画素の x
 for e in kinds("circuitEnd"):
@@ -725,7 +737,7 @@ for shape in kinds("platformShape"):       # 行き止まりの線を回り込�
     line = LANE_Y[row]
     outward = -1 if e["side"] == "left" else 1      # 線の端の、外側の向き
     stop = end if e.get("bare") else end + outward * STOP
-    post = sorted((stop + outward * (3 if outward < 0 else 2), stop + outward * (7 if outward < 0 else 4)))      # 車止めより外側を通る縦の部分
+    post = sorted((stop + outward * (3 if outward < 0 else 2), stop + outward * (7 if outward < 0 else POST)))      # 車止めより外側を通る縦の部分
     if e["side"] == "left":     # 北港: 端の外を回って、下の線との間に箱を置く
         under = lane(max(ys) + 33)
         top, bottom = line + 3, LANE_Y[under] - 3
@@ -797,7 +809,7 @@ def bends(candidates, top, bottom, y):
     """本線のほかに何もない列と、境界の印から離れている画素数(NEAR まで)"""
     lit = lambda x: {j for j in range(top, bottom) if image.getpixel((x, j)) != (0, 0, 0)}
     clear = lambda x, m: all(lit(x + k) == {y} for k in range(-m, RAISE // 2 + m))
-    return [(x, m) for x in candidates if whole(x, x + RAISE // 2)
+    return [(x, m) for x in candidates if whole(x - 1, x + RAISE // 2 + 1)
             for m in [next((m for m in range(NEAR, -1, -1) if clear(x, m)), None)] if m is not None]
 
 
