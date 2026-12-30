@@ -167,7 +167,7 @@ function openingTracks(signals, topology) {
 
 /** 連動駅間の図に書く駅名。信号機のある駅と、diagram.toml の [[station]] の駅 */
 function stationLabels(topology, names, stations, given) {
-    const label = (name, code) => `${name}駅${code ? `（${code}）` : ""}`;
+    const label = (name, code) => `${name}${code ? `（${code}）` : ""}`;
     const list = [...stations].filter(([code]) => !given.some((g) => g.code === code))
         .map(([code, { name }]) => ({ name: label(name, code), tracks: [...topology.nodes.keys()].filter((id) => names.stationOf(id) === code) }));
     return [...list, ...given.map((g) => ({ name: label(g.name, g.code), tracks: [g.track], platform: g.track }))];
