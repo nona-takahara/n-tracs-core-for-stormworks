@@ -360,10 +360,19 @@ const jumps = interlocked.map(([code, s]) => {
     return { code, x };
 }).sort((a, b) => a.x - b.x);
 
+// 操作盤に並べる要求は、CTC ビークルと同じ割り当てファイルの、駅ごとの操作用チャンネルから読む
+const desk = JSON.parse(read("res/ctc_layout.json")).desk_to_addon
+    .filter((c) => c.items.some((i) => i.type === "arc_request"))
+    .map(({ items }) => {
+        const ids = (type) => items.filter((i) => i.type === type).map((i) => i.id);
+        return { station: ids("arc_request")[0], levers: ids("request"), switches: ids("switch_request"), tokens: ids("token_clear") };
+    });
+
 const svg = `<svg id="map" xmlns="http://www.w3.org/2000/svg" viewBox="${view.join(" ")}" width="${view[2]}" height="${view[3]}">${layers.map((l) => l.join("\n")).join("\n")}</svg>`;
 const data = {
     view,
     jumps,
+    desk,
     graph: lines.graph,
     directions: [...facts.switches.directions.keys()],
     // 手で切り替えるときに使う、てこごとの現示の候補

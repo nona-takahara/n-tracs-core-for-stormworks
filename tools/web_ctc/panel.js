@@ -9,7 +9,11 @@
 const state = {};
 const $ = (s, from = document) => [...from.querySelectorAll(s)];
 const map = document.getElementById("map");
-const value = (key, fallback = 0) => state[key] ?? fallback;
+// 通信が切れている間は、値を持っていないのと同じに表示する(CTC ビークルと同じく、灯を消して灰色にする)
+let online = true;
+let held = true;            // この画面が操作権を持つか
+let station = DATA.desk[0].station;
+const value = (key, fallback = 0) => (online ? state[key] ?? fallback : 0);
 
 /** 分岐器のある軌道回路ごとに、点ける区切り。幹の側から、開通している向きへたどる。不明(0)なら両側をたどる */
 function lit() {
@@ -72,10 +76,80 @@ function render() {
         const k = value(`switch.${b.dataset.id}.k`);
         b.textContent = `${b.dataset.id}: ${["不明", "定位", "反位"][k]}`;
     }
+    renderDesk();
+}
+
+// ---- 操作盤。できる要求は CTC ビークルと同じ(res/ctc_layout.json の desk_to_addon) ----
+const short = (id) => id.replace(/^[A-Z]+/, "");
+const ARC_STATES = ["停止中", "制御中", "デッドロック", "要求進路の支障"];
+const byId = (id) => document.getElementById(id);
+
+function button(label, on, pressed = false) {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.disabled = !(online && held);
+    b.classList.toggle("pressed", pressed);
+    b.onclick = on;
+    return b;
+}
+
+function renderDesk() {
+    const area = DATA.desk.find((a) => a.station === station);
+    byId("control").textContent = held ? "操作権を手放す" : "操作権を取る";
+    byId("control").disabled = !online;
+    byId("link").textContent = online ? "通信断を試す" : "通信を戻す";
+    byId("status").textContent = !online ? "通信断" : held ? "操作権あり" : "操作権なし";
+    byId("areas").replaceChildren(...DATA.desk.map((a) => {
+        const b = button(a.station, () => { station = a.station; render(); }, a.station === station);
+        b.disabled = false;
+        return b;
+    }));
+    byId("levers").replaceChildren(
+        ...area.levers.map((id) => button(short(id), () => request({ [`signal.${id}.request`]: 1 }), !!value(`signal.${id}.input`))),
+        button("この駅の要求を全部取り消す", () => request({ reset: station })));
+    byId("switches").replaceChildren(...area.switches.flatMap((id) => {
+        const name = document.createElement("span");
+        name.textContent = short(id);
+        const k = value(`switch.${id}.k`);
+        return [name, button("定位", () => request({ [`switch.${id}.request_normal`]: 1 }), k === 1),
+            button("反位", () => request({ [`switch.${id}.request_reverse`]: 1 }), k === 2)];
+    }));
+    byId("switch-row").hidden = !area.switches.length;
+    const arc = value(`arc.${station}.state`);
+    const arcState = document.createElement("span");
+    arcState.textContent = online ? ARC_STATES[arc] : "不明";
+    byId("arc-controls").replaceChildren(arcState,
+        button("起動", () => request({ [`arc.${station}.request_start`]: 1 })),
+        button("停止", () => request({ [`arc.${station}.request_stop`]: 1 })),
+        ...area.tokens.map((id) => button(`${id} のトークンを外す`, () => request({ [`token.${id}.clear`]: 1 }))));
+}
+
+/**
+ * 要求を1つ出す。サーバーができたら ctc.onRequest で受け取る(キーは res/ctc_layout.json の名前。reset は駅の記号を値にする)。
+ * ない間は、画面で分かる分だけを仮に反映する。連動の判定はしないので、現示は変わらない
+ */
+function request(keys) {
+    if (!(online && held)) return;
+    byId("sent").textContent = `送った要求: ${Object.entries(keys).map(([k, v]) => `${k} = ${v}`).join(", ")}`;
+    if (ctc.onRequest) return ctc.onRequest(keys);
+    const facts = {};
+    for (const key in keys) {
+        const [kind, id, field] = key.split(".");
+        if (kind === "reset") {
+            for (const l of DATA.desk.find((a) => a.station === keys.reset).levers) {
+                facts[`signal.${l}.input`] = 0;
+                facts[`signal.${l}.aspect`] = 0;
+            }
+        } else if (kind === "signal") facts[`signal.${id}.input`] = 1;
+        else if (kind === "switch") facts[`switch.${id}.k`] = field === "request_normal" ? 1 : 2;
+        else if (kind === "arc") facts[`arc.${id}.state`] = field === "request_start" ? 1 : 0;
+    }
+    ctc.apply(facts);
 }
 
 const ctc = {
     state,
+    onRequest: null,
     apply(facts) {
         Object.assign(state, facts);
         render();
@@ -167,5 +241,11 @@ for (const id of DATA.directions) {
 }
 document.getElementById("sample").onclick = sample;
 document.getElementById("clear").onclick = ctc.reset;
+byId("control").onclick = () => { held = !held; render(); };
+byId("link").onclick = () => {
+    online = !online;
+    map.classList.toggle("offline", !online);
+    render();
+};
 zoom(0.5);
 sample();

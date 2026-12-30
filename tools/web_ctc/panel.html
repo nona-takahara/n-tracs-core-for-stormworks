@@ -13,6 +13,15 @@ h1{font-size:15px;margin:0;font-weight:600}
 .group{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 button{font:inherit;color:inherit;background:#1a1a1a;border:1px solid #555;border-radius:4px;padding:2px 9px;cursor:pointer}
 button:hover{background:#2a2a2a}
+#desk{display:grid;gap:4px;padding:6px 12px;border-bottom:1px solid #333}
+.row{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.row>b{width:4.5em;font-weight:600}
+#switches span{margin-left:8px}
+button.pressed{background:#555;border-color:#fff}
+button:disabled{color:#666;border-color:#333;cursor:default}
+button[hidden],[hidden]{display:none}
+#sent{color:#999}
+svg.offline{filter:grayscale(1) brightness(.55)}
 .legend{display:flex;flex-wrap:wrap;gap:12px;padding:6px 12px;color:#999}
 .key::before{content:"";display:inline-block;width:18px;height:4px;margin-right:5px;vertical-align:middle;background:var(--c)}
 #scroll{overflow:auto}
@@ -63,9 +72,16 @@ svg text.arcmark.s3{animation:blink 1s steps(2,start) infinite}
 <div class="group"><button id="sample">例を表示</button><button id="clear">消去</button></div>
 <div class="group" id="directions">方向</div>
 </header>
+<div id="desk">
+<div class="row"><b>操作盤</b><span id="status"></span><button id="control"></button><button id="link"></button><span id="sent"></span></div>
+<div class="row"><b>駅</b><span class="group" id="areas"></span></div>
+<div class="row"><b>てこ</b><span class="group" id="levers"></span></div>
+<div class="row" id="switch-row"><b>転てつ器</b><span class="group" id="switches"></span></div>
+<div class="row"><b>ARC</b><span class="group" id="arc-controls"></span></div>
+</div>
 <div class="legend">
 <span class="key" style="--c:#fff">空き</span><span class="key" style="--c:#fa5">鎖錠</span><span class="key" style="--c:#f05">在線</span>
-<span>線路・信号機・転てつ器名をクリックすると、仮の状態が切り替わります(Shift+クリックはてこの反位)</span>
+<span>線路・信号機・転てつ器名をクリックすると、表示の仮の状態が切り替わります(Shift+クリックはてこの反位)</span>
 </div>
 <div id="scroll">
 <!--SVG-->
