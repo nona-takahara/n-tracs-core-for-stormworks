@@ -26,7 +26,7 @@ flowchart LR
 |---|---|
 | `link.lua` | 全チャンネルの読み取り、版、`beat` を確かめ、結果を配る |
 | `screen.lua` | 画面1枚を描く。7枚とも同じ Lua で、絵のデータだけが違う |
-| `request.lua` | 押された要求を、12 tick 以上の長さにして送る |
+| `request.lua` | 押されている間だけ、要求を送る |
 
 結線(`main.sw-net`)と画面ごとのデータは、`ctc_vehicle/build.js` が作ります。チャンネルや画面が増えても、手で書き直す所はありません。
 
@@ -55,9 +55,8 @@ Lua の内部の値は、マルチプレイで同期されません。そのた�
 | `link.lua` | `age`、`last_beat`(`beat` の監視) | 正常なら6 tick 以内、`beat` が止まっていれば60 tick 以内 |
 | `screen.lua` | `values`、`online` | 毎 tick |
 | `screen.lua` | `trains`(ARC 要求の窓) | 窓の番号が一巡する144 tick |
-| `request.lua` | `left`(要求を12 tick に延ばす残り時間) | 上書きされない。操作方式が決まったら、なくすか `state_sync` に載せる |
 
-ARC の記号の点滅は、受信した窓の番号から拍子を取るので、値を持ちません。
+ARC の記号の点滅は、受信した窓の番号から拍子を取るので、値を持ちません。`request.lua` も値を持ちません。要求を12 tick 以上保つのは、プレイヤーが押し続ける操作でまかないます。
 
 ## 盤面の絵(res/ctc_panel.json)
 

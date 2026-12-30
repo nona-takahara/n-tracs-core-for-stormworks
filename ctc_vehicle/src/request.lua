@@ -3,18 +3,16 @@
 -- 出力: 数値 ch1 = Dial に載せる値
 dofile("channel")
 
-local PULSE = 12 -- 短い押下を延ばす tick 数。アドオンの読み取り周期(6 tick)の2倍
-
--- 受信した値で上書きされないタイマー。操作方式が決まったら、なくすか state_sync に載せるかを決める
-local left = {}
+-- 押下を延ばさない。アドオンが読むのは6 tick に1回なので、12 tick 以上の維持は、プレイヤーが押し続けて実現する
 
 --@storm export
 function onTick()
-    local value, ready = 0, input.getBool(32)
-    for bit = 1, 30 do
-        -- 通信が正常でない間の押下は捨てる。復旧した後に、古い要求を送らないため
-        left[bit] = ready and (input.getBool(bit) and PULSE or math.max((left[bit] or 0) - 1, 0)) or 0
-        if left[bit] > 0 then value = value | 1 << bit - 1 end
+    local value = 0
+    -- 通信が正常でない間の押下は捨てる
+    if input.getBool(32) then
+        for bit = 1, 30 do
+            if input.getBool(bit) then value = value | 1 << bit - 1 end
+        end
     end
     output.setNumber(1, encode(value))
 end

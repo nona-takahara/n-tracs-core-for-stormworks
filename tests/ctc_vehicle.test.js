@@ -185,12 +185,11 @@ test("通信が正常でなければ、灯を消して灰色にし、要求を�
     }
 });
 
-test("要求は12 tick 以上続き、離せば消える", () => {
+test("要求は、押している間だけ送る", () => {
     const send = channels({});
-    const results = simulate([{ ticks: 12, send }, { ticks: 1, send, press: { 2: [4] }, trace: true }, { ticks: 30, send, trace: true }]);
-    const on = [...results[1].dials, ...results[2].dials].map((d) => d[1]);
-    assert.strictEqual(on.filter((v) => v === 8).length, 12);
-    assert.strictEqual(on.lastIndexOf(8), 11);
+    const results = simulate([{ ticks: 12, send }, { ticks: 12, send, press: { 2: [4] }, trace: true }, { ticks: 6, send, trace: true }]);
+    assert.deepStrictEqual(results[1].dials.map((d) => d[1]), Array(12).fill(8));
+    assert.deepStrictEqual(results[2].dials.map((d) => d[1]), Array(6).fill(0));
 });
 
 test("操作権の3つの状態を見分ける", () => {
