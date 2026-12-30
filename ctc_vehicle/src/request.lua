@@ -3,9 +3,10 @@
 -- 出力: 数値 ch1 = Dial に載せる値
 dofile("channel")
 
-PULSE = 12 -- 短い押下を延ばす tick 数。アドオンの読み取り周期(6 tick)の2倍
+local PULSE = 12 -- 短い押下を延ばす tick 数。アドオンの読み取り周期(6 tick)の2倍
 
-left = {}
+-- 受信した値で上書きされないタイマー。操作方式が決まったら、なくすか state_sync に載せるかを決める
+local left = {}
 
 --@storm export
 function onTick()

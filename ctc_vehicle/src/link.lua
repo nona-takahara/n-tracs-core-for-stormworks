@@ -5,10 +5,11 @@
 dofile("channel")
 dofile("link_data") -- CHANNELS, VERSION
 
-BEAT_LIMIT = 60 -- beat がこの tick 数反転しなければ、通信断
+local BEAT_LIMIT = 60 -- beat がこの tick 数反転しなければ、通信断
 
-age = BEAT_LIMIT
-last_beat = 0
+-- どちらも beat が次に反転したとき(正常なら6 tick 以内)に決まり直す。beat が止まれば、60 tick 以内に age が上限でそろう
+local age = BEAT_LIMIT
+local last_beat = 0
 
 --@storm export
 function onTick()

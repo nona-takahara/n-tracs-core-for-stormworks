@@ -4,22 +4,22 @@
 dofile("channel")
 dofile("screen_data") -- BASE, TRACKS, LAMPS, DIRECTIONS, ARC, WINDOWS
 
-WHITE, GRAY, BLACK = { 255, 255, 255 }, { 89, 89, 89 }, { 0, 0, 0 }
-LAMP_GREEN, LAMP_ORANGE = { 0, 255, 0 }, { 255, 127, 0 }
-SIGNAL_GREEN, YELLOW, RED = { 0, 220, 110 }, { 255, 208, 0 }, { 255, 0, 70 }
-WINDOW_COLORS = { WHITE, { 0, 255, 255 }, { 255, 255, 0 } } -- 待ち、要求済み(未鎖錠)、鎖錠済み
-BLINK = 60                                                  -- 点滅の周期。半分ずつ点灯と消灯
+local WHITE, GRAY, BLACK = { 255, 255, 255 }, { 89, 89, 89 }, { 0, 0, 0 }
+local LAMP_GREEN, LAMP_ORANGE = { 0, 255, 0 }, { 255, 127, 0 }
+local SIGNAL_GREEN, YELLOW, RED = { 0, 220, 110 }, { 255, 208, 0 }, { 255, 0, 70 }
+local WINDOW_COLORS = { WHITE, { 0, 255, 255 }, { 255, 255, 0 } } -- 待ち、要求済み(未鎖錠)、鎖錠済み
 
 -- 運行番号の字体(render.py の SEGMENTS)。3x5 の画素を、左上から順に上の桁から並べた15bit
-DIGITS = { [0] = 31599, 4681, 29671, 29647, 23497, 31183, 31215, 29257, 31727, 31695 }
+local DIGITS = { [0] = 31599, 4681, 29671, 29647, 23497, 31183, 31215, 29257, 31727, 31695 }
 
-values = {} -- チャンネル番号 → 30bit の値
-online = false
-clock = 0
-trains = {} -- 窓番号 → {運行番号, 状態}
+-- tick をまたいで持つ値は、受信した値だけで一定時間内に上書きされるものに限る。Lua の内部の値は、マルチプレイで
+-- 同期されないため。values と online は毎 tick、trains は窓の番号が一巡する間(144 tick)に、すべて新しくなる
+local values = {} -- チャンネル番号 → 30bit の値
+local online = false
+local trains = {} -- 窓番号 → {運行番号, 状態}
 
 -- 矩形の並びの文字列を読む。1個が5文字で、上の桁(x + y*2)・x・y・幅・高さ。80を超える分が上の桁
-function rects(text)
+local function rects(text)
     local list = {}
     for a, b, y, w, h in text:gmatch("(.)(.)(.)(.)(.)") do
         local n = function(c) local v = c:byte() - 35 return v > 56 and v - 1 or v end
@@ -30,7 +30,7 @@ function rects(text)
 end
 
 -- 文字列のうち、絵のデータだけを読み替える
-function parse(t)
+local function parse(t)
     for k, v in pairs(t) do
         if type(v) == "string" then t[k] = rects(v) elseif type(v) == "table" then parse(v) end
     end
@@ -43,11 +43,11 @@ parse(DIRECTIONS)
 parse(ARC)
 
 -- フィールドの値。ref は チャンネル番号*256 + (開始ビット-1)*8 + 幅。0 は「そのフィールドがない」
-function field(ref)
+local function field(ref)
     return online and (values[ref >> 8] or 0) >> (ref >> 3 & 31) & (1 << (ref & 7)) - 1 or 0
 end
 
-function paint(color, list)
+local function paint(color, list)
     if not online then color = GRAY end
     screen.setColor(color[1], color[2], color[3])
     for _, r in ipairs(list) do screen.drawRectF(r[1], r[2], r[3], r[4]) end
@@ -60,7 +60,6 @@ function onTick()
         values[channel] = value
     end
     online = input.getBool(1)
-    clock = (clock + 1) % BLINK
     -- ARC要求の窓は1つずつ時分割で届くので、次に同じ番号が来るまで覚えておく
     if online then
         trains[field(WINDOW_FIELDS[1])] = { field(WINDOW_FIELDS[2]), field(WINDOW_FIELDS[3]) }
@@ -108,9 +107,11 @@ function onDraw()
         paint(field(d[3]) == d[1] and field(d[4]) == d[1] and LAMP_GREEN or GRAY, d[2])
     end
 
+    -- 点滅の拍子は、6 tick ごとに進む窓の番号から取る。36 tick ずつの点灯と消灯が、どのプレイヤーにもそろって見える
+    local blink = field(WINDOW_FIELDS[1]) // 6 % 2 == 0
     for _, a in ipairs(ARC) do
         -- {矩形, 運転中, デッドロック, 進路の支障}
-        local lit = field(a[2]) > 0 and (field(a[4]) == 0 or clock < BLINK / 2)
+        local lit = field(a[2]) > 0 and (field(a[4]) == 0 or blink)
         paint(lit and (field(a[3]) > 0 and RED or LAMP_GREEN) or GRAY, a[1])
     end
 

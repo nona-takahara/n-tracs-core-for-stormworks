@@ -151,12 +151,16 @@ test("乱数の状態を、通信仕様のとおりに描く", () => {
     console.log("矩形の描画回数(最大):", screens.map((s) => Math.max(...wants.map(([i]) => results[i].frames[s].calls))).join(" "));
 });
 
-test("ARCの記号は、進路の支障で点滅する", () => {
-    const state = { "arc.NHB.running": 1, "arc.NHB.stalled": 1 };
-    const results = simulate(Array.from({ length: 10 }, () => ({ ticks: 6, draw: true, send: channels(state) })));
+test("ARCの記号は、進路の支障で点滅し、途中から見始めても拍子がそろう", () => {
+    const at = (index) => ({ ticks: 6, draw: true, send: channels({ "arc.NHB.running": 1, "arc.NHB.stalled": 1, "arc.window.index": index }) });
     const [x, y] = panel.arc.find((a) => a.id === "NHB").runs[0];
-    assert.deepStrictEqual(results.map((r) => r.frames[Math.floor(x / 160)].pixels[y * 160 + x % 160] === GREEN),
-        [true, true, true, true, false, false, false, false, false, true]);
+    const lit = (first) => simulate(Array.from({ length: 48 - first }, (_, i) => at((first + i) % 24 + 1)))
+        .map((r) => r.frames[Math.floor(x / 160)].pixels[y * 160 + x % 160] === GREEN);
+    const whole = lit(0);
+    // 6 tick ごとに見て、点灯6回と消灯6回をくり返す
+    for (let i = 0; i + 6 < whole.length; i++) assert.notStrictEqual(whole[i], whole[i + 6]);
+    // 最初の6 tick は、beat の反転を待っていることがある
+    assert.deepStrictEqual(lit(7).slice(1), whole.slice(8));
 });
 
 test("通信が正常でなければ、灯を消して灰色にし、要求を送らない", () => {
