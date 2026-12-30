@@ -232,12 +232,12 @@ sign = true
 
 [[track_end]]
 track = "NMC1RT"
-stop = "beyond"
+stop = "at"
 sign = true
 
 [[track_end]]
 track = "NMC2RT"
-stop = "beyond"
+stop = "at"
 sign = true
 
 [[adjust]]
