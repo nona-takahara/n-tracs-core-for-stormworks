@@ -823,7 +823,7 @@ for (top, bottom, y), (first, _) in zip(halves, cuts):
         d.point((first + min(k // 2, RAISE // 2), y - k), fill=WHITE)
 
 # ---- 駅名 ----
-# 駅名は図面のもの。連動駅は信号機の中ほど、ほかの駅はホームの中ほどの上に書く
+# 駅名は図面のもので、「駅」は付けない。連動駅は信号機の中ほど、ほかの駅はホームの中ほどの上に書く
 # ARCの記号(Nonaの指定)。ARC制御中の駅だけ点け、色で状態を表す(赤はデッドロック、点滅は要求進路の支障)
 ARC_MARK = [".#..##...##", "#.#.#.#.#..", "###.##..#..", "#.#.#.#..##"]
 titles = []
@@ -836,7 +836,7 @@ for n in kinds("stationName"):
     else:
         x0, x1, left, right = min(placed, key=lambda q: abs((q[0] + q[1]) / 2 - n["x"]))
         cx = (left + right) // 2
-    text = f"{name}{'' if name.endswith('町') else '駅'} {code}"
+    text = f"{name} {code}"
     w = round(d.textlength(text, font=font))
     arc = any(q["station"] == code for q in data["windows"])       # ARCがある駅
     titles.append((cx, text, w + (len(ARC_MARK[0]) + 3 if arc else 0), arc))
