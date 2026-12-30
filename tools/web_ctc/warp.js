@@ -87,8 +87,11 @@ function warp(elements, layout) {
         else if (e.type === "platformShape") {
             // 回り込むホームは線の間にまたがるので、回り込まれる行き止まりの線の詰め方で、全部の点を直す
             const [xs, ys] = [0, 1].map((i) => e.points.map((p) => p[i]));
-            const end = elements.find((c) => c.type === "circuitEnd" && c.y > Math.min(...ys) && c.y < Math.max(...ys)
-                && c.x > Math.min(...xs) - 120 && c.x < Math.max(...xs) + 120);
+            // 終端の記号を省いた行き止まりは、車止め(trackStop)で見つける。2本を回り込むなら、下の線に合わせる
+            const ends = elements.filter((c) => (c.type === "circuitEnd" || c.type === "trackStop")
+                && c.y > Math.min(...ys) && c.y < Math.max(...ys) && c.x > Math.min(...xs) - 120 && c.x < Math.max(...xs) + 120)
+                .sort((a, b) => b.y - a.y);
+            const [end] = ends;
             const lane = end ? end.y : ys[0];
             const list = own(lane);
             // 行き止まりの先(線の詰め方の外)へ回り込む分は、図面の長さのまま足す
@@ -97,12 +100,15 @@ function warp(elements, layout) {
                 return along(x, lane) + (x > last ? (x - last) * 1.2 : x < first ? (x - first) * 1.2 : 0);
             };
             let points = e.points.map(([x, y]) => [reach(x), y * YS]);
-            if (end && end.side === "right") { // 信号機の柱にかからないよう、手前の端を下げる
-                const inner = Math.min(...points.map((p) => p[0]));
+            if (end && end.side === "right") {
+                // 信号機の柱にかからないよう手前の端を下げ、回り込む縦の部分は、どの車止めの標識よりも先に置く
+                const [inner, ...outer] = [...new Set(points.map((p) => p[0]))].sort((a, b) => a - b);
                 const posts = layout.masts.filter((m) => m.y > Math.min(...ys) - 40 && m.y < Math.max(...ys) + 40)
                     .map((m) => along(m.x, m.y)).filter((x) => x > inner - 100 && x < along(end.x, lane));
-                const limit = Math.max(inner, ...posts.map((x) => x + 20));
-                points = points.map(([x, y]) => [x === inner ? limit : x, y]);
+                const stop = Math.max(...elements.filter((c) => c.type === "trackStop" && c.side === "right" && ends.includes(c)).map((c) => along(c.x, c.y)));
+                const near = Math.max(outer[0], stop + 30);
+                const moved = new Map([[inner, Math.max(inner, ...posts.map((x) => x + 20))], [outer[0], near], [outer[1], near + 30]]);
+                points = points.map(([x, y]) => [moved.get(x) ?? x, y]);
             }
             out.points = points;
         }
