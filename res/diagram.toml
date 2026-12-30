@@ -132,7 +132,7 @@ track = "TKM_SGN3T"
 [[station]]
 name = "大熊"
 code = "SGN"
-track = "TKM_SGN1T"
+track = "SGN2LT"
 
 [[station]]
 name = "鏡が池"
@@ -183,9 +183,10 @@ crossing = "left"
 
 # 大熊
 [[platform]]
-track = "TKM_SGN1T"
-side = "above"
-opposite = "SGN_TKM4T"
+# 駅は 5k600 付近。上り線は SGN2LT、下り線は TKM_SGN1T
+track = "SGN2LT"
+side = "below"
+opposite = "TKM_SGN1T"
 crossing = "left"
 
 # 鏡が池

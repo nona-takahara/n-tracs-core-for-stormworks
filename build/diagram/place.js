@@ -106,7 +106,9 @@ function placeElements(allSignals, topology, options, markGaps = new Map()) {
         const stop = overrides.trackEnd(p.wrap);
         return { track: p.track, end: p.wrap, side, gap: (stop?.stop === "beyond" ? STOP_GAP : 0) + (stop?.sign ? STOP_CLEAR : 8) + WRAP_WIDTH + 4 };
     });
-    const needs = { nameWidth, minWidth: adjust.widthOf, trackEnd: overrides.trackEnd, ahead, marks, markGap: (m) => markGaps.get(m) ?? {}, keep };
+    // 両側に箱を置くホームは、2本の軌道回路が重なる所に、箱が入るだけの幅を空ける
+    const overlaps = equipment.platforms.filter((p) => p.opposite !== undefined && drawn(p.opposite) && drawn(p.track)).map((p) => ({ tracks: [p.track, p.opposite], gap: PLATFORM_WIDTH + 40 }));
+    const needs = { nameWidth, minWidth: adjust.widthOf, trackEnd: overrides.trackEnd, ahead, marks, markGap: (m) => markGaps.get(m) ?? {}, keep, overlaps };
     const at = tracks ? surveyedPositions(topology, needs, tracks, allSignals, findRailEnd) : schematicPositions(topology, needs);
     const inRange = Object.fromEntries(Object.entries(allSignals).filter(([, d]) => nodes.has(chainOf(d)[0])));
     const { laneOf, laneCount, main, lineOf } = assignLanes(topology, at.extent, inRange, chainOf, {
