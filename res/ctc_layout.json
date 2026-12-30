@@ -1,12 +1,14 @@
 {
   "format": "ntracs-ctc-layout/1",
-  "version": 37367,
+  "version": 26180,
   "types": {
     "version": {"fields": [["version", 16]]},
     "beat": {"fields": [["beat", 1]]},
     "control": {"fields": [["control", 1], ["control.held", 1]]},
     "arc_window": {"prefix": "arc.window", "fields": [["index", 5], ["train", 7], ["state", 2]]},
     "arc_station": {"prefix": "arc", "fields": [["running", 1], ["deadlock", 1], ["stalled", 1]]},
+    "arc_request": {"prefix": "arc", "fields": [["request_start", 1], ["request_stop", 1]]},
+    "token_clear": {"prefix": "token", "fields": [["clear", 1]]},
     "track": {"prefix": "track", "fields": [["short", 1], ["locked", 1]]},
     "track_short": {"prefix": "track", "fields": [["short", 1]]},
     "switch": {"prefix": "switch", "fields": [["k", 2]]},
@@ -234,7 +236,9 @@
     {"name": "CTC_R02", "items": [
       {"bit": 1, "type": "reset"},
       {"bit": 2, "type": "request", "id": "HLT1R"},
-      {"bit": 3, "type": "request", "id": "HLT1L"}
+      {"bit": 3, "type": "request", "id": "HLT1L"},
+      {"bit": 4, "type": "arc_request", "id": "HLT"},
+      {"bit": 6, "type": "token_clear", "id": "HLT_NHB"}
     ]},
     {"name": "CTC_R03", "items": [
       {"bit": 1, "type": "reset"},
@@ -254,7 +258,8 @@
       {"bit": 15, "type": "request", "id": "NHB14L"},
       {"bit": 16, "type": "switch_request", "id": "NHB21"},
       {"bit": 18, "type": "switch_request", "id": "NHB22"},
-      {"bit": 20, "type": "switch_request", "id": "NHB23"}
+      {"bit": 20, "type": "switch_request", "id": "NHB23"},
+      {"bit": 22, "type": "arc_request", "id": "NHB"}
     ]},
     {"name": "CTC_R04", "items": [
       {"bit": 1, "type": "reset"},
@@ -274,7 +279,8 @@
       {"bit": 15, "type": "request", "id": "TKM15L"},
       {"bit": 16, "type": "switch_request", "id": "TKM21"},
       {"bit": 18, "type": "switch_request", "id": "TKM22"},
-      {"bit": 20, "type": "switch_request", "id": "TKM23"}
+      {"bit": 20, "type": "switch_request", "id": "TKM23"},
+      {"bit": 22, "type": "arc_request", "id": "TKM"}
     ]},
     {"name": "CTC_R05", "items": [
       {"bit": 1, "type": "reset"},
@@ -292,7 +298,8 @@
       {"bit": 13, "type": "request", "id": "SNH12LZ"},
       {"bit": 14, "type": "request", "id": "SNH13L"},
       {"bit": 15, "type": "switch_request", "id": "SNH21"},
-      {"bit": 17, "type": "switch_request", "id": "SNH22"}
+      {"bit": 17, "type": "switch_request", "id": "SNH22"},
+      {"bit": 19, "type": "arc_request", "id": "SNH"}
     ]},
     {"name": "CTC_R06", "items": [
       {"bit": 1, "type": "reset"},
@@ -301,7 +308,8 @@
       {"bit": 4, "type": "request", "id": "NMC1L"},
       {"bit": 5, "type": "request", "id": "NMC2L"},
       {"bit": 6, "type": "switch_request", "id": "NMC11"},
-      {"bit": 8, "type": "switch_request", "id": "NMC12"}
+      {"bit": 8, "type": "switch_request", "id": "NMC12"},
+      {"bit": 10, "type": "arc_request", "id": "NMC"}
     ]}
   ],
   "arc_windows": [

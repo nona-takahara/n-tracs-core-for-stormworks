@@ -93,6 +93,8 @@ do
     -- 手動で 3 番に入れて北港を出ていく
     s.set(10, DOWN_THROUGH, "NHB5LT", { "HLT_NHB1T" }); s.step(3)
     s.set(10, DOWN_THROUGH, "NHB5LT"); s.step(10)
+    -- 取り消した場内を手で通ると、出発はARCが出すので、出発の区間を順に通る
+    s.set(10, DOWN_THROUGH, "NHB21T", { "NHB5LT" }); s.step(3); s.set(10, DOWN_THROUGH, "NHB22AT", { "NHB21T" }); s.step(3); s.set(10, DOWN_THROUGH, "NHB5RT", { "NHB22AT" }); s.step(3)
     s.set(10, DOWN_THROUGH, "NHB_TKM5T"); s.step(10)
     c:check("D3: 北港を通り抜けたら除外された要求は消える", s.req("NHB", 10) == nil, true)
     -- 同じ運行番号で、再び掘戸町から下りで来る
@@ -123,10 +125,10 @@ do
     s.sw.nt:get_signal("HLT1R"):setInput(true, s.sw.nt)
     s.step(5)
     c:check("D7 前提: 手動の HLT1R が鎖錠", s.locked("HLT1R"), true)
-    c:check("D7 前提: 持ち主はいない", s.owner("HLT"), nil)
+    c:check("D7 前提: 持ち主はいない", s.owner("HLT_NHB"), nil)
     s.set(10, DOWN_THROUGH, "HLT_NHB1T", { "HLT1LT" }); s.step(3)
     s.set(10, DOWN_THROUGH, "HLT_NHB1T"); s.step(1)
-    c:check("D7: 信号を越えて掘戸線に入った列車を持ち主にする", s.owner("HLT"), 10)
+    c:check("D7: 信号を越えて掘戸線に入った列車を持ち主にする", s.owner("HLT_NHB"), 10)
     c:check("D7: 北港の NHB2R を採用する", s.ever_locked("NHB2R", 10), true)
 end
 
@@ -135,7 +137,7 @@ do
     local s = new_sim()
     s.set(10, raw(10, 1, 2), "NHB13RT") -- 引き上げ線にいる、掘戸町行きの上り(入換出発)
     s.step(10)
-    c:check("D7: 始点を通らずに内方にいる列車は持ち主にしない", s.owner("HLT"), nil)
+    c:check("D7: 始点を通らずに内方にいる列車は持ち主にしない", s.owner("HLT_NHB"), nil)
 end
 
 -- D5: 予約資源を取った要求が、人の取消で除外になったら、予約資源を戻す
@@ -143,19 +145,19 @@ do
     local s = new_sim()
     s.set(10, DOWN_THROUGH, "HLT1LT")
     s.step(5)
-    c:check("D5 前提: HLT1R を採用して予約資源を取る", s.owner("HLT"), 10)
+    c:check("D5 前提: HLT1R を採用して予約資源を取る", s.owner("HLT_NHB"), 10)
     s.cancel("HLT1R")
     s.step(10)
     local r = s.req("HLT", 10)
     c:check("D5 前提: 除外", r and r.excluded, true)
-    c:check("D5: 除外になったら予約資源を戻す", s.owner("HLT"), nil)
+    c:check("D5: 除外になったら予約資源を戻す", s.owner("HLT_NHB"), nil)
 end
 
 -- D5: 正常に完了したときは予約資源を戻さない(掘戸町で取り、北港の 3 番まで持ち越す)
 do
     local s = new_sim()
     depart_horuto(s, 10, DOWN_THROUGH)
-    c:check("D5: 掘戸町の要求が済んでも予約資源は持ち越す", s.owner("HLT"), 10)
+    c:check("D5: 掘戸町の要求が済んでも予約資源は持ち越す", s.owner("HLT_NHB"), 10)
 end
 
 -- D14: 北港の下り通しの出発(NHB5R)は、HLT_NHB1T に入ってから時素(仮 30 秒)のあとに先出しする
@@ -216,10 +218,10 @@ do
     local s = new_sim()
     s.set(10, DOWN_THROUGH, "HLT1LT")
     s.step(5)
-    c:check("D2 前提: 持ち主", s.owner("HLT"), 10)
+    c:check("D2 前提: 持ち主", s.owner("HLT_NHB"), 10)
     s.remove(10)
     s.step(15)
-    c:check("D2: 持ち主が存在しなくなったら放す", s.owner("HLT"), nil)
+    c:check("D2: 持ち主が存在しなくなったら放す", s.owner("HLT_NHB"), nil)
 end
 
 -- 観測: 全軌道回路を走査せず車軸の側から引いても(Soya Bridge の arc_readings)、全走査と同じ軌道回路で列車を見つける。

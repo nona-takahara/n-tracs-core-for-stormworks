@@ -86,8 +86,7 @@ return function(sw)
             local nm = args[2]
             if sw.nt:get_signal_may_nil(nm) then
                 if type(sw.nt:get_signal(nm).setInput) == "function" then
-                    ---@diagnostic disable-next-line: param-type-mismatch
-                    sw.nt:get_signal(nm):setInput(false, sw.nt)
+                    sw:cancel_levers({ nm })
                     Announce("Singal \"" .. nm .. "\" has reset", peer_id)
                 else
                     Announce("WARNING " .. "Singal \"" .. nm .. "\" cannot reset", peer_id)
@@ -173,53 +172,88 @@ return function(sw)
         end)
     }
 
+    ---駅の状況を、1行ずつ返す
+    local function arc_station_status(arc, name, peer_id)
+        local st = arc:get_station(name)
+        local keys = {}
+        for key in pairs(st.requests) do table.insert(keys, key) end
+        table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+        local lines = {}
+        for _, key in ipairs(keys) do
+            local req = st.requests[key]
+            local text
+            if req.excluded then
+                text = "manual"
+            elseif req.adopted then
+                text = (req.adopted == "locked" and "set " or "requested ") .. req.opt.signal
+            else
+                local signals = {}
+                for _, opt in ipairs(req.seq.moves[req.idx].options) do table.insert(signals, opt.signal) end
+                text = "waiting " .. table.concat(signals, "/")
+            end
+            if req.pre then text = text .. " +" .. req.pre.opt.signal end
+            if req.skip_next then text = text .. " (next: manual)" end
+            table.insert(lines, tostring(key) .. " " .. text)
+        end
+        Announce("ARC " .. name .. " " .. (st.running and "running" or "stopped") ..
+            (#lines > 0 and (": " .. table.concat(lines, ", ")) or ""), peer_id)
+        for _, a in ipairs(st.alerts) do Announce("WARNING! deadlock " .. name .. ": " .. a, peer_id) end
+        for _, a in ipairs(st.stalled) do Announce("WARNING! not locked " .. name .. ": " .. a, peer_id) end
+        for _, a in ipairs(st.held_waits) do Announce("WARNING! waiting for manual train " .. name .. ": " .. a, peer_id) end
+    end
+
+    ---@param t table
+    local function sorted_keys(t)
+        local keys = {}
+        for k in pairs(t) do table.insert(keys, k) end
+        table.sort(keys)
+        return keys
+    end
+
     COMMANDS["arc"] = {
         admin = true,
         auth = false,
-        description = "ARC: arc <station> start|stop|list | arc <station> promote|restore|remove <train> | arc release <reservation>",
+        description = "ARC: arc | arc start|stop <station|all> | arc promote <station> <train> | arc clear <section> [force]",
         command = (function(args, is_admin, is_auth, peer_id)
             local arc = sw.arc
             if not arc then
                 Announce("ERROR! ARC is not configured", peer_id)
                 return
             end
-            if args[2] == "release" then
-                if arc.reservations[args[3]] then
-                    arc:release(args[3])
-                    Announce("ARC reservation \"" .. args[3] .. "\" released", peer_id)
-                else
-                    Announce("ERROR! reservation \"" .. tostring(args[3]) .. "\" is not found", peer_id)
-                end
-                return
-            end
-            local st = arc:get_station(args[2])
-            if not st then
-                Announce("ERROR! ARC station \"" .. tostring(args[2]) .. "\" is not found", peer_id)
-                return
-            end
-            local op, key = args[3], tonumber(args[4]) or args[4]
-            if op == "start" or op == "stop" then
-                arc:set_running(args[2], op == "start")
-                Announce("ARC " .. args[2] .. " " .. (op == "start" and "running" or "stopped"), peer_id)
-            elseif op == "list" then
+            local op, name = args[2], args[3]
+            if op == nil then
                 table.insert(DELAY_ANNOUNE, function()
-                    local lines = {}
-                    for rkey, req in pairs(st.requests) do
-                        table.insert(lines, rkey .. ":" .. req.seq.id .. "#" .. req.idx ..
-                            (req.adopted and ("/" .. req.adopted) or "") .. (req.excluded and "/excluded" or ""))
-                    end
-                    table.sort(lines)
-                    Announce(args[2] .. (st.running and "" or " (stopped)") .. " requests: " .. table.concat(lines, ", "), peer_id)
-                    for _, a in ipairs(st.alerts) do
-                        Announce("WARNING! deadlock " .. args[2] .. ": " .. a, peer_id)
-                    end
-                    for _, a in ipairs(st.stalled) do
-                        Announce("WARNING! not locked " .. args[2] .. ": " .. a, peer_id)
+                    for _, station in ipairs(sorted_keys(arc.stations)) do arc_station_status(arc, station, peer_id) end
+                    for _, token in ipairs(sorted_keys(arc.reservations)) do
+                        Announce("token " .. token .. ": " .. tostring(arc.reservations[token].owner or "free"), peer_id)
                     end
                 end)
-            elseif (op == "promote" or op == "restore" or op == "remove") and key then
-                local ok = arc[op](arc, args[2], key)
-                Announce("ARC " .. args[2] .. " " .. op .. " " .. key .. (ok and ": done" or ": request not found"), peer_id)
+            elseif (op == "start" or op == "stop") and name then
+                if name ~= "all" and not arc:get_station(name) then
+                    Announce("ERROR! ARC station \"" .. name .. "\" is not found", peer_id)
+                    return
+                end
+                for _, station in ipairs(sorted_keys(arc.stations)) do
+                    if name == "all" or name == station then sw:set_arc_running(station, op == "start") end
+                end
+                Announce("ARC " .. name .. " " .. (op == "start" and "running" or "stopped"), peer_id)
+            elseif op == "promote" and name and args[4] then
+                local key = tonumber(args[4]) or args[4]
+                if not arc:get_station(name) then
+                    Announce("ERROR! ARC station \"" .. name .. "\" is not found", peer_id)
+                    return
+                end
+                local ok = arc:promote(name, key)
+                Announce("ARC " .. name .. " promote " .. key .. (ok and ": done" or ": request not found"), peer_id)
+            elseif op == "clear" and name and (args[4] == nil or args[4] == "force") then
+                if not arc.reservations[name] then
+                    Announce("ERROR! token \"" .. name .. "\" is not found", peer_id)
+                elseif arc:release(name, args[4] == "force") then
+                    Announce("ARC token " .. name .. " cleared", peer_id)
+                else
+                    Announce("WARNING! the owner is on " .. name .. ". To clear anyway: ?nt arc clear " .. name .. " force",
+                        peer_id)
+                end
             else
                 Announce("ERROR! usage: " .. COMMANDS["arc"].description, peer_id)
             end
