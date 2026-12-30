@@ -220,6 +220,42 @@ function SoyaBridge:create_arc(config)
     self.arc = Arc.new(config, self.nt, function() return self:arc_readings(area_track) end, 60)
 end
 
+---人の操作で、てこを戻します。点いている進路は、戻す前にARCへ伝えます(ARCはその列車を手扱いにする)
+---@param names string[]
+function SoyaBridge:cancel_levers(names)
+    if self.arc then
+        local lit = {}
+        for _, name in ipairs(names) do
+            if self.nt:get_signal(name):getInput() then table.insert(lit, name) end
+        end
+        self.arc:human_cancel(lit)
+    end
+    for _, name in ipairs(names) do
+        self.nt:get_signal(name):setInput(false, self.nt)
+    end
+end
+
+---駅のARCを起動・停止します。停止はセーブデータに残し、アドオンを読み直しても停止のままにします
+---@param name string 駅
+---@param running boolean
+function SoyaBridge:set_arc_running(name, running)
+    self.arc:set_running(name, running)
+    local g = _ENV["g_savedata"]
+    if g then
+        g.arcStopped = g.arcStopped or {}
+        g.arcStopped[name] = (not running) or nil
+    end
+end
+
+---セーブデータの停止状態を戻します。g_savedata が読める onCreate で呼びます
+function SoyaBridge:restore_arc_running()
+    local g = _ENV["g_savedata"]
+    if not (self.arc and g and g.arcStopped) then return end
+    for name in pairs(g.arcStopped) do
+        if self.arc:get_station(name) then self.arc:set_running(name, false) end
+    end
+end
+
 ---N-TRACSの演算結果が確定したあと、次の演算の前に呼びます
 ---@param deltaTicks number 前回の呼び出しからの経過時間(tick)
 function SoyaBridge:arc_process(deltaTicks)

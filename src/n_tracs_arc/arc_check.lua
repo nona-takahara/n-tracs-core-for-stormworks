@@ -17,6 +17,12 @@ function M.check(config, nt)
 
     local reservations = config.reservations or {}
 
+    for name, r in pairs(reservations) do
+        for _, t in ipairs(r.section or {}) do
+            if not nt:get_track_may_nil(t) then add("reservation " .. name .. " section: track " .. tostring(t) .. " is not found") end
+        end
+    end
+
     for name, st in pairs(config.stations or {}) do
         local function fail(msg) add("[ARC:" .. name .. "] " .. msg) end
         local resources = st.resources or {}
