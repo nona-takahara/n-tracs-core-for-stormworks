@@ -72,14 +72,14 @@ N-TRACS コアのオブジェクトを Stormworks のゲーム内オブジェク
 
 ### `onTick` の 6 段階
 
-1周期は 6 tick です。車両の読取と配信は 1 tick にまとめ、ほかの処理は分けます(詳細は `docs/implementation/soya-bridge.md`)。
+1周期は 6 tick です。車両の読取と配信の tick には、ほかの処理を入れません(詳細は `docs/implementation/soya-bridge.md`)。
 
-1. Web CTC へ送り、車両の部品データとCTC卓の要求を読む
+1. 車両の部品データとCTC卓の要求を読む
 2. 車軸の探索の前半(列車の検知)
 3. 車軸の探索の後半と、Core への入力
-4. `Ntracs.process()` と踏切の処理
-5. エリアのコールバックと ARC(`before_broadcast` のあとの `sw:arc_process()`)
-6. 信号の現示を車両とCTC卓へ送り、遅延コマンドを実行する
+4. `Ntracs.process()` と踏切の処理、エリアのコールバックと ARC(`before_broadcast` のあとの `sw:arc_process()`)
+5. 信号の現示を車両とCTC卓へ送り、遅延コマンドを実行する
+6. Web CTC へ送る
 
 ## 設定ファイル
 

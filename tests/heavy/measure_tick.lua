@@ -314,7 +314,7 @@ end
 if trace_file then trace_file:close() end
 
 -- script.lua の onTick の段に合わせる
-local PHASES = { "1 Web CTC、読取、卓の要求", "2 在線検知の前半", "3 在線検知の後半と入力", "4 Core の演算", "5 コールバックと ARC", "6 配信" }
+local PHASES = { "1 読取、卓の要求", "2 在線検知の前半", "3 在線検知の後半と入力", "4 Core、コールバック、ARC", "5 車両と卓へ配信", "6 Web CTC へ送信" }
 local function stats(list)
     table.sort(list)
     local sum = 0
