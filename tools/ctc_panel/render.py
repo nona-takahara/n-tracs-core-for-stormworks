@@ -437,6 +437,7 @@ def label(x, y, text):
 
 # 行き止まりの端は、実際の長さや他の線との位置合わせに引きずられず、手前の境界や転てつ器から決まった長さにする
 STUB = 24
+STOP = 6            # 行き止まりの端から車止めまで
 PLATFORM = 16
 ends = {}       # (図の x, 画素の y) → 画素の x
 for e in kinds("circuitEnd"):
@@ -454,11 +455,11 @@ for e in kinds("circuitEnd"):
         if flat:        # ホームと、手前の境界の信号機が入る長さ
             stub = PLATFORM + 4 + max([0] + [abs(m["span"][0 if s > 0 else 1]) for m in masts
                                              if m["y"] == e["y"] and abs(m["x"] - near) < 1])
-        ends[round(e["x"], 2), py(e["y"])] = px(near) - s * stub
+        # 右端の車止めまで、画面の内側に収める
+        ends[round(e["x"], 2), py(e["y"])] = min(WIDTH - 1 - EDGE - STOP, px(near) - s * stub)
 end_x = lambda x, y: ends.get((round(x, 2), py(y)), px(x))
 
 
-STOP = 6
 for t in kinds("trackStop"):
     out_dir = -1 if t["side"] == "left" else 1
     e = min((e for e in kinds("circuitEnd") if lane(e["y"]) == lane(t["y"]) and e["side"] == t["side"]),
