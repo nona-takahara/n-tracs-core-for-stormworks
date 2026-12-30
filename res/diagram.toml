@@ -217,6 +217,7 @@ to = 0.75
 side = "above"
 wrap = "NMC1RT"
 both_sides = true
+reach = "NMC2RT"
 
 # 潮凪浜の21A号と4Lの間の踏切
 [[crossing]]

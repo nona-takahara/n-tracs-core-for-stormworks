@@ -44,14 +44,14 @@ function readEquipment(config, topology, signals) {
     };
     const lost = (ids, known) => ids.filter((id) => !known(id));
 
-    const platforms = read("platform", ["track", "from", "to_track", "to", "side", "opposite", "crossing", "wrap", "both_sides"], ["track", "side"], (e, where) => {
+    const platforms = read("platform", ["track", "from", "to_track", "to", "side", "opposite", "crossing", "wrap", "both_sides", "reach"], ["track", "side"], (e, where) => {
         // 反対側にも箱を置くホームは、位置を自動で決めるので、from と to を省ける
         if (e.opposite !== undefined) e.from ??= 0, e.to ??= 1;
         for (const k of ["from", "to"]) if (e[k] === undefined) throw new Error(`${where} に ${k} がありません`);
         text(e, "track", where), ratio(e, "from", where), ratio(e, "to", where), oneOf(e, "side", ["above", "below"], where);
         if (e.to_track !== undefined) text(e, "to_track", where);
         else if (e.from >= e.to) throw new Error(`${where} の from は to より小さくしてください`);
-        for (const k of ["opposite", "wrap"]) if (e[k] !== undefined) text(e, k, where);
+        for (const k of ["opposite", "wrap", "reach"]) if (e[k] !== undefined) text(e, k, where);
         if (e.crossing !== undefined) oneOf(e, "crossing", ["left", "right"], where);
         if (e.both_sides !== undefined && typeof e.both_sides !== "boolean") throw new Error(`${where} の both_sides は true か false で書いてください`);
         if (e.both_sides && e.wrap === undefined) throw new Error(`${where} の both_sides は、wrap と一緒に書いてください`);
@@ -59,7 +59,12 @@ function readEquipment(config, topology, signals) {
             const n = topology.nodes.get(e.wrap);
             if (n.left.size > 0 && n.right.size > 0) throw new Error(`${where} の wrap の ${e.wrap} は、行き止まりではありません`);
         }
-        return lost([e.track, e.to_track ?? e.track, e.opposite ?? e.track, e.wrap ?? e.track], tracks);
+        if (e.reach !== undefined && !e.both_sides) throw new Error(`${where} の reach は、both_sides と一緒に書いてください`);
+        if (e.reach !== undefined && tracks(e.reach)) {
+            const n = topology.nodes.get(e.reach);
+            if (n.left.size > 0 && n.right.size > 0) throw new Error(`${where} の reach の ${e.reach} は、行き止まりではありません`);
+        }
+        return lost([e.track, e.to_track ?? e.track, e.opposite ?? e.track, e.wrap ?? e.track, e.reach ?? e.track], tracks);
     });
     const numbers = read("track_number", ["track", "number"], ["track", "number"], (e, where) => {
         text(e, "track", where), text(e, "number", where);
