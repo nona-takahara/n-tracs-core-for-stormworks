@@ -32,13 +32,11 @@ test("同じ柱の信号機は1両にまとめ、てこだけのものは作ら�
     assert.throws(() => chooseTemplate(list[0], signals, { default: "main.xml" }), /templates\.mast/);
 });
 
-test("部品の名前を差し替え、元のテンプレートは変えない", () => {
-    const source = template([part("{signal2}", [1, 4, 0])]);
-    const filled = fillTemplate(source, ["NHB4R", "NHB11R"]);
-    assert.deepEqual(namesOf(filled), ["N-TRACS RESET", "NHB4R", "NHB4R_ASPECT", "NHB11R"]);
-    assert.equal(namesOf(source)[1], "{signal}");
+test("部品の名前だけを差し替え、ほかの文字は変えない", () => {
+    const source = '<o custom_name="N-TRACS RESET"/><o custom_name="{signal}_ASPECT" script="a&#10;\n"/><o custom_name="{signal2}"/> ';
+    assert.equal(fillTemplate(source, ["NHB4R", "NHB11R"]), source.replace("{signal}", "NHB4R").replace("{signal2}", "NHB11R"));
     assert.throws(() => fillTemplate(source, ["X"]), /\{signal2\}/);
-    assert.throws(() => fillTemplate(template(), ["X", "Y"]), /Y を入れる場所/);
+    assert.throws(() => fillTemplate('<o custom_name="{signal}"/>', ["X", "Y"]), /Y を入れる場所/);
 });
 
 test("中心がずれても、基準の部品がワールドで動かない", () => {
@@ -67,16 +65,19 @@ test("テンプレートの向きが変わったときは、回転も戻す", ()
     assert.throws(() => correction(before, vehicle(part("N-TRACS RESET", [0, 0, 0], "-1,0,0,0,1,0,0,0,1")), "N-TRACS RESET"), /反転/);
 });
 
-test("置いてあるビークルは同じファイル名で差し替え、ない分は追加する", () => {
+test("置いてあるビークルは同じファイル名で差し替え、ない分は追加する", async () => {
+    const { serializeVehicleXml, parseVehicleXml } = await import("@sw-file-lib/xml");
+    const parse = (xml) => parseVehicleXml(new TextEncoder().encode(xml));
+    const xml = serializeVehicleXml(template());
     const signals = { A: {}, B: {} };
     const config = { templates: { default: "t" } };
-    const templates = new Map([["t", template()]]);
+    const templates = new Map([["t", xml]]);
     const previous = new Map([
-        ["vehicle_1.xml", fillTemplate(template(), ["B"])],
+        ["vehicle_1.xml", parse(fillTemplate(xml, ["B"]))],
         ["vehicle_2.xml", vehicle(part("N-TRACS RESET", [0, 0, 0]), part("GONE", [0, 1, 0]))],
         ["vehicle_3.xml", vehicle(part("seat", [0, 0, 0]))],
     ]);
-    const { outputs, report } = generate({ signals, config, templates, previous });
+    const { outputs, report } = generate({ signals, config, templates, previous, parse });
     assert.deepEqual([...outputs.keys()], ["vehicle_1.xml", "A.xml"]);
     assert.equal(report.updated[0].instance, "B");
     assert.deepEqual(report.untouched.map((u) => u.file), ["vehicle_2.xml"]);

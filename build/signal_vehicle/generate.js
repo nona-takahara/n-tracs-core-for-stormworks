@@ -6,10 +6,12 @@ const { correction, anchorOf } = require("./placement");
 const DEFAULT_ANCHOR = "N-TRACS RESET";
 
 /**
- * @param {Map<string, object>} templates テンプレート名 → ビークル
- * @param {Map<string, object>} previous 置いてあるビークルのファイル名 → ビークル
+ * @param {Map<string, string>} templates テンプレート名 → XML
+ * @param {Map<string, object>} previous 置いてあるビークルのファイル名 → 読んだビークル
+ * @param {(xml: string) => object} parse XML を読む。読めなければ例外
+ * @returns outputs は、ファイル名 → XML
  */
-function generate({ signals, diagramConfig, config, templates, previous = new Map() }) {
+function generate({ signals, diagramConfig, config, templates, parse, previous = new Map() }) {
     const anchor = config.anchor || DEFAULT_ANCHOR;
     const instances = listInstances(signals, diagramConfig, config.exclude);
     const outputs = new Map();
@@ -19,9 +21,10 @@ function generate({ signals, diagramConfig, config, templates, previous = new Ma
         const file = chooseTemplate(instance, signals, config.templates);
         const template = templates.get(file);
         if (!template) throw new Error(`テンプレート ${file} がありません`);
-        const vehicle = fillTemplate(template, instance.signals);
+        const xml = fillTemplate(template, instance.signals);
+        const vehicle = parse(xml);
         anchorOf(vehicle, anchor);
-        return [instance, vehicle];
+        return [instance, { xml, vehicle }];
     }));
 
     for (const [file, before] of previous) {
@@ -33,15 +36,15 @@ function generate({ signals, diagramConfig, config, templates, previous = new Ma
             continue;
         }
         const after = vehicles.get(instance);
-        outputs.set(file, after);
+        outputs.set(file, after.xml);
         placed.add(instance);
-        report.updated.push({ file, instance: instance.id, correction: correction(before, after, anchor) });
+        report.updated.push({ file, instance: instance.id, correction: correction(before, after.vehicle, anchor) });
     }
-    for (const [instance, vehicle] of vehicles) {
+    for (const [instance, { xml }] of vehicles) {
         if (placed.has(instance)) continue;
         const file = `${instance.id}.xml`;
         if (previous.has(file) || outputs.has(file)) throw new Error(`${file} は別のビークルが使っています`);
-        outputs.set(file, vehicle);
+        outputs.set(file, xml);
         report.added.push({ file, instance: instance.id, signals: instance.signals });
     }
     return { outputs, report };

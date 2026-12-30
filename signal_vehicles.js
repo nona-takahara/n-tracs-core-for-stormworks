@@ -12,7 +12,7 @@ const { measureTracks } = require("./build/diagram/geometry");
 const text = { type: "string" };
 
 async function main() {
-    const { parseVehicleXml, serializeVehicleXml } = await import("@sw-file-lib/xml");
+    const { parseVehicleXml } = await import("@sw-file-lib/xml");
     const { values } = parseArgs({
         args: process.argv.slice(2).filter((a) => a !== "--"),
         options: { config: text, previous: text, segments: text, project: text, signal: text, diagram: text, out: text },
@@ -23,9 +23,12 @@ async function main() {
         const body = fs.readFileSync(file, "utf8");
         return file.endsWith(".json") ? JSON.parse(body) : toml.parse(body);
     };
-    const readVehicle = (file) => {
-        try { return parseVehicleXml(new Uint8Array(fs.readFileSync(file))); }
+    const parseVehicle = (xml) => parseVehicleXml(new TextEncoder().encode(xml));
+    const readText = (file) => {
+        const xml = fs.readFileSync(file, "utf8");
+        try { parseVehicle(xml); }
         catch (e) { throw new Error(`${file} をビークルとして読めません: ${e.message}`); }
+        return xml;
     };
 
     const configPath = path.resolve(values.config);
@@ -38,12 +41,12 @@ async function main() {
 
     const { signal, mast, kind, default: fallback } = config.templates || {};
     const files = [fallback, ...[signal, mast, kind].flatMap((t) => Object.values(t || {}))].filter(Boolean);
-    const templates = new Map(files.map((f) => [f, readVehicle(path.resolve(path.dirname(configPath), f))]));
+    const templates = new Map(files.map((f) => [f, readText(path.resolve(path.dirname(configPath), f))]));
     const previous = new Map(previousDir
-        ? fs.readdirSync(previousDir).filter((f) => /\.xml$/i.test(f) && f !== "playlist.xml").sort().map((f) => [f, readVehicle(path.join(previousDir, f))])
+        ? fs.readdirSync(previousDir).filter((f) => /\.xml$/i.test(f) && f !== "playlist.xml").sort().map((f) => [f, parseVehicle(readText(path.join(previousDir, f)))])
         : []);
 
-    const { outputs, report } = generate({ signals, diagramConfig, config, templates, previous });
+    const { outputs, report } = generate({ signals, diagramConfig, config, templates, previous, parse: parseVehicle });
 
     if (values.segments) {
         const projectPath = at(values.project, "res/soya-express.project.toml");
@@ -58,7 +61,7 @@ async function main() {
     // 前の出力を残すと、今の一覧にないビークルが混ざる
     fs.rmSync(vehicleDir, { recursive: true, force: true });
     fs.mkdirSync(vehicleDir, { recursive: true });
-    for (const [name, vehicle] of outputs) fs.writeFileSync(path.join(vehicleDir, name), serializeVehicleXml(vehicle));
+    for (const [name, xml] of outputs) fs.writeFileSync(path.join(vehicleDir, name), xml);
     fs.writeFileSync(path.join(out, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
 
     console.log(`書き出しました: ${vehicleDir}(差し替え ${report.updated.length}、追加 ${report.added.length})`);
