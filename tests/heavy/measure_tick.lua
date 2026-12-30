@@ -313,7 +313,8 @@ for tick = 1, (WARMUP + cycles) * 6 do
 end
 if trace_file then trace_file:close() end
 
-local PHASES = { "1 車両の読取と卓の要求", "2 在線検知", "3 Core の演算", "4 コールバックと ARC", "5 配信", "6 (何もしない)" }
+-- script.lua の onTick の段に合わせる
+local PHASES = { "1 Web CTC、読取、卓の要求", "2 在線検知の前半", "3 在線検知の後半と入力", "4 Core の演算", "5 コールバックと ARC", "6 配信" }
 local function stats(list)
     table.sort(list)
     local sum = 0

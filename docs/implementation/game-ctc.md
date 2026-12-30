@@ -12,7 +12,7 @@
 | `Arc:window_request()` | 窓に出す列車の選択 |
 | `tests/repro_game_ctc.lua` | `server` を差し替えた確認 |
 
-`script.lua` は、Phase 1 で要求を読み、Phase 5 で状態を送ります。
+`script.lua` は、Phase 1 で要求を読み、Phase 0 で状態を送ります。
 
 ## 仕様に書かれていない細部
 
