@@ -114,6 +114,17 @@ PR では、CI(`.github/workflows/spec.yml`)が `test:spec` と `test:requiremen
 
 時間のかかるテストは、たいてい疑い深すぎるので、`tests/heavy/` に分けて、本当に必要なときだけ実行する。外部ツールの検証を自動で実行するのは、フルテストのときと、CI だけである。`tests/heavy/sim_ats.lua` と `tests/heavy/measure_start_points.lua` は合否を出さない道具で、フルテストにも含めない。
 
+## 字数と処理時間の計測
+
+合否を出さない道具で、フルテストにも含めない。改修の前後を同じ条件で比べるために使う。先に `pnpm build` を実行する。
+
+```sh
+node tests/heavy/measure_size.js [<minify後の.lua>]          # minify 後の字数を、元のファイルごとに数える
+lua tests/heavy/measure_tick.lua [source|<.lua>] [列車の本数] [周期数] [--profile] [--trace=<出力先>]
+```
+
+`measure_tick.lua` は、列車、駅側のビークル、ゲーム内CTC卓、Web CTC を置いた場面で `onTick` を回し、tick の種類ごとの時間を出す。`server` の呼び出しはスタブなので、測るのは Lua の計算だけである。`--trace` の出力を2つのビルドで比べると、`server` へ出した呼び出しが同じかを確かめられる。場面の詳しい条件は、ファイルの先頭にある。
+
 ## 既存のテストの分け方
 
 テストは、適合検査(`test:requirements`、`test:spec`)で足りるかどうかで分ける。
