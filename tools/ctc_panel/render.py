@@ -73,6 +73,11 @@ data = json.load(open(sys.argv[1], encoding="utf-8"))
 out = sys.argv[2]
 el = data["elements"]
 kinds = lambda t: [e for e in el if e["type"] == t]
+# 軌道回路が線路の終わりまである所(diagram.toml の stop = "at")は、終点の記号を描かず、車止めだけにする。
+# 線の端としての扱いはほかの行き止まりと同じなので、bare の印を付けて加える
+for t in kinds("trackStop"):
+    if not any(e["side"] == t["side"] and e["y"] == t["y"] and abs(e["x"] - t["x"]) < 60 for e in kinds("circuitEnd")):
+        el.append({"type": "circuitEnd", "x": t["x"], "y": t["y"], "side": t["side"], "bare": True})
 
 
 def expand(name):
@@ -459,8 +464,15 @@ for e in kinds("circuitEnd"):
         if flat:        # ホームと、手前の境界の信号機が入る長さ
             stub = PLATFORM + 4 + max([0] + [abs(m["span"][0 if s > 0 else 1]) for m in masts
                                              if m["y"] == e["y"] and abs(m["x"] - near) < 1])
-        # 右端の車止めまで、画面の内側に収める
-        ends[round(e["x"], 2), py(e["y"])] = min(WIDTH - 1 - EDGE - STOP, px(near) - s * stub)
+        # 右端の車止めまで、画面の内側に収める。終点の記号がなければ、線の端が車止めになる
+        stop = 0 if e.get("bare") else STOP
+        ends[round(e["x"], 2), py(e["y"])] = min(WIDTH - 1 - EDGE - stop, px(near) - s * (stub + STOP - stop))
+for w in kinds("platformShape"):        # 1つのホームが先を回り込む線は、図面と同じく端をそろえる
+    xs, ys = [q[0] for q in w["points"]], [q[1] for q in w["points"]]
+    keys = [(round(e["x"], 2), py(e["y"])) for e in kinds("circuitEnd")
+            if e["side"] == "right" and min(xs) - 120 <= e["x_km"] <= max(xs) + 120 and min(ys) < e["y"] < max(ys)]
+    for k in keys:
+        ends[k] = min(ends[q] for q in keys)
 end_x = lambda x, y: ends.get((round(x, 2), py(y)), px(x))
 
 
@@ -468,7 +480,7 @@ for t in kinds("trackStop"):
     out_dir = -1 if t["side"] == "left" else 1
     e = min((e for e in kinds("circuitEnd") if lane(e["y"]) == lane(t["y"]) and e["side"] == t["side"]),
             key=lambda e: abs(e["x_km"] - t["x"]))
-    t["at"] = end_x(e["x"], e["y"]) + out_dir * STOP
+    t["at"] = end_x(e["x"], e["y"]) + (0 if e.get("bare") else out_dir * STOP)
     for q in [p for r in rails for p in r["points"]]:
         if lane(q["y"]) == lane(t["y"]) and abs(q["x_km"] - t["x"]) < 1:
             ends[round(q["x"], 2), py(q["y"])] = t["at"]
@@ -604,6 +616,8 @@ for b in kinds("boundary"):
                 tick = [(x - 1, y), (x, y), (x + 1, y), (x + 2, y)]
             d.point(tick, fill=WHITE)
 for e in kinds("circuitEnd"):
+    if e.get("bare"):
+        continue
     x, y, s = end_x(e["x"], e["y"]), py(e["y"]), 1 if e["side"] == "left" else -1
     d.line([(x, y - 2), (x, y + 2)], fill=WHITE)
     d.point([(x + s, y - 2), (x + s, y + 2)], fill=WHITE)
@@ -702,11 +716,16 @@ for shape in kinds("platformShape"):       # 行き止まりの線を回り込�
     points = shape["points"]
     xs, ys = [q[0] for q in points], [q[1] for q in points]
     inside = [e for e in kinds("circuitEnd") if min(xs) - 120 <= e["x_km"] <= max(xs) + 120 and min(ys) < e["y"] < max(ys)]
+    if inside[0]["side"] == "right":    # 両側に箱がある線。ほかの線は、縦の部分だけが先を回り込む
+        boxes_y = [y for x, y in points if x == min(xs)]
+        others = [e for e in inside if not min(boxes_y) < e["y"] < max(boxes_y)]
+        inside = [e for e in inside if e not in others]
     e = min(inside, key=lambda e: min(abs(e["x_km"] - min(xs)), abs(e["x_km"] - max(xs))))
     row, end = lane(e["y"]), end_x(e["x"], e["y"])
     line = LANE_Y[row]
     outward = -1 if e["side"] == "left" else 1      # 線の端の、外側の向き
-    post = sorted((end + outward * (9 if outward < 0 else 8), end + outward * (13 if outward < 0 else 10)))      # 車止めより外側を通る縦の部分
+    stop = end if e.get("bare") else end + outward * STOP
+    post = sorted((stop + outward * (3 if outward < 0 else 2), stop + outward * (7 if outward < 0 else 4)))      # 車止めより外側を通る縦の部分
     if e["side"] == "left":     # 北港: 端の外を回って、下の線との間に箱を置く
         under = lane(max(ys) + 33)
         top, bottom = line + 3, LANE_Y[under] - 3
@@ -720,7 +739,8 @@ for shape in kinds("platformShape"):       # 行き止まりの線を回り込�
         left = max(a for a, _ in sides)
         for t in (line - 7, line + 3):
             grey(left, t, post[1], t + 4)
-        grey(post[0], line - 7, post[1], line + 7)
+        tips = [LANE_Y[lane(q["y"])] for q in others]
+        grey(post[0], min([line - 7] + [y - 4 for y in tips]), post[1], max([line + 7] + [y + 4 for y in tips]))
 
 crossed = []        # 描いた踏切の列
 for c in kinds("roadCrossing"):
@@ -808,7 +828,7 @@ for (top, bottom, y), (first, _) in zip(halves, cuts):
 ARC_MARK = [".#..##...##", "#.#.#.#.#..", "###.##..#..", "#.#.#.#..##"]
 titles = []
 for n in kinds("stationName"):
-    name, code = re.match(r"(.*?)駅（(\w+)）", n["name"]).groups()
+    name, code = re.match(r"(.*?)駅?（(\w+)）", n["name"]).groups()
     xs = [px(m["x"]) for m in masts if any(a.startswith(code) and not a.startswith(code + "_")
                                            for arm in m["arms"] for a in arm["names"])]
     if xs:
