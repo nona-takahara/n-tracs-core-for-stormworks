@@ -4,7 +4,7 @@
 --   lua tests/heavy/measure_tick.lua [対象=source|<minify後の.lua>] [列車の本数=8] [測る周期数=2000] [--profile] [--trace=<出力先>]
 --     source    : script.lua をそのまま読む(--profile が使える)
 --     --profile : 関数ごとの時間の割合を出す(命令数の間隔で標本を取る。時間そのものは遅くなる)
---     --trace   : server への呼び出しを書き出す。2つのビルドで同じ結果になるかを比べるため
+--     --trace   : server への呼び出しを書き出す。2つの版で同じ結果になるかを比べるため(pairs の順をキー順に固定する)
 --
 -- 場面: 4両編成(1両あたり車軸2)の列車が、エリアの隣接関係に沿って約 80 km/h で走る。
 -- 全部の信号機・軌道回路・転てつ器のペインタブルを持つ駅側のビークル6台、ゲーム内CTC卓1台、Web CTC(応答は次の tick)。
@@ -183,6 +183,7 @@ end
 ---------------------------------------------------------------- Stormworks のスタブ
 local switch_k = {}
 local ZERO = { value = 0 }
+local K_DIALS = { [1] = { value = 1 }, [-1] = { value = -1 }, [0] = ZERO }
 local trace_buffer = {}
 local pending_http
 
@@ -202,7 +203,7 @@ local stub = {
         if d then return d, true end
         if v.station and name:sub(-1) == "K" then
             local switch = point_switch[name:sub(1, -2)]
-            if switch then return { value = switch_k[switch] or 1 }, true end
+            if switch then return K_DIALS[switch_k[switch] or 1], true end
         end
         return ZERO, false
     end,
@@ -223,6 +224,29 @@ server = setmetatable(stub, { __index = function() return function() end end })
 property = { checkbox = function(_, default) return default end }
 matrix = { position = function(m) return m[1] or 0, 0, m[2] or 0 end }
 debug.log = function() end
+
+if trace_path then
+    -- pairs の順は実行のたびに変わり、Core や ARC の結果もそれで変わることがある。比べるために、キーの順に固定する
+    local raw_next, raw_pairs = next, pairs
+    pairs = function(t)
+        local keys = {}
+        for k in raw_pairs(t) do keys[#keys + 1] = k end
+        table.sort(keys, function(a, b)
+            if type(a) == type(b) and (type(a) == "number" or type(a) == "string") then return a < b end
+            return type(a) < type(b)
+        end)
+        local i = 0
+        return function()
+            local k
+            repeat
+                i = i + 1
+                k = keys[i]
+            until k == nil or t[k] ~= nil
+            if k ~= nil then return k, t[k] end
+        end
+    end
+    next = raw_next
+end
 
 if target == "source" then
     local original = dofile
@@ -252,7 +276,7 @@ end
 local times = { {}, {}, {}, {}, {}, {} }
 local trace_file = trace_path and assert(io.open(trace_path, "w"))
 local clock = os.clock
-local allocated = 0
+local allocated, phase_kb = 0, { 0, 0, 0, 0, 0, 0 }
 
 for tick = 1, (WARMUP + cycles) * 6 do
     local phase = (tick - 1) % 6 + 1
@@ -276,10 +300,12 @@ for tick = 1, (WARMUP + cycles) * 6 do
     if profile then debug.sethook() end
     if measuring then
         times[phase][#times[phase] + 1] = (t1 - t0) * 1000
-        allocated = allocated + math.max(collectgarbage("count") - before_kb, 0)
+        local kb = math.max(collectgarbage("count") - before_kb, 0)
+        allocated = allocated + kb
+        phase_kb[phase] = phase_kb[phase] + kb
     end
     if trace_file then
-        -- pairs の順は実行ごとに変わるので、tick の中は並べ替えて比べる
+        -- tick の中の呼び出し順は問わないので、並べ替えて比べる
         table.sort(trace_buffer)
         trace_file:write(tick, "\n", table.concat(trace_buffer, "\n"), "\n")
         trace_buffer = {}
@@ -297,11 +323,12 @@ end
 
 print(string.format("対象 %s / 列車 %d本(車軸 %d) / ビークル %d台 / %d周期",
     target, trains, trains * CARS * AXLES_PER_CAR, next_vehicle, cycles))
-print("tick の種類            平均ms   99%ms  99.9%ms   最大ms")
+print("tick の種類            平均ms   99%ms  99.9%ms   最大ms  確保KB")
 local all = {}
 for i = 1, 6 do
     for _, v in ipairs(times[i]) do all[#all + 1] = v end
-    print(string.format("%-24s %7.3f %7.3f %7.3f %7.3f", PHASES[i], stats(times[i])))
+    local mean, p99, p999, max = stats(times[i])
+    print(string.format("%-24s %7.3f %7.3f %7.3f %7.3f %7.1f", PHASES[i], mean, p99, p999, max, phase_kb[i] / cycles))
 end
 print(string.format("%-24s %7.3f %7.3f %7.3f %7.3f", "全 tick", stats(all)))
 print(string.format("1周期(6 tick)あたりの確保 %.1f KB", allocated / cycles))

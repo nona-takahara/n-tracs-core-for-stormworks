@@ -54,7 +54,11 @@ end
 --- Areaの状態を初期化します。
 ---@param self Area
 function Area:initialize_for_process()
-    self.axles = {}
+    -- 毎周期の表の作り直しを避けるため、中身だけ消す
+    local axles = self.axles
+    for i = #axles, 1, -1 do
+        axles[i] = nil
+    end
 end
 
 ---探索候補を外接矩形で絞ってから、多角形の内外を判定します。
@@ -85,19 +89,14 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ---@return boolean
 function Area:pnpoly(pos)
     -- Luaは1始まりのため、Cからの移植にあたり読み替えが必要。注意
-    local vert, testx, testz, c, i = self.vertexs, pos.x, pos.z, false, 1
-    local nvert = #vert
-    local j = nvert
-    while i <= nvert do
-        if (
-            ((vert[i].z>testz) ~= (vert[j].z>testz)) and
-	        (testx < (vert[j].x-vert[i].x) * (testz-vert[i].z) / (vert[j].z-vert[i].z) + vert[i].x)
-        ) then
-            c = not c;
+    local vert, testx, testz, c = self.vertexs, pos.x, pos.z, false
+    local u = vert[#vert]
+    for i = 1, #vert do
+        local v = vert[i]
+        if (v.z > testz) ~= (u.z > testz) and testx < (u.x - v.x) * (testz - v.z) / (u.z - v.z) + v.x then
+            c = not c
         end
-        -- j = i++ //後置インクリメント
-        j = i
-        i = i + 1
+        u = v
     end
     return c
 end

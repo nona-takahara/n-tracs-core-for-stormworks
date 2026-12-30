@@ -299,6 +299,14 @@ end
 ---@param current ArcSequence|nil
 ---@return ArcSequence|nil
 local function find_sequence(station, arc, tracks, current)
+    -- ほとんどの列車は、どの駅の登録点にもいない。作業表を作る前に抜ける
+    if not current then
+        local index, any = station.registration_index, false
+        for id in pairs(tracks) do
+            if index[id] then any = true end
+        end
+        if not any then return nil end
+    end
     local candidates, seen = {}, {}
     local function add(i)
         if i and not seen[i] then
