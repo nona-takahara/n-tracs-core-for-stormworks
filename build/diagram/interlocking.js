@@ -18,7 +18,8 @@ function interlockingRows(code, signals, names, view, switches, aspectsOf) {
         ...(signals[name]?.controlled_by || []),
         ...Object.entries(signals).filter(([, d]) => (d.extra_controls || []).includes(name)).map(([n]) => n),
     ])].map((n) => control(view.short(n))).join(" ");
-    const timed = (list, time) => tracksOf(list) + (list?.length && time ? ` ((${esc(time)}秒))` : "");
+    // 区間がなく時素だけがあれば、保留鎖錠。時素だけを書く
+    const timed = (list, time) => [tracksOf(list), time ? `((${esc(time)}秒))` : ""].filter(Boolean).join(" ");
 
     const switchCells = (def) => {
         const cells = { route: [], overrun: [], other: [] };
