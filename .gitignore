@@ -26,3 +26,6 @@ area_track.json
 
 # 図面(pnpm diagram)。作り直せるので管理しない
 /dist/diagram*
+
+# CTCビークルのマイコン(pnpm ctc-vehicle)。作り直せるので管理しない
+/dist/ctc_vehicle/

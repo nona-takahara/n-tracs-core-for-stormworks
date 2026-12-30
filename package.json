@@ -15,7 +15,9 @@
     "test:minify-diff": "node tests/heavy/diff_minified.js",
     "test:spec": "node tests/spec/run.js",
     "test:requirements": "node tests/spec/run_requirements.js",
-    "test:full": "node tests/heavy/run_full.js"
+    "test:full": "node tests/heavy/run_full.js",
+    "ctc-vehicle": "node ctc_vehicle/build.js",
+    "test:ctc-vehicle": "node --test tests/ctc_vehicle.test.js"
   },
   "repository": {
     "type": "git",
@@ -31,6 +33,7 @@
     "@fontpkg/misaki-gothic": "2021.505.0",
     "dotenv": "^16.4.5",
     "storm-lua-minify": "^0.11.0",
+    "storm-microcontroller-language": "^0.10.2",
     "toml": "^5.0.1"
   }
 }

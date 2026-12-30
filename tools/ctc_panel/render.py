@@ -817,6 +817,7 @@ for n in kinds("stationName"):
     titles.append((cx, text, w + (len(ARC_MARK[0]) + 3 if arc else 0), arc))
 titles.sort()
 starts = []
+arc_marks = []      # (駅, 記号の左端の x)。lights.py が使う
 for cx, text, w, _ in titles:          # 左から順に、重ならず、画面の区切りをまたがない位置にする
     after = starts[-1] + titles[len(starts) - 1][2] + 7 if starts else 3
     spots = [x for x in range(after, width - w - 2) if whole(x - 2, x + w + 1)]
@@ -825,6 +826,7 @@ for cx, text, w, _ in titles:          # 左から順に、重ならず、画面
 for x, (_, text, w, arc) in zip(starts, titles):
     d.text((x, 1), text, font=font, fill=WHITE, anchor="la")
     if arc:
+        arc_marks.append((text.split()[-1], x + w - len(ARC_MARK[0])))
         for j, row in enumerate(ARC_MARK):
             for i, c in enumerate(row):
                 if c == "#":
@@ -859,6 +861,7 @@ ends = [lever_x[n] for n in ("HLT1R", "NHB2R")]
 middle = sum(ends) // 2
 spots = [(middle - 10 + dx, LANE_Y[1] + dy) for dy in (13, 15, 17) for dx in sorted(range(-10, 11), key=abs)]
 ax, ay = next(q for q in spots if whole(q[0], q[0] + 19) and image.crop((q[0] - 1, q[1] - 2, q[0] + 21, q[1] + 5)).getbbox() is None)
+arrow = (ax, ay)     # lights.py が使う
 for k, art in enumerate((ARROW, [row[::-1] for row in ARROW])):
     for j, row in enumerate(art):
         for i, c in enumerate(row):
@@ -894,6 +897,7 @@ def arc_window(draw, x, y, right, color, number=None):
 
 raise_at = min(c[0] for c in cuts)
 unplaced, far = [], []
+window_spots = []   # (窓番号, x, y, 右向きか)。lights.py が使う
 for w in data["windows"]:
     own = [m for m in masts for a in m["arms"] for n in a["names"] if set(expand(n)) & set(w["levers"])]
     right = own[0]["direction"] == "right"
@@ -908,6 +912,7 @@ for w in data["windows"]:
     if free[0] > 40:
         far.append(f"{w['station']} {w['label']}")
     arc_window(d, free[1], free[2], right, GRAY)
+    window_spots.append((w["index"], free[1], free[2], right))
 print("置けなかった窓:", unplaced or "なし", "/ 信号機から遠い窓:", far or "なし")
 
 os.makedirs(out, exist_ok=True)
