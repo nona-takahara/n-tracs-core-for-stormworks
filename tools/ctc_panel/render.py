@@ -99,7 +99,11 @@ for e in [p for seg in segments for p in seg] + [e for e in el if "x" in e and "
 masts = []
 for m in kinds("mast"):
     rows = []
-    for arm in sorted(m["arms"], key=lambda a: a["type"] == "shunt"):
+    # 灯と名前は、画面の上から順に並べる。柱から遠い(図面で高い)灯は、右向きなら上、左向きなら下になる
+    # (図面の高低は res/diagram.toml の shared_mast で決まる)。入換は主信号の後
+    up = 1 if m["direction"] == "right" else -1
+    m["arms"].sort(key=lambda a: (a["type"] == "shunt", -up * a["offset"] if a["type"] == "lamp" else 0))
+    for arm in m["arms"]:
         rows += [short(n) for x in arm["names"] for n in expand(x)]
     kind = symbol_of(m["arms"])
     columns = [rows[c:c + 2] for c in range(0, len(rows), 2)]
