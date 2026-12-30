@@ -181,6 +181,7 @@ function analyze({ project, signals, db, free, decel, grades = null }) {
         unguarded: [...unguarded.values()],
         approaches: [...approaches.values()],
         graded: geometry.graded,
+        speeds: plan.speeds,
         scenes: scenes.length,
         free, decel,
     };

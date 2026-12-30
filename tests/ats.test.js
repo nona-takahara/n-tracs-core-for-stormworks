@@ -5,7 +5,7 @@ const assert = require("node:assert");
 const fs = require("fs");
 const path = require("path");
 const toml = require("toml");
-const { brakingDistance, requiredDecel, entryRuns, checkRuns } = require("../build/ats/braking");
+const { brakingDistance, requiredDecel, entryRuns, checkRuns, lowerSteps } = require("../build/ats/braking");
 const { splitSend } = require("../build/ats/plan");
 const { analyze } = require("../build/ats/analyze");
 
@@ -59,6 +59,12 @@ test("距離は刻みに丸めない", () => {
     // 36 km/h: 空走 20 m + 62.5 m
     const [run] = entryRuns({ steps: [[-100.3, 0, 36, "Yh"]], grades: [], overlap: 100 }, 2, 0.8);
     assert.ok(Math.abs(run.stop - 82.5) < 1e-6, String(run.stop));
+});
+
+test("h の付く値は、h のない値に下げてまとめる", () => {
+    const speeds = { Gh: 112, G: 100, Yh: 60, Y: 50 };
+    const steps = [[-300, -200, 112, "Gh"], [-200, -100, 60, "Yh"], [-100, 0, 50, "Y"]];
+    assert.deepStrictEqual(lowerSteps(steps, speeds), [[-300, -200, 100, "G"], [-200, 0, 50, "Y"]]);
 });
 
 test("set の括弧でまとめた列は、どの sub track にも同じ値を送る", () => {

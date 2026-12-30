@@ -94,7 +94,9 @@ function readPlan(project) {
         if (!v) throw new Error(`axle ${kind} に値 '${cell}' がありません`);
         return v.map(Number);
     };
-    return { sends, lua: `return {${tables.join(",\n")}}`, values };
+    // 値の名前ごとの速度(H0)
+    const speeds = Object.fromEntries([...defs.axles.values()].flatMap((m) => [...m].map(([name, v]) => [name, Number(v[0])])));
+    return { sends, lua: `return {${tables.join(",\n")}}`, values, speeds };
 }
 
 module.exports = { readPlan, splitSend };

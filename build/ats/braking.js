@@ -117,4 +117,22 @@ function checkRuns({ steps, grades, overlap = 0, checks = [] }, free, decel) {
     return out;
 }
 
-module.exports = { checkRuns,  brakingDistance, requiredDecel, gradedDistance, entryRuns };
+/** 名前が h で終わる値を、h のない値の速度にする表 { 元の速度: 下げた速度 }。speeds は { 名前: 速度 } */
+function withoutH(speeds) {
+    return new Map(Object.entries(speeds).filter(([name]) => name.endsWith("h") && speeds[name.slice(0, -1)] !== undefined).map(([name, v]) => [v, speeds[name.slice(0, -1)]]));
+}
+
+/** 値の段 [from, to, 速度, 名前] を下げ、同じ速度が続く段はまとめる */
+function lowerSteps(steps, speeds) {
+    const table = withoutH(speeds);
+    const out = [];
+    for (const [from, to, v, name] of steps) {
+        const next = table.has(v) ? [from, to, table.get(v), name?.replace(/h$/, "")] : [from, to, v, name];
+        const last = out.at(-1);
+        if (last && last[2] === next[2]) last[1] = to;
+        else out.push(next);
+    }
+    return out;
+}
+
+module.exports = { withoutH, lowerSteps,  checkRuns,  brakingDistance, requiredDecel, gradedDistance, entryRuns };
