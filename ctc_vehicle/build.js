@@ -132,20 +132,18 @@ function portsOf(layout, screens) {
     const send = layout.desk_to_addon.map((c) => c.name);
     const stations = send.slice(1).map((name) => `${name} Request`);
     return [
-        // 数値とオンオフ: 上の4段が受信、下の2段が送信と表示灯
+        // 数値とオンオフ: 上の4段が受信、その下が送信
         ...place(receive, "number_in", 0, 5, 6, (n) => `Keypad ${n}`),
         ...place(send, "number_out", 0, 1, 6, (n) => `Dial ${n}`),
-        ...place(["Link OK", "Version Mismatch", "Control", "Control Held By Other"], "boolean_out", 0, 0, 6, (n, i) => [
-            "Receiving from the add-on, versions match", "Channel layout version differs from the add-on",
-            "This desk has control", "Another desk has control"][i]),
         // 映像と複合: 数値とは別の層なので、同じマスに重ねて置ける
         ...place(screens.map((i) => `Screen ${i + 1}`), "video_out", 0, 5, 6, (n, i) => `160x96 monitor, no. ${i + 1} from the left`),
         ...place(stations, "composite_in", 0, 3, 6, (n) => `On/Off ch n = bit n of ${n.split(" ")[0]}, while pressed`),
+        ...place(["CTC Status"], "composite_out", 0, 0, 6, () => "On/Off ch1 = link OK, ch2 = version mismatch, ch3 = this desk has control, ch4 = another desk has control"),
     ];
 }
 
 function netlist(layout, screens, ports) {
-    const type = { number_in: "in number", number_out: "out number", boolean_out: "out boolean", video_out: "out video", composite_in: "in composite" };
+    const type = { number_in: "in number", number_out: "out number", composite_out: "out composite", video_out: "out video", composite_in: "in composite" };
     const receive = layout.addon_to_desk.map((c) => c.name);
     const [common, ...stations] = layout.desk_to_addon.map((c) => c.name);
     const id = (name) => name.toLowerCase();
@@ -157,10 +155,10 @@ ${ports.map(([name, kind]) => `  port ${type[kind].split(" ")[0]} "${name}" : ${
   inst COMPOSITE_WRITE_NUMBER received (count=${receive.length}, offset=1) : ${receive.map((n, i) => `in${i + 1}="${n}"`).join(", ")} -> out=received_out
   inst LUA link (script_ref="scripts/link.lua") : composite=received_out -> composite=link_out
   inst COMPOSITE_READ_BOOLEAN link_ok (channel=1) : composite=link_out -> out=link_ok_out
-  inst COMPOSITE_READ_BOOLEAN version_mismatch (channel=2) : composite=link_out -> out="Version Mismatch"
-  inst COMPOSITE_READ_BOOLEAN control (channel=3) : composite=link_out -> out="Control"
-  inst COMPOSITE_READ_BOOLEAN control_other (channel=4) : composite=link_out -> out="Control Held By Other"
-  inst OR link_ok_lamp : a=link_ok_out -> out="Link OK"
+  inst COMPOSITE_READ_BOOLEAN version_mismatch (channel=2) : composite=link_out -> out=version_mismatch_out
+  inst COMPOSITE_READ_BOOLEAN control (channel=3) : composite=link_out -> out=control_out
+  inst COMPOSITE_READ_BOOLEAN control_other (channel=4) : composite=link_out -> out=control_other_out
+  inst COMPOSITE_WRITE_BOOLEAN status (count=4, offset=1) : in1=link_ok_out, in2=version_mismatch_out, in3=control_out, in4=control_other_out -> out="CTC Status"
 
   # --- 画面: 左から順に1枚ずつ。link の出力をそのまま読む ---
 ${screens.map((i) => `  inst LUA screen_${i + 1} (script_ref="scripts/screen_${i + 1}.lua") : composite=link_out -> video="Screen ${i + 1}"`).join("\n")}

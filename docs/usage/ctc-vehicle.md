@@ -38,8 +38,7 @@ flowchart LR
 | `CTC_R01`〜`CTC_R06` | 数値の出力 | 同じ名前の Dial |
 | `CTC_R02 Request`〜`CTC_R06 Request` | 複合の入力 | オンオフのチャンネル n が、その操作用チャンネルの bit n。押している間だけオンにする |
 | `Screen 1`〜`Screen 7` | 映像の出力 | 160x96 の画面。盤面の左から順 |
-| `Link OK`、`Version Mismatch` | オンオフの出力 | 通信正常、版の不一致 |
-| `Control`、`Control Held By Other` | オンオフの出力 | この卓が操作権を持つ、ほかの卓が持つ |
+| `CTC Status` | 複合の出力 | 状態ランプ。オンオフの ch1 = 通信正常、ch2 = 版の不一致、ch3 = この卓が操作権を持つ、ch4 = ほかの卓が操作権を持つ |
 
 `Activate CTC`、`Release CTC`、`N-TRACS RESET` のボタンは、アドオンが直接読むので、マイコンにはつなぎません。
 
