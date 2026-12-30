@@ -72,7 +72,15 @@ function WebCtc.new(sw, version, run_line)
         end
     end
     table.sort(facts, function(a, b) return a.key < b.key end)
+    for _, f in ipairs(facts) do f.head = "&" .. enc(f.key) .. "=" end
     self.facts = facts
+    self.now, self.changed, self.taken, self.parts = {}, {}, {}, {}
+    -- 変化の古い順。毎回関数を作らないように、ここで一度だけ作る
+    self.older = function(a, b)
+        local x, y = self.since[facts[a].key], self.since[facts[b].key]
+        if x ~= y then return x < y end
+        return a < b
+    end
     return self
 end
 
@@ -138,8 +146,13 @@ function WebCtc:pick(budget)
         arc_of[r[1]] = math.max(arc_of[r[1]] or 0, r[2])
     end
 
-    local facts, last, since, now, changed = self.facts, self.last, self.since, {}, {}
-    for i, f in ipairs(facts) do
+    local facts, last, since = self.facts, self.last, self.since
+    local now, changed, taken, parts = self.now, self.changed, self.taken, self.parts
+    for i = #changed, 1, -1 do changed[i] = nil end
+    for i = #parts, 1, -1 do parts[i] = nil end
+    for i = 1, #facts do
+        local f = facts[i]
+        taken[i] = false
         local v = math.floor(f.read())
         now[i] = v
         if v ~= last[f.key] then
@@ -149,15 +162,11 @@ function WebCtc:pick(budget)
             since[f.key] = nil
         end
     end
-    table.sort(changed, function(a, b)
-        local x, y = since[facts[a].key], since[facts[b].key]
-        if x ~= y then return x < y end
-        return a < b
-    end)
+    table.sort(changed, self.older)
 
-    local parts, used, taken, limit = {}, 0, {}, budget - math.floor(budget * CYCLIC_RATIO)
+    local used, limit = 0, budget - math.floor(budget * CYCLIC_RATIO)
     local function put(i)
-        local s = "&" .. enc(facts[i].key) .. "=" .. now[i]
+        local s = facts[i].head .. now[i]
         if used + #s > limit then return false end
         parts[#parts + 1] = s
         used = used + #s

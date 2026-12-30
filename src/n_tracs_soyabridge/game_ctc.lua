@@ -54,6 +54,10 @@ function GameCtc.new(sw, layout)
     self.beat = 0
     self.window = 0
     self.windows = {}
+    self.window_fields = {}
+    self.words, self.control = {}, {}
+    self.encoded, self.encoded_owner = {}, {}
+    for i = 1, #self.tx do self.encoded[i], self.encoded_owner[i] = {}, {} end
     for i, levers in ipairs(layout[4]) do
         local set = {}
         for _, lever in ipairs(levers) do set[lever] = true end
@@ -133,50 +137,60 @@ end
 ---@param pressed table<string, boolean> 前回1だったARCとトークンの要求
 function GameCtc:apply_channel(fields, value, pressed)
     local nt = self.sw.nt
-    local on, reset = {}, false
-    for i, f in ipairs(fields) do
-        on[i] = (value >> (f[3] - 1)) & 1 == 1
-        if f[1] == "reset" and on[i] then reset = true end
+    local reset = false
+    for _, f in ipairs(fields) do
+        if f[1] == "reset" and (value >> (f[3] - 1)) & 1 == 1 then reset = true end
     end
-    local switches, cancels, arc = {}, {}, {}
-    for i, f in ipairs(fields) do
+    -- 毎周期通るので、作業表は要求があるときだけ作る
+    local switches, cancels, arc
+    for _, f in ipairs(fields) do
         local kind, id = f[1], f[2]
+        local on = (value >> (f[3] - 1)) & 1 == 1
         if kind == "signal.request" then
             -- reset はその区域の全信号の要求を取り消し、同じサンプルの request より優先する
             if reset then
+                cancels = cancels or {}
                 table.insert(cancels, id)
-            elseif on[i] then
+            elseif on then
                 nt:get_signal(id):setInput(true, nt)
             end
-        elseif on[i] and (kind == "switch.request_normal" or kind == "switch.request_reverse") then
+        elseif on and (kind == "switch.request_normal" or kind == "switch.request_reverse") then
             -- 両方が1なら、両方を無視する。false は「両方」の印
             local target = kind == "switch.request_normal" and SetRoute.Normal or SetRoute.Reverse
+            switches = switches or {}
             if switches[id] == nil then switches[id] = target else switches[id] = false end
         elseif kind == "arc.request_start" or kind == "arc.request_stop" or kind == "token.clear" then
             -- 押している間は1が続くので、0から1になったときだけ反映する
-            local key = kind .. "." .. id
-            if on[i] and not pressed[key] then
+            local key = f.key
+            if not key then
+                key = kind .. "." .. id
+                f.key = key
+            end
+            if on and not pressed[key] then
                 if kind == "token.clear" then
                     -- 走行中の持ち主からは外さない(force はチャットコマンドだけ)
                     if self.sw.arc then self.sw.arc:release(id) end
                 else
                     -- 起動と停止が同時なら、両方を無視する
                     local run = kind == "arc.request_start"
+                    arc = arc or {}
                     if arc[id] == nil then arc[id] = run else arc[id] = -1 end
                 end
             end
-            pressed[key] = on[i]
+            pressed[key] = on
         end
     end
-    if #cancels > 0 then self.sw:cancel_levers(cancels) end
-    if self.sw.arc then
+    if cancels then self.sw:cancel_levers(cancels) end
+    if arc and self.sw.arc then
         for id, run in pairs(arc) do
             if run ~= -1 then self.sw:set_arc_running(id, run) end
         end
     end
     -- 転てつ機の要求はラッチしない。在線中・鎖錠中の要求は、反映するときに Core が破棄する
-    for id, target in pairs(switches) do
-        if target then self.sw:request_switch(id, target) end
+    if switches then
+        for id, target in pairs(switches) do
+            if target then self.sw:request_switch(id, target) end
+        end
     end
 end
 
@@ -263,12 +277,13 @@ function GameCtc:send()
     if next(self.desks) == nil then return end
     self.beat = 1 - self.beat
     self.window = self.window % #self.windows + 1
-    local window = { index = self.window, train = 0, state = 0 }
+    local window = self.window_fields
+    window.index, window.train, window.state = self.window, 0, 0
     if self.sw.arc then
         window.train, window.state = self.sw.arc:window_request(self.windows[self.window])
     end
 
-    local words, control = {}, {}
+    local words, control = self.words, self.control
     for i, channel in ipairs(self.tx) do
         local word = 0
         for _, f in ipairs(channel[2]) do
@@ -285,8 +300,16 @@ function GameCtc:send()
     for vehicle_id in pairs(self.desks) do
         for i, channel in ipairs(self.tx) do
             local word = words[i]
-            if control[i] and self.owner == vehicle_id then word = word | control[i] end
-            server.setVehicleKeypad(vehicle_id, channel[1], encode(word))
+            local cache = self.encoded[i]
+            if control[i] and self.owner == vehicle_id then
+                word = word | control[i]
+                cache = self.encoded_owner[i]
+            end
+            -- 値は変わらないことが多いので、前回の変換結果を使い回す
+            if cache.word ~= word then
+                cache.word, cache.value = word, encode(word)
+            end
+            server.setVehicleKeypad(vehicle_id, channel[1], cache.value)
         end
     end
 end

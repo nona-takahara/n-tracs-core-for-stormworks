@@ -60,17 +60,49 @@ function generateCtcLayout(json) {
     if (errors.length > 0) {
         throw new Error(`${SOURCE} の値が並び順と合いません。node build/generate_ctc_layout.js --fix で直せます\n` + errors.join("\n"));
     }
-    const lua = (direction) => layout[direction].map((c) =>
-        `{"${c.name}",{\n` + expand(layout.types, c).fields.map((f) =>
-            `{"${kindOf(f)}","${f.id}",${f.bit},${f.width}},`).join("\n") + "\n}},"
-    ).join("\n");
+    // 字数を抑えるため、チャンネルは「種類の番号:ID」の並びで書き出し、読み込むときに展開する
+    const typeNames = Object.keys(layout.types);
+    const types = typeNames.map((name) => {
+        const t = layout.types[name];
+        return `{${t.fields.map(([field, width]) => `"${kindOf({ type: t.prefix, field })}",${width}`).join(",")}},`;
+    }).join("\n");
+    const lua = (direction) => layout[direction].map((c) => {
+        const items = c.items.map((item) => {
+            const id = item.id || "";
+            if (/[\s:"\\]/.test(id)) throw new Error(`${SOURCE}: id に空白、コロン、引用符は使えません: '${id}'`);
+            return `${typeNames.indexOf(item.type) + 1}:${id}`;
+        });
+        return `c("${c.name}","${items.join(" ")}"),`;
+    }).join("\n");
     const windows = layout.arc_windows.map((w, i) => {
         if (w.index !== i + 1) throw new Error(`${SOURCE}: arc_windows の index は 1 からの連番にする`);
         return `{${w.levers.map((l) => `"${l}"`).join(",")}},`;
     }).join("\n");
-    return `-- ${SOURCE} から生成。編集しない\n` +
-        "-- {版, 表示用のチャンネル, 操作用のチャンネル, ARC要求の窓の対象てこ}。チャンネルは {名前, {種類, ID, 開始ビット(1始まり), 幅}の列}\n" +
-        `return {${layout.version},{\n${lua("addon_to_desk")}\n},{\n${lua("desk_to_addon")}\n},{\n${windows}\n}}\n`;
+    return `-- ${SOURCE} から生成。編集しない
+-- {版, 表示用のチャンネル, 操作用のチャンネル, ARC要求の窓の対象てこ}。チャンネルは {名前, {種類, ID, 開始ビット(1始まり), 幅}の列}
+-- T は種類ごとの {フィールドの種類, 幅, ...}
+local T={
+${types}
+}
+local function c(name,items)
+local fields,bit={},1
+for t,id in items:gmatch("(%d+):(%S*)") do
+local type=T[t+0]
+for i=1,#type,2 do
+fields[#fields+1]={type[i],id,bit,type[i+1]}
+bit=bit+type[i+1]
+end
+end
+return {name,fields}
+end
+return {${layout.version},{
+${lua("addon_to_desk")}
+},{
+${lua("desk_to_addon")}
+},{
+${windows}
+}}
+`;
 }
 
 /** bit と version を書き直す。ファイルの書式は変えない */

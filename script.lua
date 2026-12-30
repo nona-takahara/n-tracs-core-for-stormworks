@@ -100,22 +100,27 @@ function onTick()
 	-- 毎Tick実行しないとsignal_batを3に充電できない
 	sw:charge_battery(g_savedata.cheatBattery)
 
+	-- 1周期は6tick。車両の読取と配信は、それぞれほかの処理を混ぜないtickにする
 	Phase = ((Phase or 0) + 1) % 6
 	if Phase == 1 then
+		-- 読取
 		sw:get_vehicle_data(6)
 		-- ゲーム内CTCの要求は、次の Core 演算で処理する
 		sw.ctc:receive()
 	elseif Phase == 2 then
-		sw:before_process()
+		-- 在線検知の前半
+		sw:search_axles()
 	elseif Phase == 3 then
+		-- 在線検知の後半と、Core への入力
+		sw:before_process()
+	elseif Phase == 4 then
 		sw:process(6)
 		crossing(6, sw)
-	elseif Phase == 4 then
 		sw:before_broadcast(6)
 		-- ARCはN-TRACSの演算が確定したあと、次の演算の前に動く
 		sw:arc_process(6)
 	elseif Phase == 5 then
-		-- 全ての情報を配信するフェーズ
+		-- 車両とCTC卓への配信
 		SendingSign = (SendingSign or -1) * -1
 		sw:broadcast(SendingSign)
 		sw.ctc:send()
@@ -126,7 +131,8 @@ function onTick()
 				calls()
 			end
 		end
-
+	else
+		-- Web CTC への配信。在線の情報は次の読取で消すので、その前に送る
 		sw.web:tick(6)
 	end
 end

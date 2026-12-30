@@ -25,6 +25,9 @@ local Arc            = require("src.n_tracs_arc.arc")
 ---@field web WebCtc|nil
 ---@field ctc GameCtc|nil ゲーム内CTC
 ---@field switch_requests table<string, SetRoute> 次の process の直前に反映する転てつ機の要求
+---@field search_list number[] この周期に在線を検知する車両
+---@field search_from number|nil search_list の次に検知する位置。nil なら未準備
+---@field search_axle_count number search_list の車軸の合計
 local SoyaBridge     = {}
 
 ---@return SoyaBridge
@@ -38,6 +41,7 @@ function SoyaBridge.new()
     obj.vehicle_table = {}
     obj.lever_alias = {}
     obj.switch_requests = {}
+    obj.search_list = {}
 
     return obj
 end
@@ -140,15 +144,54 @@ function SoyaBridge:get_vehicle_data(dt)
         area:initialize_for_process()
     end
 
-    for _, data in pairs(self.vehicle_table) do
+    -- 在線の検知は複数の tick に分けるので、対象の車両を並べておく
+    local list, count, axles = self.search_list, 0, 0
+    for id, data in pairs(self.vehicle_table) do
         data:get_vehicle_data(dt)
+        if #data.axles > 0 then
+            count = count + 1
+            list[count] = id
+            axles = axles + #data.axles
+        end
     end
+    for i = #list, count + 1, -1 do list[i] = nil end
+    self.search_from, self.search_axle_count = 1, axles
+end
+
+---並べた車両の search_from 番目から、車軸が limit 本以上になるまで在線を検知します
+---@private
+---@param limit number
+function SoyaBridge:search_list_until(limit)
+    local list, i, done = self.search_list, self.search_from, 0
+    while i <= #list and done < limit do
+        -- 読み直した車両は新しい情報を使い、消えた車両は飛ばす
+        local v = self.vehicle_table[list[i]]
+        if v then
+            for _, a in ipairs(v.axles) do
+                a:search(self)
+            end
+            done = done + #v.axles
+        end
+        i = i + 1
+    end
+    self.search_from = i
+end
+
+---在線の検知の前半です。残りは before_process が検知します。get_vehicle_data のあとに呼びます
+function SoyaBridge:search_axles()
+    self:search_list_until(self.search_axle_count / 2)
 end
 
 function SoyaBridge:before_process()
-    for _, v in pairs(self.vehicle_table) do
-        for _, a in ipairs(v.axles) do
-            a:search(self)
+    if self.search_from then
+        self:search_list_until(math.huge)
+        self.search_from = nil
+    else
+        -- get_vehicle_data を呼ばずに使う場合(テスト)は、ここで全部を検知する
+        for _, v in pairs(self.vehicle_table) do
+            for _, a in ipairs(v.axles) do
+                a:search(self)
+            end
         end
     end
 
