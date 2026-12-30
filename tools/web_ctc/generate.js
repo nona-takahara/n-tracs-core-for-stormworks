@@ -342,7 +342,27 @@ if (layout) {
         }
     }
     for (const e of elements) if (e.type === "platform") obstacles.push([e.x0, e.y - 12, e.x1, e.y + 12]);
-    layers[2].push(...windows(layout, warped.laneY, obstacles));
+}
+addDirectionArrows();
+if (layout) layers[2].push(...windows(layout, warped.laneY, obstacles));
+
+// 方向てこの矢印。CTC ビークル版と同じ形と場所で、駅間の線の下に、左向き(上り、反位)と右向き(下り、定位)を並べる
+function addDirectionArrows() {
+    const centre = ["HLT1R", "NHB2R"].map((name) => elements.find((e) => e.type === "mast" && e.arms.some((a) => a.names.flatMap(expand).includes(name))).x);
+    const middle = (centre[0] + centre[1]) / 2;
+    const line = lines.pieces.filter((p) => p.track === "HLT_NHB1T").flatMap((p) => p.points);
+    const [w, h] = [120, 12];
+    const free = (x, y) => !obstacles.some((b) => x - 6 < b[2] && b[0] < x + w + 6 && y - 6 < b[3] && b[1] < y + h + 6);
+    // 2つのてこの中ほどで、空いている所のうち線に近いもの
+    const near = [];
+    for (let dy = 22; dy <= 118; dy += 6) for (let dx = -120; dx <= 120; dx += 6) near.push([dx, dy]);
+    const spots = near.sort((a, b) => Math.abs(a[0]) + Math.abs(a[1]) - Math.abs(b[0]) - Math.abs(b[1]))
+        .map(([dx, dy]) => [middle - w / 2 + dx, line[0][1] + dy]);
+    const [x, y] = spots.find(([x, y]) => free(x, y)) || spots[0];
+    obstacles.push([x, y, x + w, y + h]);
+    const arrow = (k, d) => `<path class="dirarrow" data-dir="${k}" d="${d}"/>`;
+    layers[2].push(arrow(2, `M${x},${y + h}h48M${x},${y + h}l${h},${-h}`), arrow(1, `M${x + 72},${y + h}h48M${x + w},${y + h}l${-h},${-h}`));
+    boundsOf.push([x, y], [x + w, y + h]);
 }
 
 const xs = boundsOf.map((p) => p[0]);

@@ -72,6 +72,9 @@ function render() {
         const s = value(`arc.${el.dataset.arcst}.state`);
         for (let i = 1; i <= 3; i++) el.classList.toggle(`s${i}`, s === i);
     }
+    for (const el of $("[data-dir]", map)) {
+        el.classList.toggle("on", DATA.directions.every((id) => value(`switch.${id}.k`) === Number(el.dataset.dir)));
+    }
     for (const b of $("#directions button")) {
         const k = value(`switch.${b.dataset.id}.k`);
         b.textContent = `${b.dataset.id}: ${["不明", "定位", "反位"][k]}`;
@@ -175,6 +178,8 @@ map.addEventListener("click", (e) => {
     } else if (d.arcst) {
         const key = `arc.${d.arcst}.state`;
         ctc.apply({ [key]: (value(key) % 3) + 1 });
+    } else if (d.dir) {
+        ctc.apply(Object.fromEntries(DATA.directions.map((id) => [`switch.${id}.k`, Number(d.dir)])));
     } else if (d.lever) {
         // まとめた名前は、1つずつ順に開通させる
         const levers = d.lever.split(" ");
