@@ -41,3 +41,5 @@ jobs:
         run: pnpm test
       - name: 図面のテスト
         run: pnpm test:diagram
+      - name: 信号ビークル生成のテスト
+        run: pnpm test:signal-vehicles

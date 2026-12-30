@@ -15,7 +15,9 @@
     "test:minify-diff": "node tests/heavy/diff_minified.js",
     "test:spec": "node tests/spec/run.js",
     "test:requirements": "node tests/spec/run_requirements.js",
-    "test:full": "node tests/heavy/run_full.js"
+    "test:full": "node tests/heavy/run_full.js",
+    "signal-vehicles": "node signal_vehicles.js",
+    "test:signal-vehicles": "node --test tests/signal_vehicle.test.js"
   },
   "repository": {
     "type": "git",
@@ -28,6 +30,7 @@
   },
   "homepage": "https://github.com/nona-takahara/n-tracs-soya-express#readme",
   "devDependencies": {
+    "@sw-file-lib/xml": "0.2.3",
     "dotenv": "^16.4.5",
     "storm-lua-minify": "^0.11.0",
     "toml": "^5.0.1"

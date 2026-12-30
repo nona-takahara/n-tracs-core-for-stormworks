@@ -36,6 +36,32 @@ function walk(line, length) {
 }
 
 /**
+ * 信号機の立つ境界。behind は列車が来る側の軌道回路、ahead はその先。
+ * 境界が求まらないときは behind が null で、自動の信号機の線路の端だけ end に入る
+ */
+function signalSite(topology, place, def) {
+    const chain = chainOf(def);
+    if (chain.length === 0) return null;
+    const right = def.direction === "right";
+    const [front, back] = right ? ["right", "left"] : ["left", "right"];
+    // 自動の信号機は受け持つ軌道回路の手前、てこのある信号機は発点の終わりに立つ
+    const candidates = def.auto ? [...topology.nodes.get(chain[0])[back]].map((b) => [b, chain[0]]) : [...new Set([chain[1], ...topology.nodes.get(chain[0])[front]])].filter(Boolean).map((a) => [chain[0], a]);
+    const pointOf = ([b, a]) => place.edges.get(right ? edgeKey(b, a) : edgeKey(a, b));
+    const [behind, ahead] = candidates.find((c) => pointOf(c)) ?? [null, null];
+    if (behind) return { behind, ahead, right, point: pointOf([behind, ahead]) };
+    const end = def.auto && place.ends.get(JSON.stringify([chain[0], back]));
+    return { behind: null, ahead: null, right, point: null, end: end || null, track: chain[0] };
+}
+
+/** 軌道回路 track の中を、境界からとなりの other の反対の向きへ進む線 */
+function linesFromBoundary(place, track, other, towardBehind, right) {
+    return [...place.routes].filter(([key]) => {
+        const [l, id, r] = JSON.parse(key);
+        return id === track && (towardBehind === right ? r : l) === other;
+    }).map(([, line]) => (towardBehind === right ? [...line].reverse() : line));
+}
+
+/**
  * @param {Map<string, number>} masts 境界から柱までの距離[m]。進行方向が正
  * @returns {{ of: (name: string) => { boundary: number|null, mast: number|null }, warnings: string[] }}
  */
@@ -44,30 +70,20 @@ function signalMileage(topology, tracks, signals, masts) {
     const warnings = [];
     const result = new Map();
     for (const [name, def] of Object.entries(signals)) {
-        const chain = chainOf(def);
-        if (chain.length === 0) continue;
-        const right = def.direction === "right";
-        const [front, back] = right ? ["right", "left"] : ["left", "right"];
-        // 自動の信号機は受け持つ軌道回路の手前、てこのある信号機は発点の終わりに立つ
-        const candidates = def.auto ? [...topology.nodes.get(chain[0])[back]].map((b) => [b, chain[0]]) : [...new Set([chain[1], ...topology.nodes.get(chain[0])[front]])].filter(Boolean).map((a) => [chain[0], a]);
-        const pointOf = ([b, a]) => place.edges.get(right ? edgeKey(b, a) : edgeKey(a, b));
-        const [behind, ahead] = candidates.find((c) => pointOf(c)) ?? [null, null];
+        const site = signalSite(topology, place, def);
+        if (!site) continue;
+        const { behind, ahead, right, point } = site;
         if (!behind) {
-            const end = def.auto && place.ends.get(JSON.stringify([chain[0], back]));
-            result.set(name, { boundary: end ? kilometerAt(tracks.get(chain[0]), end) : null, mast: null });
+            result.set(name, { boundary: site.end ? kilometerAt(tracks.get(site.track), site.end) : null, mast: null });
             continue;
         }
-        const point = pointOf([behind, ahead]);
         const boundary = kilometerAt(tracks.get(behind), point); // 列車が来る側の値を使う
         const distance = masts.get(name);
         let mast = null;
         if (distance !== undefined) {
             const [track, other] = distance < 0 ? [behind, ahead] : [ahead, behind];
             // 境界から柱のほうへ向かう線
-            const lines = [...place.routes].filter(([key]) => {
-                const [l, id, r] = JSON.parse(key);
-                return id === track && ((distance < 0) === right ? r : l) === other;
-            }).map(([, line]) => ((distance < 0) === right ? [...line].reverse() : line));
+            const lines = linesFromBoundary(place, track, other, distance < 0, right);
             const at = lines.map((line) => walk(line, Math.abs(distance))).find(Boolean);
             if (at) mast = kilometerAt(tracks.get(track), at);
             else warnings.push(`${name} の柱の位置が、となりの境界を越えているので、キロ程を求められません`);
@@ -83,4 +99,4 @@ function formatKilometer(value) {
     return `${value < 0 && m > 0 ? "-" : ""}${Math.floor(m / 1000)}k${String(m % 1000).padStart(3, "0")}`;
 }
 
-module.exports = { signalMileage, formatKilometer, kilometerAt };
+module.exports = { signalMileage, formatKilometer, kilometerAt, signalSite, linesFromBoundary, walk };
