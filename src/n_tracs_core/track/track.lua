@@ -423,10 +423,12 @@ end
 ---@param deltaTick number
 ---@param nt Ntracs
 function Track:process(deltaTick, nt)
-    for key, op in pairs(self.timerOps) do
-        self.timers[key] = (op.reset and 0 or (self.timers[key] or 0)) + (op.delta or 0)
+    if next(self.timerOps) then
+        for key, op in pairs(self.timerOps) do
+            self.timers[key] = (op.reset and 0 or (self.timers[key] or 0)) + (op.delta or 0)
+        end
+        self.timerOps = {}
     end
-    self.timerOps = {}
 
     if self.book == BookType.RouteLock then
         if (not self.short) and CheckUnlockRouteLock(self.beforeRouteLockItem, self.relatedLever, nt) then

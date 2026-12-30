@@ -2,6 +2,7 @@
 res/area_track.lua
 res/area_track_plain.lua
 res/signal.lua
+res/ctc_layout.lua
 res/build_info.lua
 
 /node_modules/
@@ -22,3 +23,6 @@ area_track.json
 
 # Web CTC のログ用サーバーの出力
 /logs/
+
+# 図面(pnpm diagram)。作り直せるので管理しない
+/dist/diagram*

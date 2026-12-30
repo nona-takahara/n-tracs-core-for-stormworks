@@ -22,6 +22,7 @@ local apply_arc = require("res.arc")
 local crossing_factory = require("res.crossing")
 local apply_command = require("src.n_tracs_soyabridge.command")
 local WebCtc = require("src.n_tracs_soyabridge.web_ctc")
+local GameCtc = require("src.n_tracs_soyabridge.game_ctc")
 
 apply_area_track(sw)
 apply_signal(sw)
@@ -32,6 +33,7 @@ apply_arc(sw)
 local crossing = crossing_factory(sw)
 local command_module = apply_command(sw)
 sw.web = WebCtc.new(sw, CTC_VERSION, command_module.run_remote)
+sw.ctc = GameCtc.new(sw, require("res.ctc_layout"))
 
 dofile("res.maplabel")
 
@@ -42,6 +44,8 @@ g_savedata = {
 	recommendedSettings = property.checkbox("Start with no wind and damage", true),
 	cheatBattery = property.checkbox("Enable cheat_battery feature", true),
 	webCtc = property.checkbox("Enable Web CTC (local HTTP server)", false),
+	-- ARCを停止している駅
+	arcStopped = {},
 }
 
 --@storm export
@@ -59,6 +63,8 @@ function onCreate(is_world_create)
 	if not g_savedata.ui_id then
 		AddMapLabels(0)
 	end
+
+	sw:restore_arc_running()
 end
 
 --@storm export
@@ -94,22 +100,30 @@ function onTick()
 	-- 毎Tick実行しないとsignal_batを3に充電できない
 	sw:charge_battery(g_savedata.cheatBattery)
 
+	-- 1周期は6tick。車両の読取と配信は、それぞれほかの処理を混ぜないtickにする
 	Phase = ((Phase or 0) + 1) % 6
 	if Phase == 1 then
+		-- 読取
 		sw:get_vehicle_data(6)
+		-- ゲーム内CTCの要求は、次の Core 演算で処理する
+		sw.ctc:receive()
 	elseif Phase == 2 then
-		sw:before_process()
+		-- 在線検知の前半
+		sw:search_axles()
 	elseif Phase == 3 then
+		-- 在線検知の後半と、Core への入力
+		sw:before_process()
+	elseif Phase == 4 then
 		sw:process(6)
 		crossing(6, sw)
-	elseif Phase == 4 then
 		sw:before_broadcast(6)
 		-- ARCはN-TRACSの演算が確定したあと、次の演算の前に動く
 		sw:arc_process(6)
 	elseif Phase == 5 then
-		-- 全ての情報を配信するフェーズ
+		-- 車両とCTC卓への配信
 		SendingSign = (SendingSign or -1) * -1
 		sw:broadcast(SendingSign)
+		sw.ctc:send()
 
 		while #command_module.DELAY_ANNOUNE > 0 do
 			local calls = table.remove(command_module.DELAY_ANNOUNE, 1)
@@ -117,7 +131,8 @@ function onTick()
 				calls()
 			end
 		end
-
+	else
+		-- Web CTC への配信。在線の情報は次の読取で消すので、その前に送る
 		sw.web:tick(6)
 	end
 end
@@ -164,7 +179,5 @@ function onButtonPress(vehicle_id, peer_id, button_name)
 		sw:load_vehicle(vehicle_id)
 	end
 
-	--if button_name == "Activate CTC" then
-	--	CTC = vehicle_id
-	--end
+	sw.ctc:on_button(vehicle_id, button_name)
 end

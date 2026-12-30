@@ -23,7 +23,11 @@ local Arc            = require("src.n_tracs_arc.arc")
 ---@field arc Arc|nil
 ---@field arc_values table<string, number>|nil 採用されている「動き」の信号機ごとのARC指令値(Phase 4で更新)
 ---@field web WebCtc|nil
+---@field ctc GameCtc|nil ゲーム内CTC
 ---@field switch_requests table<string, SetRoute> 次の process の直前に反映する転てつ機の要求
+---@field search_list number[] この周期に在線を検知する車両
+---@field search_from number|nil search_list の次に検知する位置。nil なら未準備
+---@field search_axle_count number search_list の車軸の合計
 local SoyaBridge     = {}
 
 ---@return SoyaBridge
@@ -37,6 +41,7 @@ function SoyaBridge.new()
     obj.vehicle_table = {}
     obj.lever_alias = {}
     obj.switch_requests = {}
+    obj.search_list = {}
 
     return obj
 end
@@ -144,15 +149,54 @@ function SoyaBridge:get_vehicle_data(dt)
         area:initialize_for_process()
     end
 
-    for _, data in pairs(self.vehicle_table) do
+    -- 在線の検知は複数の tick に分けるので、対象の車両を並べておく
+    local list, count, axles = self.search_list, 0, 0
+    for id, data in pairs(self.vehicle_table) do
         data:get_vehicle_data(dt)
+        if #data.axles > 0 then
+            count = count + 1
+            list[count] = id
+            axles = axles + #data.axles
+        end
     end
+    for i = #list, count + 1, -1 do list[i] = nil end
+    self.search_from, self.search_axle_count = 1, axles
+end
+
+---並べた車両の search_from 番目から、車軸が limit 本以上になるまで在線を検知します
+---@private
+---@param limit number
+function SoyaBridge:search_list_until(limit)
+    local list, i, done = self.search_list, self.search_from, 0
+    while i <= #list and done < limit do
+        -- 読み直した車両は新しい情報を使い、消えた車両は飛ばす
+        local v = self.vehicle_table[list[i]]
+        if v then
+            for _, a in ipairs(v.axles) do
+                a:search(self)
+            end
+            done = done + #v.axles
+        end
+        i = i + 1
+    end
+    self.search_from = i
+end
+
+---在線の検知の前半です。残りは before_process が検知します。get_vehicle_data のあとに呼びます
+function SoyaBridge:search_axles()
+    self:search_list_until(self.search_axle_count / 2)
 end
 
 function SoyaBridge:before_process()
-    for _, v in pairs(self.vehicle_table) do
-        for _, a in ipairs(v.axles) do
-            a:search(self)
+    if self.search_from then
+        self:search_list_until(math.huge)
+        self.search_from = nil
+    else
+        -- get_vehicle_data を呼ばずに使う場合(テスト)は、ここで全部を検知する
+        for _, v in pairs(self.vehicle_table) do
+            for _, a in ipairs(v.axles) do
+                a:search(self)
+            end
         end
     end
 
@@ -226,6 +270,42 @@ function SoyaBridge:create_arc(config)
     self.arc = Arc.new(config, self.nt, function() return self:arc_readings(area_track) end, 60)
 end
 
+---人の操作で、てこを戻します。点いている進路は、戻す前にARCへ伝えます(ARCはその列車を手扱いにする)
+---@param names string[]
+function SoyaBridge:cancel_levers(names)
+    if self.arc then
+        local lit = {}
+        for _, name in ipairs(names) do
+            if self.nt:get_signal(name):getInput() then table.insert(lit, name) end
+        end
+        self.arc:human_cancel(lit)
+    end
+    for _, name in ipairs(names) do
+        self.nt:get_signal(name):setInput(false, self.nt)
+    end
+end
+
+---駅のARCを起動・停止します。停止はセーブデータに残し、アドオンを読み直しても停止のままにします
+---@param name string 駅
+---@param running boolean
+function SoyaBridge:set_arc_running(name, running)
+    self.arc:set_running(name, running)
+    local g = _ENV["g_savedata"]
+    if g then
+        g.arcStopped = g.arcStopped or {}
+        g.arcStopped[name] = (not running) or nil
+    end
+end
+
+---セーブデータの停止状態を戻します。g_savedata が読める onCreate で呼びます
+function SoyaBridge:restore_arc_running()
+    local g = _ENV["g_savedata"]
+    if not (self.arc and g and g.arcStopped) then return end
+    for name in pairs(g.arcStopped) do
+        if self.arc:get_station(name) then self.arc:set_running(name, false) end
+    end
+end
+
 ---N-TRACSの演算結果が確定したあと、次の演算の前に呼びます
 ---@param deltaTicks number 前回の呼び出しからの経過時間(tick)
 function SoyaBridge:arc_process(deltaTicks)
@@ -252,12 +332,16 @@ end
 
 ---@param vehicle_id number
 function SoyaBridge:load_vehicle(vehicle_id)
-    self.vehicle_table[vehicle_id] = VehicleInfo.new(vehicle_id, self)
+    local info = VehicleInfo.new(vehicle_id, self)
+    self.vehicle_table[vehicle_id] = info
+    -- 部品を取得できなかったとき(info が nil)は、卓の扱いを変えない
+    if self.ctc and info then self.ctc:load_vehicle(vehicle_id, info.is_desk) end
 end
 
 ---@param vehicle_id number
 function SoyaBridge:despawn_vehicle(vehicle_id)
     self.vehicle_table[vehicle_id] = nil
+    if self.ctc then self.ctc:despawn_vehicle(vehicle_id) end
 end
 
 ---@param isCheatBattery boolean

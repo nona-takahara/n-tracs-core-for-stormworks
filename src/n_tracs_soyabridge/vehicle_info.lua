@@ -8,6 +8,7 @@ local SetRoute     = require("src.n_tracs_core.switch.set_route")
 ---@field tracks string[]
 ---@field points PointSetter[]
 ---@field arc_send boolean
+---@field is_desk boolean ゲーム内CTC卓か
 ---@field arc_levers string[] 採用されている「動き」の指令値(列選)を受け取る信号機
 ---@field alias string[]
 local VehicleInfo  = {}
@@ -51,8 +52,14 @@ function VehicleInfo.new(vehicle_id, sw)
     obj.arc_send = false
     obj.arc_levers = {}
     obj.alias = {}
+    obj.is_desk = false
 
     for _, button in ipairs(vdata.components.buttons) do
+        -- ゲーム内CTC卓は、起動ボタンがあれば卓とみなす
+        if button.name == "Activate CTC" then
+            obj.is_desk = true
+        end
+
         if button.name == "N-TRACS RESET" then
             f = true
         end
@@ -66,6 +73,10 @@ function VehicleInfo.new(vehicle_id, sw)
             end
         end
     end
+    -- 部品の名前は毎周期使うので、読み込むときに一度だけ組み立てる
+    obj.alias_keys = {}
+    for i, alias in ipairs(obj.alias) do obj.alias_keys[i] = alias .. "_ASPECT" end
+    obj.signal_keys, obj.arc_lever_keys, obj.track_keys, obj.point_keys = {}, {}, {}, {}
     if not f then return obj end
 
     for _, sign in ipairs(vdata.components.signs) do
@@ -97,54 +108,64 @@ function VehicleInfo.new(vehicle_id, sw)
             end
         end
     end
+    for i, name in ipairs(obj.signals) do obj.signal_keys[i] = name .. "_ASPECT" end
+    for i, name in ipairs(obj.arc_levers) do obj.arc_lever_keys[i] = name .. "_ARC" end
+    for i, name in ipairs(obj.tracks) do
+        obj.track_keys[i] = { name .. "R", name .. "_ARC_L", name .. "_ARC_R" }
+    end
+    for i, point in ipairs(obj.points) do
+        obj.point_keys[i] = { point.pointName .. "K", point.switchName .. "W" }
+    end
     return obj
 end
 
 ---@param sign number
 ---@param sw SoyaBridge
 function VehicleInfo:send(sign, sw)
-    for _, lever in ipairs(self.signals) do
+    for i, lever in ipairs(self.signals) do
         local sending = sw.nt:get_signal(lever).aspect
-        server.setVehicleKeypad(self.vehicle_id, lever .. "_ASPECT", sending * sign)
+        server.setVehicleKeypad(self.vehicle_id, self.signal_keys[i], sending * sign)
     end
 
-    for _, lever in ipairs(self.arc_levers) do
+    for i, lever in ipairs(self.arc_levers) do
         local sending = sw.arc_values and sw.arc_values[lever] or 0
-        server.setVehicleKeypad(self.vehicle_id, lever .. "_ARC", sending * sign)
+        server.setVehicleKeypad(self.vehicle_id, self.arc_lever_keys[i], sending * sign)
     end
 
-    for _, alias in ipairs(self.alias) do
+    for i, alias in ipairs(self.alias) do
         local sending = sw.nt:get_signal(sw.lever_alias[alias]).aspect
-        server.setVehicleKeypad(self.vehicle_id, alias .. "_ASPECT", sending * sign)
+        server.setVehicleKeypad(self.vehicle_id, self.alias_keys[i], sending * sign)
     end
 
-    for _, track in ipairs(self.tracks) do
+    for t, track in ipairs(self.tracks) do
+        local keys = self.track_keys[t]
         local sending = 1 - (sw.nt:get_track(track):is_short() and 1 or 0)
-        server.setVehicleKeypad(self.vehicle_id, track .. "R", sending * sign)
+        server.setVehicleKeypad(self.vehicle_id, keys[1], sending * sign)
         if self.arc_send then
             local right_arc = nil
             for _, area in ipairs(sw.track_bridge[track].area_ids) do
                 -- NOTE: このnilチェック(sw.areas[area])は本来不要
                 if sw.areas[area] and #sw.areas[area].axles > 0 then
                     if right_arc == nil then
-                        server.setVehicleKeypad(self.vehicle_id, track .. "_ARC_L",
+                        server.setVehicleKeypad(self.vehicle_id, keys[2],
                             sw.areas[area].axles[1].arc * sign)
                     end
                     right_arc = sw.areas[area].axles[#sw.areas[area].axles].arc
                 end
             end
             if right_arc ~= nil then
-                server.setVehicleKeypad(self.vehicle_id, track .. "_ARC_R", right_arc * sign)
+                server.setVehicleKeypad(self.vehicle_id, keys[3], right_arc * sign)
             else
-                server.setVehicleKeypad(self.vehicle_id, track .. "_ARC_L", 0)
-                server.setVehicleKeypad(self.vehicle_id, track .. "_ARC_R", 0)
+                server.setVehicleKeypad(self.vehicle_id, keys[2], 0)
+                server.setVehicleKeypad(self.vehicle_id, keys[3], 0)
             end
         end
     end
 
-    for _, point in ipairs(self.points) do
-        if sw.nt:get_switch(point.switchName).W ~= SetRoute.Indefinite then
-            server.setVehicleKeypad(self.vehicle_id, point.switchName .. "W", sw.nt:get_switch(point.switchName).W)
+    for i, point in ipairs(self.points) do
+        local W = sw.nt:get_switch(point.switchName).W
+        if W ~= SetRoute.Indefinite then
+            server.setVehicleKeypad(self.vehicle_id, self.point_keys[i][2], W)
         end
     end
 
@@ -161,8 +182,8 @@ function VehicleInfo:get_vehicle_data(dt)
     end
 
     if self.points then
-        for _, setter in ipairs(self.points) do
-            local dial, ss = server.getVehicleDial(self.vehicle_id, setter.pointName .. "K")
+        for i, setter in ipairs(self.points) do
+            local dial, ss = server.getVehicleDial(self.vehicle_id, self.point_keys[i][1])
             if ss then
                 setter.set(dial.value)
                 --else

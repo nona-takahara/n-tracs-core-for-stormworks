@@ -24,6 +24,8 @@ Core・Soya Bridge・ARCの内部処理、ジェネレータ、実行環境と�
 | [Core の規則の一覧](implementation/CoreModel.tla) | 今の実装の動きを写した規則。残す・削る・変えるの判断に使う |
 | [Core の検証指針](implementation/verification-policy.md) | 要求・モデル・Lua の検査方法、モデルの境界、文書の破棄 |
 | [Soya Bridge](implementation/soya-bridge.md) | ゲーム内の設備とCoreの接続、現在のアドオンの実行周期 |
+| [ゲーム内CTC](implementation/game-ctc.md) | ゲーム内CTC卓との送受信のアドオン側 |
+| [ゲーム内CTCの割り当て](usage/ctc-layout.md) | `res/ctc_layout.json` の書式 |
 | [ARCの実装](implementation/arc.md) | 観測・候補検索、要求と採用、資源・警報・指令値の送信処理 |
 | [ARCの検査](implementation/arc-check.md) | ビルド時の設定検査、回帰テスト、運転シミュレーションと計測 |
 | [Areaの送信ルール](implementation/area-send-rules.md) | 送信条件の生成、空Areaの処理、照査点の監視 |
@@ -40,6 +42,7 @@ Core・Soya Bridge・ARCの内部処理、ジェネレータ、実行環境と�
 | [Areaと軌道回路](usage/area-track.md) | `res/area_track.json` の編集と自動生成されるLuaの扱い |
 | [信号・てこ](usage/signal-toml.md) | `res/signal.toml`、総括制御、現示コールバック |
 | [転てつ器](usage/switch-lua.md) | `res/switch.lua`、関連軌道回路、現場扱いの設定 |
+| [図面の生成](usage/diagram.md) | `pnpm diagram` で `res/signal.toml` から、駅ごとの配線図と連動表、連動駅の間の配線図を作る方法 |
 | [エイリアス](usage/aliases-lua.md) | `res/signal_alias.lua`、Add-on Luaの外部から参照する名前 |
 
 自動生成される `res/area_track.lua` と `res/signal.lua` は直接編集しません。設定の変更で内部の判定条件や検査方法を確認する必要がある場合は、実装・検査の文書を参照してください。

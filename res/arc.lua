@@ -94,7 +94,7 @@ return function(sw)
                 move(2, "HLT1L", { "HLT1LT" }, { dest = "P1" }),
             }),
             seq("down_depart", { "HLT1LT" }, down_through, {
-                move(3, "HLT1R", { "HLT_NHB1T" }, { from = "P1", reserve = { name = "HLT", mode = "take" } }),
+                move(3, "HLT1R", { "HLT_NHB1T" }, { from = "P1", reserve = { name = "HLT_NHB", mode = "take" } }),
             }),
         },
     }
@@ -122,17 +122,17 @@ return function(sw)
         ),
         sequences = {
             seq("down_through", { "HLT_NHB1T" }, down_through, {
-                move(1, "NHB2R", { "NHB5LT" }, { start_point = "HLT_NHB1T", dest = "P3", reserve = { name = "HLT", mode = "hold" } }),
+                move(1, "NHB2R", { "NHB5LT" }, { start_point = "HLT_NHB1T", dest = "P3", reserve = { name = "HLT_NHB", mode = "hold" } }),
                 move(1, "NHB5R", { "NHB21T" }, { start_point = "HLT_NHB1T", start_delay = DELAY_NHB_DOWN_DEPART, uses = { "SINGLE" } }),
             }),
             seq("up_through", { "TKM_NHB3T", "TKM_NHB2T", "TKM_NHB1T" }, up_through, {
                 -- 掘戸町のホーム(HLT_P1)に列車がいるときは予約資源を取らない。取ると、その列車は予約資源を待ち、
                 -- 上り列車は掘戸町のホームを待って、互いに動けなくなる(route_lock にはない、デッドロックを避けるための例外)
-                move(1, "NHB5L", { "NHB13RT" }, { start_point = "TKM_NHB3T", uses = { "UPMAIN", "SINGLE", "XOVER", "HLT_P1" }, dest = "P3", reserve = { name = "HLT", mode = "take" } }),
-                move(1, "NHB2L", { "HLT_NHB1T" }, { start_point = "TKM_NHB1T", uses = { "HLT" }, dest = "HLT_P1", reserve = { name = "HLT", mode = "hold" } }),
+                move(1, "NHB5L", { "NHB13RT" }, { start_point = "TKM_NHB3T", uses = { "UPMAIN", "SINGLE", "XOVER", "HLT_P1" }, dest = "P3", reserve = { name = "HLT_NHB", mode = "take" } }),
+                move(1, "NHB2L", { "HLT_NHB1T" }, { start_point = "TKM_NHB1T", uses = { "HLT" }, dest = "HLT_P1", reserve = { name = "HLT_NHB", mode = "hold" } }),
             }),
             seq("down_terminal", { "HLT_NHB1T" }, down_terminal, {
-                move(2, "NHB2R", { "NHB5LT" }, { start_point = "HLT_NHB1T", dest = "P3", reserve = { name = "HLT", mode = "hold" }, settle = true }),
+                move(2, "NHB2R", { "NHB5LT" }, { start_point = "HLT_NHB1T", dest = "P3", reserve = { name = "HLT_NHB", mode = "hold" }, settle = true }),
             }),
             seq("up_terminal", { "TKM_NHB3T", "TKM_NHB2T", "TKM_NHB1T" }, up_terminal, {
                 {
@@ -141,7 +141,7 @@ return function(sw)
                     options = {
                         { signal = "NHB4L", uses = { "UPMAIN", "SINGLE", "XOVER" }, dest = "P4", settle = true, accept = function(arc) return platform(arc, 4) end },
                         {
-                            signal = "NHB5L", uses = { "UPMAIN", "SINGLE", "XOVER" }, dest = "P3", reserve = { name = "HLT", mode = "free" }, settle = true,
+                            signal = "NHB5L", uses = { "UPMAIN", "SINGLE", "XOVER" }, dest = "P3", reserve = { name = "HLT_NHB", mode = "free" }, settle = true,
                             accept = function(arc) return platform(arc, 3) end,
                         },
                     },
@@ -159,7 +159,7 @@ return function(sw)
                 move(4, "NHB11L", { "NHB23T" }, { uses = { "XOVER", "SINGLE" }, dest = "P4" }),
             }),
             seq("yard_to_p3", { "NHB13RT" }, shunt_to(3, 1), {
-                move(4, "NHB12L", { "NHB23T" }, { uses = { "XOVER", "SINGLE" }, dest = "P3", reserve = { name = "HLT", mode = "free" } }),
+                move(4, "NHB12L", { "NHB23T" }, { uses = { "XOVER", "SINGLE" }, dest = "P3", reserve = { name = "HLT_NHB", mode = "free" } }),
             }),
             seq("yard_to_p2", { "NHB13RT" }, shunt_to(2, 1), {
                 move(4, "NHB13L", { "NHB23T" }, { uses = { "XOVER" }, dest = "P2" }),
@@ -182,11 +182,11 @@ return function(sw)
             -- 引き上げ線 → 3番。停車後は、同じ指令値が上り出発(up_depart)になる。
             -- 外から入る上り通しは、NHB13RT に入った時点で「一連の動き」の途中なので、ここでは登録されない
             seq("yard_to_p3_depart", { "NHB13RT" }, up_through, {
-                move(4, "NHB12L", { "NHB23T" }, { uses = { "XOVER", "SINGLE" }, dest = "P3", reserve = { name = "HLT", mode = "free" } }),
+                move(4, "NHB12L", { "NHB23T" }, { uses = { "XOVER", "SINGLE" }, dest = "P3", reserve = { name = "HLT_NHB", mode = "free" } }),
             }),
             -- 北港始発の掘戸町ゆき。掘戸町から列車が出て予約資源が取れないときは、3番からは下り出発しかできない
             seq("up_depart", { "NHB5LT" }, up_through, {
-                move(3, "NHB2L", { "HLT_NHB1T" }, { from = "P3", uses = { "HLT" }, dest = "HLT_P1", reserve = { name = "HLT", mode = "take" } }),
+                move(3, "NHB2L", { "HLT_NHB1T" }, { from = "P3", uses = { "HLT" }, dest = "HLT_P1", reserve = { name = "HLT_NHB", mode = "take" } }),
             }),
         },
     }
@@ -355,7 +355,7 @@ return function(sw)
         reservations = dict(
             -- 掘戸線予約資源: 下りで北港の3番に入り、掘戸線を抜けたとき放す。
             -- 上りで掘戸町のホームに着いたときも放す(折り返しで運行番号が変わっても、次の下り出発を妨げないため)
-            "HLT", { release = { { at = { "NHB5LT" }, b = 2 }, { at = { "HLT1LT" }, b = 1 } } }
+            "HLT_NHB", { section = { "HLT_NHB1T" }, release = { { at = { "NHB5LT" }, b = 2 }, { at = { "HLT1LT" }, b = 1 } } }
         ),
         stations = dict("HLT", hlt, "NHB", nhb, "TKM", tkm, "SNH", snh, "NMC", nmc),
     })

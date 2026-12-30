@@ -103,6 +103,7 @@ pnpm test
 | ビルド内チェック | `pnpm build` | 手作業で作って渡すデータの誤り |
 | 軽いテスト | `pnpm test` | 適合検査では見つけられない、ロジックとツールチェーンの誤り(下の「既存のテストの分け方」) |
 | minify 結果の比較 | `pnpm test:minify-diff` | 名前を変える最適化が、動作を変えていないか(下の「minify 結果の比較」) |
+| 図面の生成 | `pnpm test:diagram` | `pnpm diagram` が求める線路のつながり・分岐・長さ(架空の小さな配線と、本番の `signal.toml`)。PR では CI が実行する |
 | Core の規則の照合 | `pnpm test:spec` | `CoreModel.tla` の規則が、Lua の実コードと一致するか([検証指針](../docs/implementation/verification-policy.md)) |
 | 要求の照合 | `pnpm test:requirements` | 動かした Lua が、`CoreRequirements.tla` の要求を守るか(下の「要求の照合」) |
 | フルテスト | `pnpm test:full` | 軽いテストに加えて、minify 後のスクリプト、minify 結果の比較、Core の規則の照合、要求の照合、ARC の総当たり |
@@ -113,13 +114,24 @@ PR では、CI(`.github/workflows/spec.yml`)が `test:spec` と `test:requiremen
 
 時間のかかるテストは、たいてい疑い深すぎるので、`tests/heavy/` に分けて、本当に必要なときだけ実行する。外部ツールの検証を自動で実行するのは、フルテストのときと、CI だけである。`tests/heavy/sim_ats.lua` と `tests/heavy/measure_start_points.lua` は合否を出さない道具で、フルテストにも含めない。
 
+## 字数と処理時間の計測
+
+合否を出さない道具で、フルテストにも含めない。改修の前後を同じ条件で比べるために使う。先に `pnpm build` を実行する。
+
+```sh
+node tests/heavy/measure_size.js [<minify後の.lua>]          # minify 後の字数を、元のファイルごとに数える
+lua tests/heavy/measure_tick.lua [source|<.lua>] [列車の本数] [周期数] [--profile] [--trace=<出力先>]
+```
+
+`measure_tick.lua` は、列車、駅側のビークル、ゲーム内CTC卓、Web CTC を置いた場面で `onTick` を回し、tick の種類ごとの時間を出す。`server` の呼び出しはスタブなので、測るのは Lua の計算だけである。`--trace` の出力を2つのビルドで比べると、`server` へ出した呼び出しが同じかを確かめられる。場面の詳しい条件は、ファイルの先頭にある。
+
 ## 既存のテストの分け方
 
 テストは、適合検査(`test:requirements`、`test:spec`)で足りるかどうかで分ける。
 
 | 置き場 | テスト | 理由 |
 |---|---|---|
-| `tests/`(`pnpm test`) | `repro_arc.lua`、`repro_arc_index.lua`、`repro_arc_spec.lua` | ARC の動き。適合検査は ARC を動かさない |
+| `tests/`(`pnpm test`) | `repro_arc.lua`、`repro_arc_index.lua`、`repro_arc_spec.lua`、`repro_arc_manual.lua` | ARC の動き。適合検査は ARC を動かさない |
 | 〃 | `repro_area_search.lua` | 車軸からの在線の検知。適合検査は、在線を場面の表から与える |
 | 〃 | `repro_send_rule.lua`、`repro_send_rule_empty.lua` | エリアのコールバックと、その生成。適合検査は動かさない |
 | 〃 | `repro_web_ctc.lua` | Web CTC の通信とコマンド。適合検査は動かさない |
@@ -209,6 +221,7 @@ ARC の規則は `docs/implementation/arc.md`、前提と確定した事項は D
 |---|---|---|
 | `tests/repro_arc.lua` | ARC の規則の確認（`pnpm test`） | `lua tests/repro_arc.lua` |
 | `tests/repro_arc_spec.lua` | Docs「ARC 仕様書(草案)」の判断(古い状態の消去、予約資源の取り込みと返却、除外の解除、時素、要求済みの待ち、経過時間の受け取り)と、車軸からの観測が全走査と同じ軌道回路を返すことの確認（`pnpm test`）。指令値は先頭軸の軌道回路にだけ載せる | `lua tests/repro_arc_spec.lua` |
+| `tests/repro_arc_manual.lua` | 手でてこを扱ったときの ARC の動き(通ったら済み、取り消したら手扱い)、停止のセーブ、トークンを外す操作（`pnpm test`） | `lua tests/repro_arc_manual.lua` |
 | `tests/heavy/explore_arc.lua` | 複数列車を動かし、動けなくなる組み合わせ（警報あり・なし）を探す運転シミュレーション。列車は現示に従って一定速度（既定 4 m/周期＝約 144 km/h）で進む。警報なしで固まるか、上限に達すると失敗する | `lua tests/heavy/explore_arc.lua 駅` |
 | `tests/heavy/measure_start_points.lua` | 1 本の列車を流し、信号の現示から制御開始点を決める現示シミュレーション。110 km/h、実効視認距離＝制動距離＋10 秒 | `lua tests/heavy/measure_start_points.lua [km/h] [軸距] [Y] [余裕秒] [減速度]` |
 | `tests/heavy/gen_track_lengths.js` | エディタのデータから軌道回路の実長を求め、`tests/heavy/track_lengths.lua` を作る（生成物は直接編集しない） | `node tests/heavy/gen_track_lengths.js [--report]` |
