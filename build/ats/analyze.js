@@ -134,7 +134,7 @@ function analyze({ project, signals, db, free, decel, grades = null }) {
             checks.sort((a, b) => a.x - b.x);
             const key = JSON.stringify([direction, stop, track, steps, grades, overlap, checks]);
             if (!approaches.has(key)) approaches.set(key, {
-                direction, stop, track, steps, grades, overlap, checks, route: scene.signals.join(" → "),
+                direction, stop, track, km: route.at(-1).kilometer(route.at(-1).length), steps, grades, overlap, checks, route: scene.signals.join(" → "),
                 tracks: route.map((t) => [rel(t.start), rel(t.start + t.length), t.id]).filter((t) => t[1] > -APPROACH),
             });
         }
