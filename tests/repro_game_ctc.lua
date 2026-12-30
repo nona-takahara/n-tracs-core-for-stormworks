@@ -8,7 +8,7 @@ local layout = require("res.ctc_layout")
 local windows = layout[4]
 local c = h.new_checker()
 
-local VERSION = 37367
+local VERSION = 26180
 c:check("割り当ての版は仕様書の値", layout[1], VERSION)
 
 -- float32 の変換。Stormworks の数値信号は float32 なので、いったん float32 に丸めて確かめる
@@ -260,7 +260,7 @@ c:check("ARC停止中の要求は待ち(状態)", state, 1)
 c:check("停止を表示する", shown(3, "arc.running", "NHB"), 0)
 sw.arc:set_running("NHB", true)
 -- 下り通しの NHB2R は、掘戸線予約資源を持つ列車だけが使える
-sw.arc.reservations.HLT.owner = 12
+sw.arc.reservations.HLT_NHB.owner = 12
 cycle()
 cycle()
 cycle()
@@ -274,5 +274,36 @@ short = { NHB5LT = true }
 cycle()
 n, state = window(4)
 c:check("内方に入った要求は出さない", state, 0)
+
+-- ARCの起動・停止と、トークンを外す要求(押した瞬間だけ反映する)
+_ENV.g_savedata = {}
+new_desk(9)
+ctc:on_button(ctc.owner or 9, "Release CTC")
+ctc.owner = 9
+request(9, { "arc.request_stop", "NHB" })
+cycle()
+c:check("卓から駅のARCを停止する", sw.arc.stations.NHB.running, false)
+c:check("停止はセーブデータに残る", _ENV.g_savedata.arcStopped.NHB, true)
+sw:set_arc_running("NHB", true)
+cycle()
+c:check("押し続けても、もう一度は反映しない", sw.arc.stations.NHB.running, true)
+request(9)
+cycle()
+request(9, { "arc.request_stop", "NHB" }, { "arc.request_start", "NHB" })
+cycle()
+c:check("起動と停止が同時なら無視する", sw.arc.stations.NHB.running, true)
+request(9)
+sw.arc.reservations.HLT_NHB.owner = 12
+sw.arc.observed = {}
+request(9, { "token.clear", "HLT_NHB" })
+ctc:receive()
+c:check("卓からトークンを外す", sw.arc.reservations.HLT_NHB.owner, nil)
+request(9)
+ctc:receive()
+sw.arc.reservations.HLT_NHB.owner = 12
+sw.arc.observed = { [12] = { tracks = { HLT_NHB1T = true } } }
+request(9, { "token.clear", "HLT_NHB" })
+ctc:receive()
+c:check("走行中の持ち主からは、卓では外さない", sw.arc.reservations.HLT_NHB.owner, 12)
 
 c:report()

@@ -44,6 +44,8 @@ g_savedata = {
 	recommendedSettings = property.checkbox("Start with no wind and damage", true),
 	cheatBattery = property.checkbox("Enable cheat_battery feature", true),
 	webCtc = property.checkbox("Enable Web CTC (local HTTP server)", false),
+	-- ARCを停止している駅
+	arcStopped = {},
 }
 
 --@storm export
@@ -61,6 +63,8 @@ function onCreate(is_world_create)
 	if not g_savedata.ui_id then
 		AddMapLabels(0)
 	end
+
+	sw:restore_arc_running()
 end
 
 --@storm export
