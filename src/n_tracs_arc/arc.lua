@@ -38,7 +38,8 @@ local BookType = require("src.n_tracs_core.track.book_type")
 ---@field reg number 登録番号
 ---@field arc any 登録時(採用前は毎周期)のARC指令値
 ---@field promote boolean 繰り上げの印
----@field excluded boolean 除外の印
+---@field excluded boolean 今の「動き」を人が取り消した(手扱い)印。この「動き」の進路は出さない
+---@field skip_next boolean|nil 次の「動き」の進路を人が取り消した(手扱い)印
 ---@field seen table<string, number> 登録以降に列車が現れた軌道回路と、最初に現れた時刻(tick)
 ---@field pre {adopted: "requested"|"locked", opt: ArcOption, since: number}|nil 先出しした次の「動き」の採用(一連の動きの中で、今の「動き」が済む前に出す)
 ---@field adopted "requested"|"locked"|nil 採用の印
@@ -63,6 +64,7 @@ local BookType = require("src.n_tracs_core.track.book_type")
 ---@field wait_edges table<number|string, number|string> 待ち一覧に先に入った競合相手に追い越せなかった列車 -> その相手(毎周期作り直す)
 ---@field alerts string[] 動けなくなる組み合わせの警報(毎周期作り直す)
 ---@field stalled string[] 要求済みのまま、長く鎖錠されない要求(毎周期作り直す)。「列車の識別子:てこ」
+---@field held_waits string[] 手扱いの列車を待っている要求(毎周期作り直す)。「待つ列車<-手扱いの列車」
 
 ---@class Arc
 ---@field nt Ntracs
@@ -71,7 +73,7 @@ local BookType = require("src.n_tracs_core.track.book_type")
 ---@field train_id fun(arc: any): number|string|nil 列車の識別子。nilを返した指令値は扱わない
 ---@field tps number 1秒あたりのtick数(Soya Bridge が渡す)
 ---@field stations table<string, ArcStation>
----@field reservations table<string, {release: {at: string[], b: number|nil}[], owner: number|nil, missing: number|nil}>
+---@field reservations table<string, {release: {at: string[], b: number|nil}[], owner: number|nil, missing: number|nil, section: string[]}>
 ---@field takers {name: string, start: string, signal: string, enter: string[], seq: ArcSequence, code: number, locked: boolean}[] 予約資源を取る(take)選択肢
 ---@field prev table<number|string, table<string, boolean>> 前の周期に列車が現れた軌道回路
 ---@field observed table 直前の周期に観測した列車
@@ -101,7 +103,7 @@ function Arc.new(config, nt, read, tps)
     self.observed = {}
     self.clock = 0
     for name, r in pairs(config.reservations or {}) do
-        self.reservations[name] = { release = r.release or {}, owner = nil, missing = nil }
+        self.reservations[name] = { release = r.release or {}, section = r.section or {}, owner = nil, missing = nil }
     end
 
     for name, st in pairs(config.stations or {}) do
@@ -120,6 +122,7 @@ function Arc.new(config, nt, read, tps)
             wait_edges = {},
             alerts = {},
             stalled = {},
+            held_waits = {},
         }
         local resources = station.resources
         for i, seq in ipairs(station.sequences) do
@@ -391,6 +394,7 @@ local function accept(self, station, obs)
                     -- 指令値が変わった: 新しい指示なので、除外は持ち越さない(D6)。新しい登録点にいるので、制御開始点を過ぎている
                     req.seq = seq
                     req.excluded = false
+                    req.skip_next = false
                     local sp = start_of(seq.moves[1], o.arc)
                     if sp and req.seen[sp] == nil then req.seen[sp] = self.clock end
                 end
@@ -400,6 +404,42 @@ local function accept(self, station, obs)
 end
 
 -- 「動き」の更新 -------------------------------------------------------------
+
+---ARCが採用していない進路で、列車が信号を越えたか。越えていれば、その進路の選択肢を返す。
+---「越えた」は、前の周期に始点にいた列車が、内方に現れたこと。進路を誰が出したかは問わない
+---@param self Arc
+---@param move ArcMove
+---@param key number|string
+---@param o table|nil 今の観測
+---@return ArcOption|nil
+local function passed_by_hand(self, move, key, o)
+    local p = self.prev[key]
+    if not (o and p) then return nil end
+    local entered = false
+    for _, t in ipairs(move.enter) do
+        if o.tracks[t] then entered = true end
+    end
+    if not entered then return nil end
+    for _, opt in ipairs(move.options) do
+        if p[self.nt:get_signal(opt.signal).startTrack] then return opt end
+    end
+    return nil
+end
+
+---今の「動き」を手扱いにする。その「動き」のために先に開けた次の進路は戻し、取った予約資源も戻す
+---@param self Arc
+---@param req ArcRequest
+local function hold_current(self, req)
+    req.excluded = true
+    req.adopted = nil
+    req.opt = nil
+    req.since = nil
+    if req.pre then
+        self.nt:get_signal(req.pre.opt.signal):setInput(false, self.nt)
+        req.pre = nil
+    end
+    give_back(self, req)
+end
 
 ---@param self Arc
 ---@param station ArcStation
@@ -428,7 +468,10 @@ local function update_moves(self, station, obs)
             end
         end
 
-        if req.adopted then
+        local manual = nil
+        if not req.adopted then manual = passed_by_hand(self, move, key, o) end
+        if req.adopted or manual then
+            if manual then req.opt = manual end
             local entered = false
             for _, t in ipairs(move.enter) do
                 if o and o.tracks[t] then entered = true end
@@ -441,6 +484,8 @@ local function update_moves(self, station, obs)
                 local nxt = req.seq.moves[req.idx + 1]
                 if nxt then
                     req.idx = req.idx + 1
+                    req.excluded = req.skip_next or false
+                    req.skip_next = false
                     if req.pre then
                         -- 先出しした次の「動き」を引き継ぐ
                         req.adopted = req.pre.adopted
@@ -464,13 +509,9 @@ local function update_moves(self, station, obs)
                 -- 鎖錠されるまで待つ。入力は戻さず、候補にも戻さない(D11)
                 if locked then req.adopted = "locked" end
             elseif not locked then
-                -- 鎖錠された進路が、列車が入る前に解けた: 人が取り消したとみなして除外し、取った予約資源を戻す(D5)
-                req.excluded = true
-                req.adopted = nil
-                req.opt = nil
-                req.since = nil
-                req.pre = nil
-                give_back(self, req)
+                -- 鎖錠された進路が、列車が入る前に解けた: 人が取り消したとみなして手扱いにし、取った予約資源を戻す(D5)。
+                -- てこの取り消し操作は human_cancel() で先に受け取るので、ここはそれを通らない取り消しへの備え
+                hold_current(self, req)
             end
         end
     end
@@ -622,7 +663,7 @@ local function candidate_of(self, station, req, obs)
         -- 先出し: 今の「動き」が採用されている間に、次の「動き」を候補にする。次の「動き」の制御開始点を過ぎ、時素もたったことが条件。
         -- 通しの出発は、場内信号を通るときに開いていないと、場内が注意を出す
         local nxt = req.seq.moves[req.idx + 1]
-        if nxt and start_of(nxt, req.arc) and start_passed(self, req, nxt) then return nxt, true end
+        if nxt and not req.skip_next and start_of(nxt, req.arc) and start_passed(self, req, nxt) then return nxt, true end
         return nil, false
     end
     if not req.passed then return nil, false end
@@ -802,6 +843,14 @@ local function detect_deadlock(self, station, by_track)
     for key, other in pairs(station.wait_edges) do
         if waits_for[key] == nil and station.requests[key] and station.requests[other] then waits_for[key] = other end
     end
+    station.held_waits = {}
+    for key, other in pairs(waits_for) do
+        local held = station.requests[other]
+        if held and held.excluded then
+            table.insert(station.held_waits, tostring(key) .. "<-" .. tostring(other))
+        end
+    end
+    table.sort(station.held_waits)
     local reported = {}
     for start in pairs(waits_for) do
         local seen, cur = {}, start
@@ -941,7 +990,60 @@ end
 ---@param name string
 ---@param running boolean
 function Arc:set_running(name, running)
-    self.stations[name].running = running
+    local station = self.stations[name]
+    station.running = running
+    -- 起動は「この駅の列車をARCに任せる」の意味なので、手扱いの列車も戻す
+    if running then
+        for _, req in pairs(station.requests) do
+            req.excluded = false
+            req.skip_next = false
+        end
+    end
+end
+
+---人が取り消す進路を、ARCに伝える。てこを戻す前に、点いている(入力がある)てこだけを渡す。
+---1つのてこは、その進路を使うはずの列車1本を手扱いにする。優先は、その進路をARCが出している列車、
+---今の「動き」で待つ列車、次の「動き」で待つ列車の順で、同じ中はARCの採用順
+---@param levers string[]
+function Arc:human_cancel(levers)
+    for _, lever in ipairs(levers) do
+        local best, found, found_req, found_next = nil, false, nil, false
+        for _, station in pairs(self.stations) do
+            for _, req in pairs(station.requests) do
+                local function offer(tier, move, is_next)
+                    local key = { tier, sort_key(station, req, move) }
+                    if not found or key_less(key, best) then
+                        best, found, found_req, found_next = key, true, req, is_next
+                    end
+                end
+                local function targets(move)
+                    for _, opt in ipairs(move.options) do
+                        if opt.signal == lever then return true end
+                    end
+                    return false
+                end
+                local move = req.seq.moves[req.idx]
+                local nxt = req.seq.moves[req.idx + 1]
+                if req.adopted and req.opt.signal == lever then
+                    offer(1, move, false)
+                elseif req.pre and req.pre.opt.signal == lever then
+                    offer(1, nxt, true)
+                elseif not req.adopted and not req.excluded and targets(move) then
+                    offer(2, move, false)
+                elseif nxt and not req.skip_next and targets(nxt) then
+                    offer(3, nxt, true)
+                end
+            end
+        end
+        if found then
+            if found_next then
+                found_req.skip_next = true
+                if found_req.pre and found_req.pre.opt.signal == lever then found_req.pre = nil end
+            else
+                hold_current(self, found_req)
+            end
+        end
+    end
 end
 
 ---要求を一回限り先頭に繰り上げる
@@ -954,32 +1056,21 @@ function Arc:promote(name, key)
     return req ~= nil
 end
 
----除外した要求を戻す
+---トークン(予約資源)を手動で持ち主から外す。持ち主が区間を走行中なら、force を付けない限り外さない
 ---@param name string
----@param key number|string
----@return boolean
-function Arc:restore(name, key)
-    local req = self.stations[name].requests[key]
-    if req then req.excluded = false end
-    return req ~= nil
-end
-
----要求を削除する。その要求が取った予約資源は戻す
----@param name string
----@param key number|string
----@return boolean
-function Arc:remove(name, key)
-    local req = self.stations[name].requests[key]
-    self.stations[name].requests[key] = nil
-    if req then give_back(self, req) end
-    return req ~= nil
-end
-
----予約資源を手動で放す
----@param name string
-function Arc:release(name)
-    self.reservations[name].owner = nil
-    self.reservations[name].missing = nil
+---@param force boolean|nil
+---@return boolean cleared
+function Arc:release(name, force)
+    local r = self.reservations[name]
+    local o = r.owner and self.observed[r.owner]
+    if o and not force then
+        for _, t in ipairs(r.section) do
+            if o.tracks[t] then return false end
+        end
+    end
+    r.owner = nil
+    r.missing = nil
+    return true
 end
 
 return Arc

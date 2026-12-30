@@ -29,6 +29,7 @@ local SWITCH_K = { [SetRoute.Normal] = 1, [SetRoute.Reverse] = 2 }
 ---@class CtcDesk
 ---@field auto boolean 版の一致を最初に確認したときに、操作権を自動で取る(発見時にほかの卓がなかった)
 ---@field readable boolean 部品の値を一度でも読めたか
+---@field pressed table<string, boolean>|nil ARCとトークンの要求で、前回1だったもの(押した瞬間だけ反映する)
 
 ---@class GameCtc:NtracsObject
 ---@field desks table<number, CtcDesk> key: vehicle_id
@@ -129,20 +130,21 @@ end
 ---操作権を持つ卓の、区域のチャンネル1個分の要求を反映する
 ---@param fields table[]
 ---@param value integer
-function GameCtc:apply_channel(fields, value)
+---@param pressed table<string, boolean> 前回1だったARCとトークンの要求
+function GameCtc:apply_channel(fields, value, pressed)
     local nt = self.sw.nt
     local on, reset = {}, false
     for i, f in ipairs(fields) do
         on[i] = (value >> (f[3] - 1)) & 1 == 1
         if f[1] == "reset" and on[i] then reset = true end
     end
-    local switches = {}
+    local switches, cancels, arc = {}, {}, {}
     for i, f in ipairs(fields) do
         local kind, id = f[1], f[2]
         if kind == "signal.request" then
             -- reset はその区域の全信号の要求を取り消し、同じサンプルの request より優先する
             if reset then
-                nt:get_signal(id):setInput(false, nt)
+                table.insert(cancels, id)
             elseif on[i] then
                 nt:get_signal(id):setInput(true, nt)
             end
@@ -150,6 +152,26 @@ function GameCtc:apply_channel(fields, value)
             -- 両方が1なら、両方を無視する。false は「両方」の印
             local target = kind == "switch.request_normal" and SetRoute.Normal or SetRoute.Reverse
             if switches[id] == nil then switches[id] = target else switches[id] = false end
+        elseif kind == "arc.request_start" or kind == "arc.request_stop" or kind == "token.clear" then
+            -- 押している間は1が続くので、0から1になったときだけ反映する
+            local key = kind .. "." .. id
+            if on[i] and not pressed[key] then
+                if kind == "token.clear" then
+                    -- 走行中の持ち主からは外さない(force はチャットコマンドだけ)
+                    if self.sw.arc then self.sw.arc:release(id) end
+                else
+                    -- 起動と停止が同時なら、両方を無視する
+                    local run = kind == "arc.request_start"
+                    if arc[id] == nil then arc[id] = run else arc[id] = -1 end
+                end
+            end
+            pressed[key] = on[i]
+        end
+    end
+    if #cancels > 0 then self.sw:cancel_levers(cancels) end
+    if self.sw.arc then
+        for id, run in pairs(arc) do
+            if run ~= -1 then self.sw:set_arc_running(id, run) end
         end
     end
     -- 転てつ機の要求はラッチしない。在線中・鎖錠中の要求は、反映するときに Core が破棄する
@@ -183,7 +205,10 @@ function GameCtc:receive()
             for i = 2, #self.rx do
                 local channel = self.rx[i]
                 local r, valid, value = read_channel(vehicle_id, channel[1])
-                if r and valid then self:apply_channel(channel[2], value) end
+                if r and valid then
+                    desk.pressed = desk.pressed or {}
+                    self:apply_channel(channel[2], value, desk.pressed)
+                end
             end
         end
     end
