@@ -192,6 +192,29 @@ test("要求は、押している間だけ送る", () => {
     assert.deepStrictEqual(results[2].dials.map((d) => d[1]), Array(6).fill(0));
 });
 
+test("割り当てにあるすべての要求が、1つずつ、その駅の Dial の決まったビットに出る", () => {
+    const send = channels({});
+    const wants = new Map(); // フィールドの名前 → [駅の番号, bit]
+    layout.desk_to_addon.slice(1).forEach((channel, i) => channel.items.forEach((item) => {
+        const { prefix, fields } = layout.types[item.type];
+        fields.forEach(([field, width], n) => {
+            assert.strictEqual(width, 1);
+            wants.set([prefix, item.id, field].filter(Boolean).join(".") + (item.id ? "" : `@${channel.name}`), [i + 1, item.bit + n]);
+        });
+    }));
+    // ARC の起動・停止と、トークンを外す要求(割り当ての版26180から)
+    assert.deepStrictEqual(["HLT", "NHB", "TKM", "SNH", "NMC"].map((s) => [wants.get(`arc.${s}.request_start`), wants.get(`arc.${s}.request_stop`)]),
+        [[[1, 4], [1, 5]], [[2, 22], [2, 23]], [[3, 22], [3, 23]], [[4, 19], [4, 20]], [[5, 10], [5, 11]]]);
+    assert.deepStrictEqual(wants.get("token.HLT_NHB.clear"), [1, 6]);
+    const list = [...wants];
+    const results = simulate([{ ticks: 12, send }, ...list.map(([, [station, bit]]) => ({ ticks: 1, send, press: { [station]: [bit] }, trace: true }))]);
+    list.forEach(([key, [station, bit]], n) => {
+        const want = Array(5).fill(0);
+        want[station - 1] = 2 ** (bit - 1);
+        assert.deepStrictEqual(results[n + 1].dials, [want], key);
+    });
+});
+
 test("操作権の3つの状態を見分ける", () => {
     const at = (control, held) => ({ ticks: 6, send: channels({ control, "control.held": held }) });
     assert.deepStrictEqual(simulate([at(1, 1), at(0, 1), at(0, 0)]).map((r) => r.status.slice(2, 4)), [[true, false], [false, true], [false, false]]);
