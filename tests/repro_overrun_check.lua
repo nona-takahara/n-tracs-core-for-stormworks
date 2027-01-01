@@ -42,15 +42,17 @@ for _, case in ipairs {
         lever(case.next, true); tick(15)
         expect(label .. "出発の現示", false)
         lever(case.next, false); tick(3)
-        expect(label .. "出発のてこを戻す", true)
+        expect(label .. "出発のてこを戻しても、鎖錠が残る", false)
+        tick(400)
+        expect(label .. "鎖錠が解けたあと", true)
         lever(case.next, true); tick(400)
         expect(label .. "出発の現示(引き直し)", false)
         occ[case.over] = true; tick(3)
         expect(label .. "進出中", false)
         occ[case.ahead] = true; occ[case.dest] = nil; tick(5)
-        expect(label .. "出たあと(出発側が過走余裕の区間に在線)", false)
+        expect(label .. "出たあと(過走余裕の区間に在線し、鎖錠が残る)", false)
         occ[case.over] = nil; tick(20)
-        expect(label .. "出発側の予約が解けたあと", true)
+        expect(label .. "出発側の鎖錠が解けたあと", true)
     end
 
     -- 在線が一瞬途切れると予約は戻らないので、次の周期からは「防護なし」

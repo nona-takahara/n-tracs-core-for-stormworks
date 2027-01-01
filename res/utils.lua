@@ -129,7 +129,7 @@ end
 ---過走余裕を持つ進路の、過走余裕の防護がなければtrue。
 ---ATSの照査の条件と、停止位置の標識へ送る値の、両方がこれを使う。
 ---在線は見ない。列車がいないときも、防護がなければtrue。
----出発の進路が過走余裕の区間を予約して、進行を現示しているか進出中なら、防護は要らない。
+---着点から出る進路が過走余裕の区間を進路鎖錠していれば、false。
 ---列車の向きは見ない。どの進路を見るかは、照査と標識がてこ名で選ぶ。
 ---@param nt Ntracs
 ---@param lever string 過走余裕を持つ進路のてこ
@@ -140,8 +140,7 @@ function Utils.unprotected(nt, lever)
         return false
     end
     for i = 1, #onward, 2 do
-        local over = nt:get_track(onward[i + 1])
-        if over:is_route_lock(onward[i]) and (nt:get_signal(onward[i]).HR or over:is_short()) then
+        if nt:get_track(onward[i + 1]):is_route_lock(onward[i]) then
             return false
         end
     end
