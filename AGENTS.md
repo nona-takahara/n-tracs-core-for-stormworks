@@ -28,7 +28,7 @@ Windows 側の `pnpm` を使います。npm は使いません。
 - `pnpm test` は、適合検査では見つけられない誤りを見る軽いテスト（`tests/repro_*.lua`）を実行します。適合検査で足りるテストは `tests/covered/` に分けてあり、普段は実行しません（`pnpm test:covered` で動きます）。
 - `pnpm test:minify-diff` は、名前を変える最適化が動作を変えていないかを、2つの minify 結果を同じ場面で動かして比べます。方針として、目的別に `test:何々` を作り、`pnpm test:full` はそれらを呼ぶ階層にします（今はこのテストと `test:spec` がその形です）。
 - `pnpm test:spec` は、`CoreModel.tla` の規則が Lua の実コードと一致するかを、TLA+ の検査器で調べます（Java と `tla2tools.jar` が要ります）。PR では CI（`.github/workflows/spec.yml`）が自動で実行します。マージの必須条件にはしません。
-- `pnpm test:requirements` は、本番の配線で動かした Lua の実コードに、`CoreRequirements.tla` の要求をかけます。全部で10分ほどかかり、食い違いが1件でもあれば失敗します。`--layouts` を付けると、小さな配線で動かします（1分ほど）。`res/area_track.json` は要りません。PR では CI が、乱数の場面を減らして自動で実行します。マージの必須条件にはしません。`test:full` からも呼びます。
+- `pnpm test:requirements` は、本番の配線で動かした Lua の実コードに、`CoreRequirements.tla` の要求をかけます。4コアで20〜30分かかり、食い違いが1件でもあれば失敗します。`--layouts` を付けると、小さな配線で動かします（1分ほど）。`res/area_track.json` は要りません。PR では CI が、乱数の場面を減らして自動で実行します。マージの必須条件にはしません。`test:full` からも呼びます。
 - `pnpm test:full` は、軽いテストに加えて、`tests/heavy/` の重いテストと外部ツールの検証を実行します。外部ツールの検証を自動で実行するのは、このときと、CI だけです。重いテストは、本当に必要な箇所以外では実行しません。
 
 `test:spec` と `test:requirements` は、Lua を選んだ場面で動かす適合検査で、証明ではありません。検証は形式検証と適合検査を中心に回し、回帰テストは、適合検査で見つけられないエッジにだけ足します。分担と、N-TRACS の Lua を直す手順は、`docs/implementation/verification-policy.md` の「形式検証とテストの関係」に従ってください。
