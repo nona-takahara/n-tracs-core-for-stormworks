@@ -1,6 +1,7 @@
 local NtracsObject = require("src.n_tracs_core.n_tracs_object")
 local Axle         = require("src.n_tracs_soyabridge.axle")
 local SetRoute     = require("src.n_tracs_core.switch.set_route")
+local Utils        = require("res.utils")
 ---@class VehicleInfo:NtracsObject
 ---@field vehicle_id number
 ---@field axles Axle[]
@@ -108,7 +109,11 @@ function VehicleInfo.new(vehicle_id, sw)
             end
         end
     end
-    for i, name in ipairs(obj.signals) do obj.signal_keys[i] = name .. "_ASPECT" end
+    obj.check_keys = {}
+    for i, name in ipairs(obj.signals) do
+        obj.signal_keys[i] = name .. "_ASPECT"
+        obj.check_keys[i] = sw.nt.overrun_checks[name] and name .. "_CHK"
+    end
     for i, name in ipairs(obj.arc_levers) do obj.arc_lever_keys[i] = name .. "_ARC" end
     for i, name in ipairs(obj.tracks) do
         obj.track_keys[i] = { name .. "R", name .. "_ARC_L", name .. "_ARC_R" }
@@ -125,6 +130,10 @@ function VehicleInfo:send(sign, sw)
     for i, lever in ipairs(self.signals) do
         local sending = sw.nt:get_signal(lever).aspect
         server.setVehicleKeypad(self.vehicle_id, self.signal_keys[i], sending * sign)
+        if self.check_keys[i] then
+            server.setVehicleKeypad(self.vehicle_id, self.check_keys[i],
+                (Utils.unprotected(sw.nt, lever) and 1 or 0) * sign)
+        end
     end
 
     for i, lever in ipairs(self.arc_levers) do

@@ -24,6 +24,7 @@ condition anyroute() = utils.someRouteLock(nt, TRACK)
 condition locked() = utils.someDestination(nt, TRACK) or utils.someRouteLock(nt, TRACK)
 condition lever(NAME) = nt:get_track(TRACK).relatedLever == NAME
 condition destlever(NAME) = nt:get_track(TRACK).destRelatedLever == NAME
+condition unprotected(NAME) = utils.unprotected(nt, NAME)
 condition normal(NAME) = nt:get_switch(NAME):getRealRoute() == require("src.n_tracs_core.switch.set_route").Normal
 condition reverse(NAME) = nt:get_switch(NAME):getRealRoute() == require("src.n_tracs_core.switch.set_route").Reverse
 
