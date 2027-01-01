@@ -81,6 +81,7 @@ function checkCrossReferences(signalObj, areaTrackObj) {
             (data.approach_track || []).forEach(id => refs.push({ id, field: "approach_track" }));
             (data.route_lock     || []).forEach(id => refs.push({ id, field: "route_lock" }));
             (data.overrun_lock   || []).forEach(id => refs.push({ id, field: "overrun_lock" }));
+            (data.closing_track  || []).forEach(id => refs.push({ id, field: "closing_track" }));
         }
         (data.signal_track || []).forEach(id => refs.push({ id, field: "signal_track" }));
 
