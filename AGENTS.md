@@ -68,7 +68,6 @@ N-TRACS コアのオブジェクトを Stormworks のゲーム内オブジェク
 - **`script.lua`**: Stormworks アドオンのエントリポイント。ライフサイクルのフック（`onCreate`、`onTick` など）を実装する
 - **`res/area_track.lua`** と **`res/signal.lua`**: JSON と TOML からの自動生成。直接編集しない
 - **`res/switch.lua`**、**`res/signal_alias.lua`**、**`res/crossing.lua`**、**`res/arc.lua`**、**`res/utils.lua`**: 手書きの設定
-- **`res/ctc.lua`**: 旧 CTC の実装。`script.lua` からは参照されていない
 
 ### `onTick` の 6 段階
 
