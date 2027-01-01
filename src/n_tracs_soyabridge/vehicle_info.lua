@@ -109,11 +109,14 @@ function VehicleInfo.new(vehicle_id, sw)
             end
         end
     end
-    for i, name in ipairs(obj.signals) do obj.signal_keys[i] = name .. "_ASPECT" end
+    obj.check_keys = {}
+    for i, name in ipairs(obj.signals) do
+        obj.signal_keys[i] = name .. "_ASPECT"
+        obj.check_keys[i] = sw.nt.overrun_checks[name] and name .. "_CHK"
+    end
     for i, name in ipairs(obj.arc_levers) do obj.arc_lever_keys[i] = name .. "_ARC" end
     for i, name in ipairs(obj.tracks) do
-        obj.track_keys[i] = { name .. "R", name .. "_ARC_L", name .. "_ARC_R",
-            sw.nt.overrun_checks[name] and name .. "_CHK" }
+        obj.track_keys[i] = { name .. "R", name .. "_ARC_L", name .. "_ARC_R" }
     end
     for i, point in ipairs(obj.points) do
         obj.point_keys[i] = { point.pointName .. "K", point.switchName .. "W" }
@@ -127,6 +130,10 @@ function VehicleInfo:send(sign, sw)
     for i, lever in ipairs(self.signals) do
         local sending = sw.nt:get_signal(lever).aspect
         server.setVehicleKeypad(self.vehicle_id, self.signal_keys[i], sending * sign)
+        if self.check_keys[i] then
+            server.setVehicleKeypad(self.vehicle_id, self.check_keys[i],
+                (Utils.unprotected(sw.nt, lever) and 1 or 0) * sign)
+        end
     end
 
     for i, lever in ipairs(self.arc_levers) do
@@ -143,9 +150,6 @@ function VehicleInfo:send(sign, sw)
         local keys = self.track_keys[t]
         local sending = 1 - (sw.nt:get_track(track):is_short() and 1 or 0)
         server.setVehicleKeypad(self.vehicle_id, keys[1], sending * sign)
-        if keys[4] then
-            server.setVehicleKeypad(self.vehicle_id, keys[4], (Utils.unprotected(sw.nt, track) and 1 or 0) * sign)
-        end
         if self.arc_send then
             local right_arc = nil
             for _, area in ipairs(sw.track_bridge[track].area_ids) do

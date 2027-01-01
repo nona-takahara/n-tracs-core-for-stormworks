@@ -1,5 +1,5 @@
 {
- "proxy_of": "d155cb7a60d0f4223b2071493d2f7bb3b077d5312e0e5e761f973a0858909b7c",
+ "proxy_of": "c8c17fcaf5b70dbef1d7a3e0cd3a7013edd1db23bcfb4cc8275aa9e887a7056a",
  "vertexes": [
   {
    "name": "0",
@@ -10769,6 +10769,6 @@
    ]
   }
  ],
- "send_definitions": "axle signal\n  sends: H0 H2\n  E:   0   0\n  Ea:  0   1\n  R:   1   2\n  T:   18  4\n  YY:  30  6\n  Y:   50  8\n  Yh:  60  9\n  YG:  70  10\n  YGh: 80  11\n  G:   100 12\n  Gh:  112 13\n\ncondition always() = true\ncondition hr(NAME) = nt:get_signal(NAME).HR\ncondition anydest() = utils.someDestination(nt, TRACK)\ncondition anyroute() = utils.someRouteLock(nt, TRACK)\ncondition locked() = utils.someDestination(nt, TRACK) or utils.someRouteLock(nt, TRACK)\ncondition lever(NAME) = nt:get_track(TRACK).relatedLever == NAME\ncondition destlever(NAME) = nt:get_track(TRACK).destRelatedLever == NAME\ncondition unprotected() = utils.unprotected(nt, TRACK)\ncondition normal(NAME) = nt:get_switch(NAME):getRealRoute() == require(\"src.n_tracs_core.switch.set_route\").Normal\ncondition reverse(NAME) = nt:get_switch(NAME):getRealRoute() == require(\"src.n_tracs_core.switch.set_route\").Reverse\n\naspect\n  R: 0\n  YY: 1\n  Y: 2\n  YG: 3\n  G: 4\n\ncondition signal(NAME) = nt:get_signal(NAME).aspect\n",
+ "send_definitions": "axle signal\n  sends: H0 H2\n  E:   0   0\n  Ea:  0   1\n  R:   1   2\n  T:   18  4\n  YY:  30  6\n  Y:   50  8\n  Yh:  60  9\n  YG:  70  10\n  YGh: 80  11\n  G:   100 12\n  Gh:  112 13\n\ncondition always() = true\ncondition hr(NAME) = nt:get_signal(NAME).HR\ncondition anydest() = utils.someDestination(nt, TRACK)\ncondition anyroute() = utils.someRouteLock(nt, TRACK)\ncondition locked() = utils.someDestination(nt, TRACK) or utils.someRouteLock(nt, TRACK)\ncondition lever(NAME) = nt:get_track(TRACK).relatedLever == NAME\ncondition destlever(NAME) = nt:get_track(TRACK).destRelatedLever == NAME\ncondition unprotected(NAME) = utils.unprotected(nt, NAME)\ncondition normal(NAME) = nt:get_switch(NAME):getRealRoute() == require(\"src.n_tracs_core.switch.set_route\").Normal\ncondition reverse(NAME) = nt:get_switch(NAME):getRealRoute() == require(\"src.n_tracs_core.switch.set_route\").Reverse\n\naspect\n  R: 0\n  YY: 1\n  Y: 2\n  YG: 3\n  G: 4\n\ncondition signal(NAME) = nt:get_signal(NAME).aspect\n",
  "geometry_half_width": 4
 }

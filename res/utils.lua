@@ -130,18 +130,14 @@ end
 ---ATSの照査の条件と、停止位置の標識へ送る値の、両方がこれを使う。
 ---着点の予約でなく在線を起点にする。予約は在線が一瞬途切れると解けて戻らないため。
 ---出発の進路が過走余裕の区間を予約して、進行を現示しているか進出中なら、防護は要らない。
+---列車の向きは見ない。どの進路を見るかは、照査と標識がてこ名で選ぶ。
 ---@param nt Ntracs
----@param track_name string
+---@param lever string 過走余裕を持つ進路のてこ
 ---@return boolean
-function Utils.unprotected(nt, track_name)
-    local check = nt.overrun_checks[track_name]
+function Utils.unprotected(nt, lever)
+    local check = nt.overrun_checks[lever]
     if not check then return false end
-    local track = nt:get_track(track_name)
-    local signal = nt:get_signal(check[1])
-    -- 逆向きの進路(入換)で入った列車は除く
-    if not track:is_short()
-        or (track.bookDest ~= BookType.NoBook and track.destDirection ~= signal.direction)
-        or signal:isOverrunProtected(nt) then
+    if not nt:get_track(check[1]):is_short() or nt:get_signal(lever):isOverrunProtected(nt) then
         return false
     end
     local onward = check[2]

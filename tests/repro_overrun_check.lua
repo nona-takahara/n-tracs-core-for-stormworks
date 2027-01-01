@@ -12,7 +12,8 @@ local function stage(dest)
     local occ = {}
     local function tick(n) for _ = 1, n do H.tick(sw, occ) end end
     local function lever(name, input) sw.nt:get_signal(name):setInput(input, sw.nt) end
-    local function expect(label, value) c:check(label, Utils.unprotected(sw.nt, dest), value) end
+    local lever_name = dest == "SNH1RT" and "SNH1R" or "TKM1R"
+    local function expect(label, value) c:check(label, Utils.unprotected(sw.nt, lever_name), value) end
     return sw, occ, tick, lever, expect
 end
 
@@ -58,39 +59,40 @@ for _, case in ipairs {
     expect(case.home .. ": 途切れから戻ったあと", true)
 end
 
--- 逆向き(左行き)の入換で着点に入った列車は、照査しない
+-- 判定は向きを仮定しない。左行きの入換で着点に入っても、防護がなければ「防護なし」
 do
-    local sw, occ, tick, _, expect = stage("SNH1RT")
+    local sw, occ, _, _, expect = stage("SNH1RT")
     sw.nt:get_track("SNH1RT").bookDest = require("src.n_tracs_core.track.book_type").DestinationActive
     sw.nt:get_track("SNH1RT").destRelatedLever = "SNH11L"
     sw.nt:get_track("SNH1RT").destDirection = sw.nt:get_signal("SNH11L").direction
     sw.nt:get_track("SNH1RT").destTimer = 1800
     occ.SNH1RT = true; H.before_process(sw, occ)
-    expect("SNH11L で入った列車", false)
+    expect("SNH11L で入った列車", true)
 
     -- 標識のビークルへは、ATSの条件と同じ値が届く
+    occ.SNH1RT = nil; H.before_process(sw, occ)
     local sent = {}
     server = { setVehicleKeypad = function(_, key, value) sent[key] = value end }
     local v = setmetatable({
-        vehicle_id = 1, signals = {}, arc_levers = {}, alias = {}, points = {}, axles = {},
-        tracks = { "SNH1RT" }, track_keys = { { "SNH1RTR", nil, nil, "SNH1RT_CHK" } },
+        vehicle_id = 1, signals = { "SNH1R" }, signal_keys = { "SNH1R_ASPECT" }, check_keys = { "SNH1R_CHK" }, arc_levers = {}, alias = {}, points = {}, axles = {},
+        tracks = {}, track_keys = {},
     }, { __index = VehicleInfo })
     v:send(-1, sw)
-    c:check("標識: 防護が要らないときは 0", sent.SNH1RT_CHK, 0)
-    sw.nt:get_track("SNH1RT").bookDest = require("src.n_tracs_core.track.book_type").NoBook
+    c:check("標識: 在線がないときは 0", sent.SNH1R_CHK, 0)
+    occ.SNH1RT = true; H.before_process(sw, occ)
     v:send(-1, sw)
-    c:check("標識: 防護なしは、符号を付けた 1", sent.SNH1RT_CHK, -1)
+    c:check("標識: 防護なしは、符号を付けた 1", sent.SNH1R_CHK, -1)
 
-    -- 部品を読んだとき、過走余裕の着点の Paintable を持つビークルだけに送る先ができる
+    -- 部品を読んだとき、過走余裕を持つてこの Paintable を持つビークルだけに送る先ができる
     server.getVehicleComponents = function()
         return { components = {
             buttons = { { name = "N-TRACS RESET" } },
-            signs = { { name = "SNH1RT", pos = {} }, { name = "SNH21AT", pos = {} } },
+            signs = { { name = "SNH1R", pos = {} }, { name = "SNH3R", pos = {} } },
         } }, true
     end
     local loaded = VehicleInfo.new(2, sw)
-    c:check("着点の Paintable", loaded.track_keys[1][4], "SNH1RT_CHK")
-    c:check("ほかの軌道回路", loaded.track_keys[2][4], nil)
+    c:check("過走余裕を持つてこ", loaded.check_keys[1], "SNH1R_CHK")
+    c:check("ほかのてこ", loaded.check_keys[2], nil)
 end
 
 c:report()
