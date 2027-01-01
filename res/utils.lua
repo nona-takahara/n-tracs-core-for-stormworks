@@ -143,8 +143,7 @@ function Utils.unprotected(nt, lever)
     local onward = check[2]
     for i = 1, #onward, 2 do
         local over = nt:get_track(onward[i + 1])
-        if over.book == BookType.RouteLock and over.relatedLever == onward[i]
-            and (nt:get_signal(onward[i]).HR or over:is_short()) then
+        if over:is_route_lock(onward[i]) and (nt:get_signal(onward[i]).HR or over:is_short()) then
             return false
         end
     end
