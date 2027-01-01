@@ -34,6 +34,8 @@ local SoyaBridge     = {}
 function SoyaBridge.new()
     local obj = NtracsObject.create_instance({}, SoyaBridge)
     obj.nt = Ntracs.new()
+    -- 過走余裕の防護を調べる表。res/signal.lua が入れる(build/generate_signal.js)
+    obj.nt.overrun_checks = {}
     obj.areas = {}
     obj.track_bridge = {}
     obj.switch_bridge = {}

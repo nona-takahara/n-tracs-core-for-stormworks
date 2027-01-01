@@ -13,8 +13,29 @@ function generateSignal(obj) {
         out.push(leverLuaCode(name, data, controlsMap[name] || []));
     });
 
+    out.push(overrunChecksLuaCode(obj));
     out.push("end");
     return out.join("\n") + "\n";
+}
+
+// 過走余裕の防護がないかを調べる表。過走余裕を持つ進路のてこごとに、
+// その先へ出る進路(着点が発点)が過走余裕の区間を使う組を並べる。判定は res/utils.lua の unprotected。
+function overrunChecksLuaCode(obj) {
+    const levers = Object.entries(obj).filter(([, d]) => d.auto !== true && d.opening_lever !== true);
+    const entries = new Map();
+    for (const [name, data] of levers) {
+        const overrun = data.overrun_lock || [];
+        if (overrun.length === 0) continue;
+        const onward = [];
+        for (const [next, d] of levers) {
+            if (d.start !== data.destination) continue;
+            for (const track of [...(d.route_lock || []), d.destination]) {
+                if (overrun.includes(track)) onward.push(`"${next}","${track}"`);
+            }
+        }
+        entries.set(name, `["${name}"]={${onward.join(",")}}`);
+    }
+    return `s.nt.overrun_checks={${[...entries.values()].join(",")}}`;
 }
 
 function leverLuaCode(name, data, controls) {

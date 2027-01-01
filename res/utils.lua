@@ -126,6 +126,27 @@ function Utils.someDestination(nt, track_name)
     )
 end
 
+---過走余裕を持つ進路の、過走余裕の防護がなければtrue。
+---ATSの照査の条件と、停止位置の標識へ送る値の、両方がこれを使う。
+---在線は見ない。列車がいないときも、防護がなければtrue。
+---着点から出る進路が過走余裕の区間を進路鎖錠していれば、false。
+---列車の向きは見ない。どの進路を見るかは、照査と標識がてこ名で選ぶ。
+---@param nt Ntracs
+---@param lever string 過走余裕を持つ進路のてこ
+---@return boolean
+function Utils.unprotected(nt, lever)
+    local onward = nt.overrun_checks[lever]
+    if not onward or nt:get_signal(lever):isOverrunProtected(nt) then
+        return false
+    end
+    for i = 1, #onward, 2 do
+        if nt:get_track(onward[i + 1]):is_route_lock(onward[i]) then
+            return false
+        end
+    end
+    return true
+end
+
 ---自分より左のtrack areaにaxleがなければtrue
 ---@param s SoyaBridge
 ---@param area Area
