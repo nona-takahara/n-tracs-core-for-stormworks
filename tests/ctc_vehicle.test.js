@@ -26,6 +26,7 @@ function simulate(scenes) {
         const r = result[scene - 1];
         if (kind === "status") r.status = [...rest.slice(0, 4).map((s) => s === "true"), Number(rest[4])];
         if (kind === "frame") r.frames.push({ calls: Number(rest[1]), pixels: rest[2].match(/.{6}/g) });
+        if (kind === "lit") r.lit = rest[0].split(" ").map(Number);
         if (kind === "dial") r.dials.push(rest[1].split(" ").map(Number));
     }
     return result;
@@ -181,6 +182,7 @@ test("通信が正常でなければ、灯を消して灰色にし、要求を�
     assert.ok(results.every((r) => r.status[4] === layout.version), "CTC_R01 には、いつも版を載せる");
     for (const i of [1, 3, 5]) {
         assert.deepStrictEqual(results[i].dials.at(-1), [0, 0, 0, 0, 0]);
+        assert.deepStrictEqual(results[i].lit, [0, 0, 0, 0, 0]);
         compare(results[i], expected({}, {}, false), `場面${i}`);
     }
 });
@@ -215,6 +217,49 @@ test("割り当てにあるすべての要求が、1つずつ、その駅の Dia
     });
 });
 
+test("インジケータは、組になるボタンと同じチャンネルで点く", () => {
+    const stations = layout.desk_to_addon.slice(1);
+    // 表示用の全フィールドを1つずつ立て、点くインジケータを、要求の名前から求めた期待と比べる
+    const wants = new Map();
+    const want = (key, value, station, bit) => wants.set(`${key}=${value}`, [station, bit]);
+    stations.forEach((channel, station) => channel.items.forEach(({ type, id, bit }) => {
+        if (type === "request") want(`signal.${id}.input`, 1, station, bit);
+        if (type === "switch_request") { want(`switch.${id}.k`, 1, station, bit); want(`switch.${id}.k`, 2, station, bit + 1); }
+        if (type === "arc_request") {
+            want(`arc.${id}.running`, 1, station, bit);
+            want(`arc.${id}.deadlock`, 1, station, bit + 1);
+            want(`arc.${id}.stalled`, 1, station, bit + 1);
+        }
+    }));
+    const cases = layout.addon_to_desk.flatMap((c) => c.items).filter((item) => item.type !== "version" && item.type !== "beat").flatMap((item) => {
+        const { prefix, fields } = layout.types[item.type];
+        return fields.flatMap(([field, width]) => Array.from({ length: field === "k" ? 2 : 2 ** width - 1 }, (_, i) => [[prefix, item.id, field].filter(Boolean).join("."), i + 1]));
+    });
+    const results = simulate([{ ticks: 12, send: channels({}) }, ...cases.map(([key, value]) => ({ ticks: 2, send: channels({ [key]: value }) }))]);
+    assert.deepStrictEqual(results[0].lit, [0, 0, 0, 0, 0]);
+    let count = 0;
+    cases.forEach(([key, value], n) => {
+        const lit = Array(5).fill(0);
+        const at = wants.get(`${key}=${value}`);
+        if (at) { lit[at[0]] = 2 ** (at[1] - 1); count++; }
+        assert.deepStrictEqual(results[n + 1].lit, lit, `${key}=${value}`);
+    });
+    assert.strictEqual(count, wants.size);
+});
+
+test("取消のキーは、Capacitor で延ばして、その駅の reset のビットに足す", () => {
+    const text = fs.readFileSync(path.join(OUT, "main.sw-net"), "utf8").replace(/\s+/g, " ");
+    for (const { name, items } of layout.desk_to_addon.slice(1)) {
+        const id = name.toLowerCase();
+        const { bit } = items.find((item) => item.type === "reset");
+        const hold = text.match(new RegExp(`inst CAPACITOR ${id}_reset_hold \\(charge_time=0, discharge_time=([\\d.]+)\\) : enable="${name} Reset" -> out=(\\w+)`));
+        assert.ok(hold, name);
+        assert.ok(hold[1] * 60 - 1 >= 6, "端数で1 tick短くなっても、アドオンの読取の周期(6 tick)に足りる");
+        assert.ok(text.includes(`(count=1, offset=${bit}) : inc="${name} Request", in1=${hold[2]} -> out=${id}_buttons_out`), name);
+        assert.ok(text.includes(`: inc=${id}_buttons_out, in1=link_ok_out -> out=${id}_gate_out`), name);
+    }
+});
+
 test("操作権の3つの状態を見分ける", () => {
     const at = (control, held) => ({ ticks: 6, send: channels({ control, "control.held": held }) });
     assert.deepStrictEqual(simulate([at(1, 1), at(0, 1), at(0, 0)]).map((r) => r.status.slice(2, 4)), [[true, false], [false, true], [false, false]]);
@@ -228,7 +273,7 @@ test("書き出した XML を読み直しても、同じ結線になる", () => 
     // 読み直すとスクリプトのファイル名だけが変わる。中身を比べ、ほかに違いがないことを見る
     const { matchedPairs, differences } = JSON.parse(stdout);
     const scripts = matchedPairs.map(({ a, b }) => [a.attributes.script_ref, b.attributes.script_ref]).filter(([a]) => a);
-    assert.strictEqual(scripts.length, screens.length + layout.desk_to_addon.length);
+    assert.strictEqual(scripts.length, screens.length + 1 + 2 * (layout.desk_to_addon.length - 1));
     for (const [a, b] of scripts) assert.strictEqual(fs.readFileSync(path.join(work, b), "utf8"), fs.readFileSync(path.join(OUT, a), "utf8"));
     assert.strictEqual(differences.length, scripts.length, stdout.slice(-2000));
 });

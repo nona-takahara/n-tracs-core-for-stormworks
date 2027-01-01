@@ -35,9 +35,9 @@ local function node(name)
     return self
 end
 
-local link, screens, requests = node("link"), {}, {}
+local link, screens, requests, indicators = node("link"), {}, {}, {}
 for i = 1, count do screens[i] = node("screen_" .. i) end
-for i = 1, 5 do requests[i] = node("request") end
+for i = 1, 5 do requests[i], indicators[i] = node("request"), node("indicator_ctc_r0" .. i + 1) end
 
 local clock = 0
 for index, scene in ipairs(scenes) do
@@ -59,6 +59,10 @@ for index, scene in ipairs(scenes) do
             for _, bit in ipairs(scene.press and scene.press[i] or {}) do r.inputs.bools[bit] = true end
             r.env.onTick()
         end
+        for _, r in ipairs(indicators) do
+            r.inputs = { numbers = link.numbers, bools = link.bools }
+            r.env.onTick()
+        end
         if scene.trace then
             local out = {}
             for i, r in ipairs(requests) do out[i] = select(2, GameCtc.decode(r.numbers[1])) end
@@ -67,6 +71,13 @@ for index, scene in ipairs(scenes) do
     end
     local b = link.bools
     print("status", index, tostring(b[1]), tostring(b[2]), tostring(b[3]), tostring(b[4]), select(2, GameCtc.decode(link.numbers[32])))
+    local lit = {}
+    for i, r in ipairs(indicators) do
+        local w = 0
+        for bit = 1, 30 do if r.bools[bit] then w = w | 1 << bit - 1 end end
+        lit[i] = w
+    end
+    print("lit", index, table.concat(lit, " "))
     if scene.draw then
         for i, s in ipairs(screens) do
             s.env.onDraw()

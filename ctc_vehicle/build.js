@@ -10,6 +10,8 @@ const OUT = path.join(ROOT, "dist/ctc_vehicle");
 const LUA_LIMIT = 8192; // Lua ノード1個の文字数の上限(storm-mcl spec LUA)
 const NAME = "NTRACS_CTC_Desk";
 const LINK_BOOL = 32; // request.lua が通信正常を受け取るオンオフのチャンネル
+// 取消のキースイッチは1 tickで切れる。アドオンの読取は6 tickに1回なので、Capacitor で約12 tickに延ばす(端数で1 tick短くなっても足りる)
+const RESET_HOLD = 0.2; // 秒
 
 /** フィールドの名前 → 場所の番号(screen.lua の field が読む形) */
 function fieldRefs(layout) {
@@ -111,6 +113,35 @@ function screenData(panel, layout, refs, number) {
     ].join("\n") + "\n";
 }
 
+// 要求のフィールド → 同じチャンネルで点けるインジケータの [点灯する値, 表示用のフィールド...]。ないものは点灯しない
+const INDICATOR_FIELDS = {
+    "signal.request": [1, "input"],
+    "switch.request_normal": [1, "k"],
+    "switch.request_reverse": [2, "k"],
+    "arc.request_start": [1, "running"],
+    "arc.request_stop": [1, "deadlock", "stalled"],
+};
+
+/** 1駅ぶんのインジケータ。bit → [点灯する値, 場所の番号...] */
+function indicators(layout, channel, refs) {
+    const out = {};
+    for (const item of channel.items) {
+        const { prefix, fields } = layout.types[item.type];
+        fields.forEach(([field], i) => {
+            const [value, ...names] = INDICATOR_FIELDS[`${prefix}.${field}`] || [];
+            if (!names.length) return;
+            out[item.bit + i] = [value, ...names.map((name) => {
+                const key = `${prefix}.${item.id}.${name}`;
+                if (!refs.has(key)) throw new Error(`通信の割り当てに ${key} がありません`);
+                return refs.get(key);
+            })];
+        });
+    }
+    return out;
+}
+
+const indicatorData = (items) => `INDICATORS = {${Object.entries(items).map(([bit, v]) => `[${bit}]={${v.join(",")}}`).join(",")}}\n`;
+
 /** src/<name>.lua と生成したデータをまとめて縮め、dist/ctc_vehicle/scripts/<output>.lua に置く */
 function buildScript(name, output, data) {
     const dir = path.join(OUT, "work", output);
@@ -130,20 +161,24 @@ function portsOf(layout, screens) {
     const place = (items, kind, x, y0, columns, note) => items.map((name, i) => [name, kind, note(name, i), x + (i % columns), y0 - Math.floor(i / columns)]);
     const receive = layout.addon_to_desk.map((c) => c.name);
     const send = layout.desk_to_addon.map((c) => c.name);
-    const stations = send.slice(1).map((name) => `${name} Request`);
+    const stations = (suffix) => send.slice(1).map((name) => `${name} ${suffix}`);
     return [
         // 数値とオンオフ: 上の4段が受信、その下が送信
         ...place(receive, "number_in", 0, 5, 6, (n) => `Keypad ${n}`),
         ...place(send, "number_out", 0, 1, 6, (n) => `Dial ${n}`),
+        ...place(stations("Reset"), "boolean_in", 0, 0, 6, (n) => `Station reset key for ${n.split(" ")[0]}. A 1-tick pulse is enough`),
         // 映像と複合: 数値とは別の層なので、同じマスに重ねて置ける
         ...place(screens.map((i) => `Screen ${i + 1}`), "video_out", 0, 5, 6, (n, i) => `160x96 monitor, no. ${i + 1} from the left`),
-        ...place(stations, "composite_in", 0, 3, 6, (n) => `On/Off ch n = bit n of ${n.split(" ")[0]}, while pressed`),
+        ...place(stations("Request"), "composite_in", 0, 3, 6, (n) => `On/Off ch n = bit n of ${n.split(" ")[0]}, while pressed`),
+        ...place(stations("Indicator"), "composite_out", 0, 2, 6, (n) => `On/Off ch n = indicator paired with the button of bit n of ${n.split(" ")[0]}`),
         ...place(["CTC Status"], "composite_out", 0, 0, 6, () => "On/Off ch1 = link OK, ch2 = version mismatch, ch3 = this desk has control, ch4 = another desk has control"),
     ];
 }
 
+const resetBit = (layout, name) => layout.desk_to_addon.find((c) => c.name === name).items.find((item) => item.type === "reset").bit;
+
 function netlist(layout, screens, ports) {
-    const type = { number_in: "in number", number_out: "out number", composite_out: "out composite", video_out: "out video", composite_in: "in composite" };
+    const type = { boolean_in: "in boolean", number_in: "in number", number_out: "out number", composite_out: "out composite", video_out: "out video", composite_in: "in composite" };
     const receive = layout.addon_to_desk.map((c) => c.name);
     const [common, ...stations] = layout.desk_to_addon.map((c) => c.name);
     const id = (name) => name.toLowerCase();
@@ -163,9 +198,14 @@ ${ports.map(([name, kind]) => `  port ${type[kind].split(" ")[0]} "${name}" : ${
   # --- 画面: 左から順に1枚ずつ。link の出力をそのまま読む ---
 ${screens.map((i) => `  inst LUA screen_${i + 1} (script_ref="scripts/screen_${i + 1}.lua") : composite=link_out -> video="Screen ${i + 1}"`).join("\n")}
 
-  # --- 要求の送信: 1駅に1組。通信が正常な間だけ、押された要求を Dial へ出す ---
+  # --- インジケータ: 1駅に1つ。同じチャンネルのボタンと同じパネルに置けるように、操作用チャンネルの bit に合わせて出す ---
+${stations.map((n) => `  inst LUA ${id(n)}_indicator (script_ref="scripts/indicator_${id(n)}.lua") : composite=link_out -> composite="${n} Indicator"`).join("\n")}
+
+  # --- 要求の送信: 1駅に1組。取消のキーを延ばして足し、通信が正常な間だけ、押された要求を Dial へ出す ---
   inst COMPOSITE_READ_NUMBER ${id(common)}_value (channel=32) : composite=link_out -> out="${common}"
-${stations.map((n) => `  inst COMPOSITE_WRITE_BOOLEAN ${id(n)}_gate (count=1, offset=${LINK_BOOL}) : inc="${n} Request", in1=link_ok_out -> out=${id(n)}_gate_out
+${stations.map((n) => `  inst CAPACITOR ${id(n)}_reset_hold (charge_time=0, discharge_time=${RESET_HOLD}) : enable="${n} Reset" -> out=${id(n)}_reset_out
+  inst COMPOSITE_WRITE_BOOLEAN ${id(n)}_reset (count=1, offset=${resetBit(layout, n)}) : inc="${n} Request", in1=${id(n)}_reset_out -> out=${id(n)}_buttons_out
+  inst COMPOSITE_WRITE_BOOLEAN ${id(n)}_gate (count=1, offset=${LINK_BOOL}) : inc=${id(n)}_buttons_out, in1=link_ok_out -> out=${id(n)}_gate_out
   inst LUA ${id(n)}_request (script_ref="scripts/request.lua") : composite=${id(n)}_gate_out -> composite=${id(n)}_request_out
   inst COMPOSITE_READ_NUMBER ${id(n)}_value (channel=1) : composite=${id(n)}_request_out -> out="${n}"`).join("\n")}
 end
@@ -197,6 +237,10 @@ function build() {
     const refs = fieldRefs(layout);
     const screens = [...Array(panel.width / panel.screen).keys()];
     const sizes = { link: buildScript("link", "link", `CHANNELS = ${layout.addon_to_desk.length}\nVERSION = ${layout.version}\n`), request: buildScript("request", "request") };
+    for (const channel of layout.desk_to_addon.slice(1)) {
+        const output = `indicator_${channel.name.toLowerCase()}`;
+        sizes[output] = buildScript("indicator", output, indicatorData(indicators(layout, channel, refs)));
+    }
     for (const i of screens) sizes[`screen_${i + 1}`] = buildScript("screen", `screen_${i + 1}`, screenData(panel, layout, refs, i));
     for (const [name, size] of Object.entries(sizes)) console.log(`${name}: ${size} / ${LUA_LIMIT} 字`);
 
