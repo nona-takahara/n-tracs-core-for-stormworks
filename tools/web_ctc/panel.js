@@ -1,5 +1,5 @@
 // 画面の状態を、アドオン(src/n_tracs_soyabridge/web_ctc.lua)が送るキーと値のまま持って、図に反映する。
-//   track.<id>.short / .locked (0,1)  track.<id>.arc (運行番号。0 はなし)
+//   track.<id>.short / .locked (0,1)  track.<id>.arc (ARC 指令値。0 はなし。読み方は train.js)
 //   switch.<id>.k (0 不明、1 定位、2 反位)
 //   signal.<id>.aspect (0〜4)  signal.<id>.input (0,1)
 // 次の2つは、アドオンがまだ送らないので仮のキー
@@ -42,9 +42,17 @@ function render() {
     }
     for (const el of $("[data-arc]", map)) {
         const id = el.dataset.arc;
-        const train = value(`track.${id}.arc`);
-        el.textContent = train ? String(train).padStart(2, "0") : "";
-        map.querySelector(`[data-plate="${id}"]`).style.display = train ? "inline" : "none";
+        const train = decodeTrain(value(`track.${id}.arc`));
+        const label = [train.pp ? number(train.pp) : "", train.type, train.destination].filter(Boolean).join(" ");
+        el.textContent = label;
+        const plate = map.querySelector(`[data-plate="${id}"]`);
+        plate.style.display = label ? "inline" : "none";
+        if (label) {
+            // 札は文字の長さに合わせる
+            const width = Math.max(48, el.getComputedTextLength() + 16);
+            plate.setAttribute("width", width);
+            plate.setAttribute("x", Number(el.getAttribute("x")) - width / 2);
+        }
     }
     for (const el of $("[data-route]", map)) {
         const open = el.dataset.route.split(" ").find((id) => value(`signal.${id}.aspect`));
@@ -62,11 +70,16 @@ function render() {
         el.classList.toggle("input", levers.some((id) => value(`signal.${id}.input`)));
         if (el.classList.contains("lamp")) for (let a = 1; a <= 4; a++) el.classList.toggle(`a${a}`, aspect === a);
     }
+    // 窓のキーは運行番号だけなので、種別と行き先は、同じ運行番号の在線の指令値から引く
+    const running = new Map(Object.keys(state).filter((k) => /^track\..*\.arc$/.test(k))
+        .map((k) => decodeTrain(value(k))).filter((t) => t.type || t.destination).map((t) => [t.pp, t]));
     for (const el of $("[data-window]", map)) {
         const s = value(`arc.${el.dataset.window}.state`);
         for (let i = 1; i <= 3; i++) el.classList.toggle(`s${i}`, s === i);
         const train = value(`arc.${el.dataset.window}.train`);
-        el.querySelector("text").textContent = s ? String(train).padStart(2, "0") : "";
+        el.querySelector(".train").textContent = s ? number(train) : "";
+        const found = s ? running.get(train) : undefined;
+        el.querySelector(".label").textContent = found ? [found.type, found.destination].filter(Boolean).join(" ") : "";
     }
     for (const el of $("[data-arcst]", map)) {
         const s = value(`arc.${el.dataset.arcst}.state`);
@@ -84,6 +97,7 @@ function render() {
 
 // ---- 操作盤。できる要求は CTC ビークルと同じ(res/ctc_layout.json の desk_to_addon) ----
 const short = (id) => id.replace(/^[A-Z]+/, "");
+const number = (pp) => String(pp).padStart(2, "0");
 const ARC_STATES = ["停止中", "制御中", "デッドロック", "要求進路の支障"];
 const byId = (id) => document.getElementById(id);
 
@@ -213,7 +227,8 @@ function sample() {
         "signal.NHB_TKM5.aspect": 4, "signal.TKM_NHB1.aspect": 4, "signal.TKM_NHB4.aspect": 2,
         "signal.NHB12L.aspect": 1,
         "switch.TKM23.k": 2,
-        "track.NHB5LT.arc": 12, "track.NHB_TKM2T.arc": 23, "track.TKM_NHB3T.arc": 24,
+        // 指令値は pp b tt dd。下りの急行 南江町、上りの各停 北港、上りの回送 高見が丘
+        "track.NHB5LT.arc": 1225060, "track.NHB_TKM2T.arc": 2321030, "track.TKM_NHB3T.arc": 2410340,
         "arc.1.state": 1, "arc.1.train": 12, "arc.3.state": 2, "arc.3.train": 23, "arc.4.state": 3, "arc.4.train": 24,
     });
     ctc.apply(facts);

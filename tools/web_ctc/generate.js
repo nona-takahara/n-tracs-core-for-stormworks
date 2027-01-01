@@ -407,7 +407,7 @@ const data = {
 
 const out = path.resolve(values.out || at("dist/web_ctc.html"));
 const template = fs.readFileSync(path.join(__dirname, "panel.html"), "utf8");
-const script = fs.readFileSync(path.join(__dirname, "panel.js"), "utf8");
+const script = ["train.js", "panel.js"].map((f) => fs.readFileSync(path.join(__dirname, f), "utf8")).join("\n");
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, template.replace("<!--SVG-->", () => svg)
     .replace("/*DATA*/null", () => JSON.stringify(data).replace(/</g, "\\u003c"))
