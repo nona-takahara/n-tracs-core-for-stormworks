@@ -59,6 +59,7 @@ function Signal.new(itemName, startTrack, destination, switches, routeLock, over
     obj.nextAspect = 0
     obj.startTrack = startTrack
     obj.destination = destination
+    obj.destinationList = { destination }
     obj.switches = switches
     obj.approachTrack = approachTrack
     obj.routeLock = routeLock
@@ -206,7 +207,7 @@ function Signal:isOverrunOnly(name, nt)
     local switch = nt:get_switch(name)
     return switch:isRelatedToAny(self.overrunLock)
         and not switch:isRelatedToAny(self.routeLock)
-        and not switch:isRelatedToAny({ self.destination })
+        and not switch:isRelatedToAny(self.destinationList)
 end
 
 ---過走余裕の区間のためだけに必要な転てつ器が、すべて所定の向きに開通しているかを調べます

@@ -42,6 +42,12 @@ function Axle.new(vehicle_id, name, voxelPos)
     obj.disable_short = false
     obj.velocity = 0
     obj.sending = {}
+    -- 部品の名前は毎周期使うので、ここで一度だけ組み立てる
+    obj.key_arc = name .. "_ARC"
+    obj.key_h0 = name .. "_H0"
+    obj.key_h1 = name .. "_H1"
+    obj.key_h2 = name .. "_H2"
+    obj.key_area = name .. "_A"
     return obj
 end
 
@@ -62,18 +68,21 @@ function Axle:get_position(dt)
 
     if ss then
         local x, y, z = matrix.position(mtx)
-        self.delta_pos = {
-            x = (x - self.real_pos.x) / (dt / 60),
-            y = (y - self.real_pos.y) / (dt / 60),
-            z = (z - self.real_pos.z) / (dt / 60)
-        }
-        self.velocity = math.sqrt(self.delta_pos.x ^ 2 + self.delta_pos.y ^ 2 + self.delta_pos.z ^ 2)
-        self.real_pos = { x = x, y = y, z = z }
+        local d, p = self.delta_pos, self.real_pos
+        if not d then
+            d = {}
+            self.delta_pos = d
+        end
+        d.x = (x - p.x) / (dt / 60)
+        d.y = (y - p.y) / (dt / 60)
+        d.z = (z - p.z) / (dt / 60)
+        self.velocity = math.sqrt(d.x ^ 2 + d.y ^ 2 + d.z ^ 2)
+        p.x, p.y, p.z = x, y, z
     end
 
     ---@type SWVehicleDialData
     local dialArc
-    dialArc, ss = server.getVehicleDial(self.vehicle_id, self.itemName .. "_ARC")
+    dialArc, ss = server.getVehicleDial(self.vehicle_id, self.key_arc)
     if ss then
         self.arc = dialArc.value
     end
@@ -91,6 +100,9 @@ function Axle:clear_velocity()
     self.velocity = 0
 end
 
+-- 探索の作業表。毎回作り直さず、訪問済みは探索ごとの番号で区別する
+local queue, visited, stamp = {}, {}, 0
+
 ---輪軸の現在地を更新します
 ---@param sw SoyaBridge
 function Axle:search(sw)
@@ -107,19 +119,17 @@ function Axle:search(sw)
     end
     self.area = self.area or sw.default_area
 
-    ---@type number[]
-    local queue = {}
-    local visited = {}
-    local front = 1
+    stamp = stamp + 1
+    local front, last = 1, 1
 
     ---@type Area
     local targetArea
     local found = false
 
-    table.insert(queue, self.area)
-    visited[self.area] = true
+    queue[1] = self.area
+    visited[self.area] = stamp
     -- BFS
-    while front <= #queue do
+    while front <= last do
         targetArea = sw.areas[queue[front]]
 
         -- previous は上ですでに判定した。隣接候補の追加は従来の順番で行う。
@@ -129,16 +139,18 @@ function Axle:search(sw)
         end
 
         for _, adjacentArea in ipairs(targetArea.leftAreaIds) do
-            if not visited[adjacentArea] then
-                visited[adjacentArea] = true
-                table.insert(queue, adjacentArea)
+            if visited[adjacentArea] ~= stamp then
+                visited[adjacentArea] = stamp
+                last = last + 1
+                queue[last] = adjacentArea
             end
         end
 
         for _, adjacentArea in ipairs(targetArea.rightAreaIds) do
-            if not visited[adjacentArea] then
-                visited[adjacentArea] = true
-                table.insert(queue, adjacentArea)
+            if visited[adjacentArea] ~= stamp then
+                visited[adjacentArea] = stamp
+                last = last + 1
+                queue[last] = adjacentArea
             end
         end
 
@@ -155,12 +167,12 @@ end
 
 ---@param sign number
 function Axle:send(sign)
-    local sending = self.sending or { 0, 0 }
-    server.setVehicleKeypad(self.vehicle_id, self.itemName .. "_H0", sending[1])
-    server.setVehicleKeypad(self.vehicle_id, self.itemName .. "_H1", 1 * sign)
-    server.setVehicleKeypad(self.vehicle_id, self.itemName .. "_H2", sending[2])
-    server.setVehicleKeypad(self.vehicle_id, self.itemName .. "_A", self.area or -1)
-    self.sending = { 0, 0 }
+    local sending = self.sending
+    server.setVehicleKeypad(self.vehicle_id, self.key_h0, sending[1])
+    server.setVehicleKeypad(self.vehicle_id, self.key_h1, 1 * sign)
+    server.setVehicleKeypad(self.vehicle_id, self.key_h2, sending[2])
+    server.setVehicleKeypad(self.vehicle_id, self.key_area, self.area or -1)
+    sending[1], sending[2] = 0, 0
 end
 
 return Axle
