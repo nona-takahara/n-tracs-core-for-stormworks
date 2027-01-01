@@ -68,6 +68,23 @@ approach_lock_time = 20
 
 update_callback = 'u.StandardAspectCallback_3rd_G_Y_R("NHB5R")'
 
+[NHB2RZ]
+start = "HLT_NHB1T"
+destination = "NHB5LT"
+direction = "right"
+switches = []
+route_lock = []
+
+overrun_lock = []
+overrun_lock_time = 0
+
+signal_track = []
+
+approach_track = ["HLT_NHB1T"]
+approach_lock_time = 20
+
+update_callback = 'u.StandardAspectCallback_2nd(1)'
+
 [NHB11R]
 start = "NHB4LT"
 destination = "NHB13RT"
@@ -157,22 +174,58 @@ approach_lock_time = 40
 
 update_callback = 'u.StandardAspectCallback_2nd(2)'
 
-[NHB5L]
-start = "TKM_NHB1T"
+# 北港駅上り本線第2場内信号機
+[NHB3L]
+start = "NHB21T"
 destination = "NHB5LT"
 direction = "left"
-switches = [{ sw = "NHB22", t = "reverse" }, { sw = "NHB21", t = "normal" }]
-route_lock = ["NHB13RT", "NHB23T", "NHB22AT", "NHB21T"]
+switches = []
+route_lock = []
 
 overrun_lock = []
 overrun_lock_time = 0
 
-signal_track = ["NHB13RT", "NHB23T", "NHB22AT", "NHB21T", "NHB5LT"]
+signal_track = ["NHB5LT"]
+
+approach_track = []
+approach_lock_time = 0
+
+# todo: NHB5L->NHB3Lの現示展開がまだ決まっていない
+update_callback = 'u.StandardAspectCallback_3rd_G_Y_R("NHB2L")'
+
+[NHB3LZ]
+start = "NHB21T"
+destination = "NHB5LT"
+direction = "left"
+switches = []
+route_lock = []
+
+overrun_lock = []
+overrun_lock_time = 0
+
+signal_track = []
+
+approach_track = []
+approach_lock_time = 0
+
+update_callback = 'u.StandardAspectCallback_2nd(1)'
+
+[NHB5L]
+start = "TKM_NHB1T"
+destination = "NHB21T"
+direction = "left"
+switches = [{ sw = "NHB22", t = "reverse" }, { sw = "NHB21", t = "normal" }]
+route_lock = ["NHB13RT", "NHB23T", "NHB22AT"]
+
+overrun_lock = []
+overrun_lock_time = 0
+
+signal_track = ["NHB13RT", "NHB23T", "NHB22AT", "NHB21T"]
 
 approach_track = ["TKM_NHB1T"]
 approach_lock_time = 40
 
-update_callback = 'u.StandardAspectCallback_3rd_G_Y_R("NHB2L")'
+update_callback = 'u.StandardAspectCallback_3rd_G_Y_R("NHB3L")'
 
 [NHB11L]
 start = "NHB13RT"
@@ -198,12 +251,46 @@ destination = "NHB5LT"
 direction = "left"
 kind = "shunt"
 switches = [{ sw = "NHB22", t = "reverse" }, { sw = "NHB21", t = "normal" }]
-route_lock = ["NHB23T", "NHB22AT", "NHB21T"]
+route_lock = ["NHB23T", "NHB22AT"]
 
 overrun_lock = []
 overrun_lock_time = 0
 
-signal_track = ["NHB23T", "NHB22AT", "NHB21T", "NHB5LT"]
+signal_track = ["NHB23T", "NHB22AT", "NHB21T"]
+
+approach_track = []
+approach_lock_time = 0
+
+update_callback = 'u.StandardAspectCallback_2nd(1)'
+
+[NHB15LZ]
+start = "NHB21T"
+destination = "NHB5LT"
+direction = "left"
+switches = []
+route_lock = []
+
+overrun_lock = []
+overrun_lock_time = 0
+
+signal_track = []
+
+approach_track = []
+approach_lock_time = 0
+
+update_callback = 'u.StandardAspectCallback_2nd(1)'
+
+[NHB15L]
+start = "NHB21T"
+destination = "NHB5LT"
+direction = "left"
+switches = []
+route_lock = []
+
+overrun_lock = []
+overrun_lock_time = 0
+
+signal_track = ["NHB5LT"]
 
 approach_track = []
 approach_lock_time = 0
