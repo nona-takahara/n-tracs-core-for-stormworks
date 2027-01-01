@@ -107,4 +107,3 @@ python3 tools/ctc_panel/lights.py panel.json res/ctc_panel.json
 - Keypad の値が、複合信号と Lua を通っても変わらないこと。
 - 同じチャンネルのボタンとインジケータを1枚のパネルに置いたとき、ボタンを押していなくてもインジケータが点くこと。
 - 取消のキースイッチのループバックと Capacitor で、取消が毎回届くこと。
-- `N-TRACS RESET` をキースイッチにしたとき、回すと `onButtonPress` が呼ばれること。呼ばれなければ、ボタンに替えます。
