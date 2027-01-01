@@ -11,7 +11,7 @@ const jar = path.resolve(process.env.TLA2TOOLS_JAR || path.join(root, "temp", "t
 // 調べる遷移の数。overrun_chain は、1500 では TR-03 の誤りを見つけられなかったので増やしてある
 const LIMIT = "1500";
 const CASES = [
-    ["opposing_switch"], ["opposing_plain"], ["following"], ["following_plain"], ["overrun_chain", "8000"], ["start_inside"],
+    ["opposing_switch"], ["opposing_plain"], ["following"], ["following_plain"], ["overrun_chain", "8000"], ["start_inside"], ["start_switch"],
     ["fallback"], ["direction"], ["opening_auto"], ["overrun_switch"], ["opening_switch"], ["call_on"], ["closing_stick"], ["outside"],
 ];
 

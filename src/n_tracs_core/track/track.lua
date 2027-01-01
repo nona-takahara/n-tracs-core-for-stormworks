@@ -348,6 +348,19 @@ function Track:is_locked(temporaryIsNotLocked)
     end
 end
 
+---この区間の予約が、関連する転てつ器を鎖錠するかを取得します。
+---発点の予約は鎖錠しません。進路が防護するのは、発点より先だからです(CoreRequirements.tla の D-15)。
+---@param temporaryIsNotLocked boolean
+---@param nt Ntracs
+---@return boolean
+function Track:is_switch_locked(temporaryIsNotLocked, nt)
+    if self.book == BookType.Start
+        or (self.book == BookType.Temporary and nt:get_signal(self.relatedLever).startTrack == self.itemName) then
+        return next(self.dests) ~= nil or next(self.overRuns) ~= nil
+    end
+    return self:is_locked(temporaryIsNotLocked)
+end
+
 ---この区間が、leverの進路の次の区間の予約解除を抑えていなければtrueを返します。
 ---抑えるのは、leverの進路自身が、進路鎖錠か着点(過走防護中)として予約している間だけです。
 ---他の進路の予約は見ません。見ると、先に解けた手前の区間を他の進路が予約したときに、着点の予約が残り続けます。

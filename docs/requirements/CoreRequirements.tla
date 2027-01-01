@@ -176,6 +176,8 @@ LeverRelay(r) == lever[r] /\ \A w \in SiteSwitches :
 
 \* D-15 [案] 転てつ器の「鎖錠」とは、次の Locked が成り立つことをいう。何のための条件かは S-06 に書く。
 \*      進路外の転てつ器 (Outside) とは、進路が向きを必要とするが、関連区間が進路にも過走余裕区間にもかからないものをいう。
+\*      発点の予約では鎖錠しない。発点に転てつ器がある綾瀬駅 (当時は帝都高速度交通営団) の例も、そうなっている
+\*      (設計者が 2027-01-01 に確認した)。
 Outside(r, w) == Needs[r][w] # "any" /\ Related[w] \cap (PathSet(r) \cup Overrun[r]) = {}
 OutsideHeld(r) ==
     \/ approach[r]

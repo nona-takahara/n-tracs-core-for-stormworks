@@ -103,6 +103,18 @@ return {
             { id = "DB", kind = "direction", myDir = -1, mySw = "FB", otherSw = "FA" },
         },
     },
+    -- 発点に転てつ器 P がある進路 In2。Side は P を反対の向きで通る。Q は同じ区間の、現場扱いの転てつ器。
+    -- 場内を二つに分けたときの配線で、発点の予約で P を鎖錠してしまうと、Side が進めなくなる
+    start_switch = {
+        tracks = { "A", "M", "B", "C" },
+        switches = { { id = "P", related = { "M" } }, { id = "Q", site = true, related = { "M" } } },
+        levers = {
+            sig("In1", L, "A", {}, "M", { switches = { { "P", 1 } } }),
+            sig("In2", L, "M", {}, "B", { approach = {}, lock = 0 }),
+            sig("Side", L, "A", { "M" }, "C", { switches = { { "P", -1 } } }),
+        },
+        moves = true,
+    },
     -- 開通てこと自動信号
     opening_auto = {
         tracks = { "A", "B", "O" },

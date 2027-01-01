@@ -519,6 +519,10 @@ for _, a in ipairs(targets) do
                 s.occ[dest] = nil; s:run(8); s:settle(30)
             end)
             if a ~= b then
+                -- 列車等が来ないまま、先の進路が予約し続ける。必要以上に鎖錠していれば、後の進路の転てつ器や現示が進まない (G-01、G-03)
+                each_mode("先の進路を現示したまま " .. a .. " に対して " .. b, ONE, function(s)
+                    s:lever(a, true); s:until_hr(a); s:lever(b, true); s:run(8); s:settle(30)
+                end)
                 each_mode("先のてこを定位に戻して後へ替える " .. a .. " から " .. b, ONE, function(s)
                     s:lever(a, true); s:until_hr(a); s:lever(b, true); s:run(4)
                     s:lever(a, false); s:run(6); s:settle(30)

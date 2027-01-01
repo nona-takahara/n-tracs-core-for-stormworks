@@ -73,7 +73,7 @@ function Switch:getWLR(nt)
         if lever:isHoldingOutside(nt) then return false end
     end
     for _, value in ipairs(self.relatedTracks) do
-        if nt:get_track(value):is_short() or nt:get_track(value):is_locked(not self.isSite) then
+        if nt:get_track(value):is_short() or nt:get_track(value):is_switch_locked(not self.isSite, nt) then
             return false
         end
     end

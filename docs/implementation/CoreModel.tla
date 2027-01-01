@@ -115,7 +115,8 @@ ProcessTrack(t, st) ==
 (* SW: 転てつ器 *)
 
 \* SW-01 [現状] てっ査鎖錠。関連区間に在線があれば、WLR は落下し、転換できない。
-\* SW-02 [現状] 関連区間にメイン予約があれば、WLR は落下し、転換できない。
+\* SW-02 [現状] 関連区間にメイン予約があれば、WLR は落下し、転換できない。ただし、その区間を発点とする進路の予約は数えない。
+\*              要求の D-15 と同じである。
 \* SW-03 [現状] 仮予約を転換不可に数えるのは、現場扱いの転てつ器と仮想方向分岐器だけである。
 \* SW-04 [現状] 着点予約がある区間は、メイン予約がなくても、転換できない。停車したとみなせたあとも含む。要求の S-06 に合わせた。
 \*              過走余裕の予約だけの区間も、転換できない。開通てこの予約も同じである。
@@ -135,7 +136,8 @@ Movable(w, st) ==
     /\ \A t \in Sw[w].related :
         /\ ~st.t[t].short
         /\ st.t[t].dests = {} /\ st.t[t].over = {}
-        /\ st.t[t].main \in (IF Sw[w].site THEN {"NoBook"} ELSE {"NoBook", "Temporary"})
+        /\ \/ st.t[t].main \in (IF Sw[w].site THEN {"NoBook", "Start"} ELSE {"NoBook", "Start", "Temporary"})
+           \/ st.t[t].main = "Temporary" /\ Sg[st.t[t].mOwner].start = t
 
 \* SW-05 [現状] 転換指令 W は、WLR が扛上しているときだけ書き換える。落下しているときは何もしない。
 Move(w, target, st) ==
