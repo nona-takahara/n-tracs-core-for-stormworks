@@ -45,7 +45,7 @@ flowchart LR
 | `Screen 1`〜`Screen 7` | 映像の出力 | 160x96 の画面。盤面の左から順 |
 | `CTC Status` | 複合の出力 | 状態ランプ。オンオフの ch1 = 通信正常、ch2 = 版の不一致、ch3 = この卓が操作権を持つ、ch4 = ほかの卓が操作権を持つ |
 
-`Activate CTC`、`Release CTC`、`N-TRACS RESET` のボタンは、アドオンが直接読むので、マイコンにはつなぎません。
+`Activate CTC`、`Release CTC`、`N-TRACS RESET` の部品は、アドオンが名前で直接読むので、マイコンにはつなぎません。アドオンは、押された瞬間に呼ばれる `onButtonPress` で受け取ります。Dial のように6 tick ごとに読むのではないため、オンの時間を延ばす必要はありません。
 
 ## 操作部の配線
 
@@ -107,3 +107,4 @@ python3 tools/ctc_panel/lights.py panel.json res/ctc_panel.json
 - Keypad の値が、複合信号と Lua を通っても変わらないこと。
 - 同じチャンネルのボタンとインジケータを1枚のパネルに置いたとき、ボタンを押していなくてもインジケータが点くこと。
 - 取消のキースイッチのループバックと Capacitor で、取消が毎回届くこと。
+- `N-TRACS RESET` をキースイッチにしたとき、回すと `onButtonPress` が呼ばれること。呼ばれなければ、ボタンに替えます。
