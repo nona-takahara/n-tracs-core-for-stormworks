@@ -1158,11 +1158,10 @@ update_callback = 'u.StandardAspectCallback_3rd_G_Y_R("NMC_SNH3")'
 # update_callback = 'function(lever, nt, dt) if lever.HR then return u.StandardAspectCallback_2nd(4) elseif lever.HyR then return 1 else return 0 end end'
 #
 # 要件B: 開通てこ
-# 信号を現示しない新しい種別のてこです。TOML固定方向で過走防護区間をデフォルト開通させておきます。
-# route_lock/destination として実際にその区間を使う信号機には自然に明け渡されますが、
-# overrun_lock としてのみ使う信号機には所有権を奪われません。
+# 過走余裕区間の開通方向を、手で決めておくためのてこです。信号は現示しません(docs/usage/signal-toml.md の「開通てこ」)。
 #
 # [XXXX_OPL]
 # opening_lever = true
 # direction = "right"
 # overrun_lock = ["XXX1T", "XXX2T"]
+# switches = [{ sw = "XXX21", t = "normal" }]

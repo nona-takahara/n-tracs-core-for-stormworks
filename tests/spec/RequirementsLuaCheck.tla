@@ -13,9 +13,6 @@ VARIABLES tr, n,
     peak  \* <<T-01, T-02, T-03>>。それぞれ <<必要な Slack, その進路>>
 allVars == <<vars, tr, n, peak>>
 
-cStickLocking == [r \in Routes |-> FALSE]
-\* 閉路鎖錠は、本番の設定にも Lua にもまだない
-cClosing      == [r \in Routes |-> {}]
 cSeparate     == [a \in Routes |-> [b \in Routes |-> {}]]
 cNoFinals     == <<>>
 cNoPeak       == [i \in 1..3 |-> <<0, "">>]
@@ -32,8 +29,7 @@ HoldOf(i)  == [r \in Routes |-> Get(S(i)[5], r, {})]
 ApproachOf(i) == [r \in Routes |-> r \in S(i)[IF LockMeaning = "asr" THEN 6 ELSE 11]]
 GoOf(i)    == [r \in Routes |-> IF r \in S(i)[7] THEN "clear" ELSE IF r \in S(i)[8] THEN "caution" ELSE "stop"]
 AutoOf(i)  == [a \in AutoSignals |-> a \in S(i)[9]]
-\* 今の開通てこは、てこの入力を持たないので、いつも反位とみなす。初めの状態 (S-11) だけは定位とする
-OpenLeverOf(k) == [o \in Openings |-> k > 1]
+OpenLeverOf(i) == [o \in Openings |-> o \in S(i)[13]]
 OpenHoldOf(i)  == [o \in Openings |-> o \in S(i)[12]]
 CmdOf(i)   == [w \in Switches |-> Get(S(i)[10], w, "none")]
 
@@ -44,9 +40,8 @@ Rows(k)    == Traces[k][2]
 (* 破れたときに、どの進路で破れたかを調べる。要求の式を、進路を絞ってもう一度かけるだけである *)
 One(r)    == INSTANCE CoreRequirements WITH Routes <- {r}, AutoSignals <- {}
 Two(a, b) == INSTANCE CoreRequirements WITH Routes <- {a, b}, AutoSignals <- {}
-\* 現場扱いの転てつ器 (仮想方向分岐器を除く) は、転換指令では転換しないので、E-04 (指令方向にだけ転換する) をかけない。
-\* 代わりに、鎖錠されている間は転換できないものとして、記録係が動かす
-Moved     == INSTANCE CoreRequirements WITH Switches <- Switches \ cSiteReal
+\* 仮想方向分岐器は、現場で転換することがないので、E-04 の現場扱いの例外を認めずに調べる
+Moved     == INSTANCE CoreRequirements WITH SiteSwitches <- cSiteReal
 OneAuto(a) == INSTANCE CoreRequirements WITH Routes <- {}, AutoSignals <- {a}
 None      == INSTANCE CoreRequirements WITH Routes <- {}
 Live      == {r \in Routes : hold[r] # {} \/ approach[r] \/ Shown(r) \/ lever[r]}
@@ -86,11 +81,11 @@ StepReport ==
 -----------------------------------------------------------------------------
 Load(k) ==
     /\ occ = OccOf(k) /\ pos = PosOf(k) /\ lever = LeverOf(k) /\ hold = HoldOf(k)
-    /\ openLever = OpenLeverOf(n) /\ openHold = OpenHoldOf(k)
+    /\ openLever = OpenLeverOf(k) /\ openHold = OpenHoldOf(k)
     /\ approach = ApproachOf(k) /\ go = GoOf(k) /\ autoGo = AutoOf(k) /\ cmd = CmdOf(k)
 LoadNext(k) ==
     /\ occ' = OccOf(k) /\ pos' = PosOf(k) /\ lever' = LeverOf(k) /\ hold' = HoldOf(k)
-    /\ openLever' = OpenLeverOf(n') /\ openHold' = OpenHoldOf(k)
+    /\ openLever' = OpenLeverOf(k) /\ openHold' = OpenHoldOf(k)
     /\ approach' = ApproachOf(k) /\ go' = GoOf(k) /\ autoGo' = AutoOf(k) /\ cmd' = CmdOf(k)
 MonitorsZero ==
     /\ dwell = [r \in Routes |-> 0] /\ overran = [r \in Routes |-> FALSE] /\ stopFor = [r \in Routes |-> 0]

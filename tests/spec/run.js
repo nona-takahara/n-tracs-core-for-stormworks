@@ -10,11 +10,9 @@ const root = path.join(__dirname, "..", "..");
 const jar = path.resolve(process.env.TLA2TOOLS_JAR || path.join(root, "temp", "tla2tools.jar"));
 // 調べる遷移の数。overrun_chain は、1500 では TR-03 の誤りを見つけられなかったので増やしてある
 const LIMIT = "1500";
-// sync は、仮想方向分岐器の before_process() を呼び出し側が呼ぶ場合。本番のアドオンは呼ばない(nosync)
 const CASES = [
-    ["opposing_switch", "sync"], ["opposing_plain", "sync"], ["following", "sync"], ["following_plain", "sync"],
-    ["overrun_chain", "sync", "8000"], ["start_inside", "sync"],
-    ["fallback", "sync"], ["direction", "sync"], ["direction", "nosync"], ["opening_auto", "sync"], ["overrun_switch", "sync"],
+    ["opposing_switch"], ["opposing_plain"], ["following"], ["following_plain"], ["overrun_chain", "8000"], ["start_inside"], ["start_switch"],
+    ["fallback"], ["direction"], ["opening_auto"], ["overrun_switch"], ["opening_switch"], ["call_on"], ["closing_stick"], ["outside"],
 ];
 
 function run(cmd, args, cwd) {
@@ -28,12 +26,12 @@ function run(cmd, args, cwd) {
     });
 }
 
-async function check([layout, sync, limit = LIMIT], work) {
-    const dir = path.join(work, `${layout}_${sync}`);
+async function check([layout, limit = LIMIT], work) {
+    const dir = path.join(work, layout);
     fs.mkdirSync(dir);
     fs.copyFileSync(path.join(root, "docs", "implementation", "CoreModel.tla"), path.join(dir, "CoreModel.tla"));
     for (const f of ["CoreLuaCheck.tla", "CoreLuaCheck.cfg"]) fs.copyFileSync(path.join(__dirname, f), path.join(dir, f));
-    const rec = await run("lua", ["tests/spec/record_core.lua", layout, sync, limit], root);
+    const rec = await run("lua", ["tests/spec/record_core.lua", layout, limit], root);
     if (rec.code !== 0) return { ok: false, text: rec.err };
     fs.writeFileSync(path.join(dir, "CoreLuaData.tla"), rec.out);
     // 標準モジュールの展開先が並行する TLC と重ならないように、一時フォルダーを分ける
@@ -54,14 +52,14 @@ async function main() {
     }
     const work = fs.mkdtempSync(path.join(os.tmpdir(), "ntracs-spec-"));
     // 時間のかかるものから始める
-    const queue = CASES.slice().sort((a, b) => (b[2] || 0) - (a[2] || 0));
+    const queue = CASES.slice().sort((a, b) => (b[1] || 0) - (a[1] || 0));
     let failed = 0;
     const worker = async () => {
         while (queue.length > 0) {
             const c = queue.shift();
             const r = await check(c, work);
             if (!r.ok) failed++;
-            console.log(`[${r.ok ? "PASS" : "FAIL"}] ${c[1]}  ${r.text || c[0]}`);
+            console.log(`[${r.ok ? "PASS" : "FAIL"}] ${r.text || c[0]}`);
         }
     };
     await Promise.all(Array.from({ length: Math.max(1, Math.min(4, os.cpus().length)) }, worker));

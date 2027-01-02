@@ -53,18 +53,23 @@ function openingLeverLuaCode(name, data) {
     return "col(s," +
         `"${name}",` +
         `RouteDirection.${capitalize(data.direction)},` +
-        `{${overrunLockMake.join(",")}}` +
+        `{${overrunLockMake.join(",")}},` +
+        `{${switchesLuaCode(data)}}` +
         ")";
 }
 
+function switchesLuaCode(data) {
+    return (data.switches || []).map((v) => `sr("${v.sw}",SignalRoute.${capitalize(v.t)})`).join(",");
+}
+
 function absoluteLeverLuaCode(name, data, controls) {
-    const switchesMake = (data.switches || []).map(
-        (v) => `sr("${v.sw}",SignalRoute.${capitalize(v.t)})`
-    );
     const routeLockMake = (data.route_lock || []).map((v) => `"${v}"`);
     const overrunLockMake = (data.overrun_lock || []).map((v) => `"${v}"`);
     const signalTrackMake = (data.signal_track || []).map((v) => `"${v}"`);
     const approachTrackMake = (data.approach_track || []).map((v) => `"${v}"`);
+    // 接近鎖錠の区間がなく、時素があれば、保留鎖錠にする
+    const stickLock = approachTrackMake.length === 0 && data.approach_lock_time > 0;
+    const closingTrackMake = (data.closing_track || []).map((v) => `"${v}"`);
     // extra_controls: TOML外のてこ（TrafficDirectionLeverなど）を総括制御対象に追加する。
     // DFSの循環検出対象外のため、循環チェックは行われない（リーフノードであることが前提）。
     const allControls = [...new Set([...controls, ...(data.extra_controls || [])])];
@@ -74,7 +79,7 @@ function absoluteLeverLuaCode(name, data, controls) {
         `"${name}",` +
         `"${data.start}",` +
         `"${data.destination}",` +
-        `{${switchesMake.join(",")}},` +
+        `{${switchesLuaCode(data)}},` +
         `{${routeLockMake.join(",")}},` +
         `{${overrunLockMake.join(",")}},` +
         `{${signalTrackMake.join(",")}},` +
@@ -85,19 +90,18 @@ function absoluteLeverLuaCode(name, data, controls) {
         `${data.overrun_lock_fallback === true},` +
         `{${controlsMake.join(",")}},` +
         `${data.update_callback}` +
+        // 使わない進路では、引数を省く
+        (stickLock || closingTrackMake.length > 0 ? `,${stickLock},{${closingTrackMake.join(",")}}` : "") +
         ")";
 }
 
 function autoLeverLuaCode(name, data) {
     const signalTrackMake = (data.signal_track || []).map((v) => `"${v}"`);
-    const switchesMake = (data.switches || []).map(
-        (v) => `sr("${v.sw}",SignalRoute.${capitalize(v.t)})`
-    );
     return "cas(s," +
         `"${name}",` +
         `{${signalTrackMake.join(",")}},` +
         `RouteDirection.${capitalize(data.direction)},` +
-        `{${switchesMake.join(",")}},` +
+        `{${switchesLuaCode(data)}},` +
         `${data.update_callback}` +
         ")";
 }

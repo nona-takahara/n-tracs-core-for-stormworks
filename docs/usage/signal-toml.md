@@ -22,7 +22,7 @@ overrun_lock     = ["軌道回路ID", ...]  # 必須（なければ []）
 overrun_lock_time = 0                  # 必須: 過走防護タイマー（秒）
 
 signal_track     = ["軌道回路ID", ...]  # 必須
-approach_track   = ["軌道回路ID", ...]  # 必須（なければ []）
+approach_track   = ["軌道回路ID", ...]  # 必須（なければ []。時素があれば保留鎖錠になる）
 approach_lock_time = 20                # 必須: 接近タイマー（秒）
 
 update_callback  = 'u.StandardAspectCallback_2nd(2)'  # 必須
@@ -31,6 +31,7 @@ update_callback  = 'u.StandardAspectCallback_2nd(2)'  # 必須
 overrun_lock_fallback = false     # 無指定ならばfalse
 controlled_by  = ["信号ID", ...]  # 総括制御元（循環不可、ビルド時チェックあり）
 extra_controls = ["信号ID", ...]  # 総括制御先（TOML外のてこ用。循環チェック対象外）
+closing_track  = ["軌道回路ID", ...]  # 閉路鎖錠の区間。無指定ならば閉路鎖錠なし
 ```
 
 ### 各フィールドの意味
@@ -47,8 +48,9 @@ extra_controls = ["信号ID", ...]  # 総括制御先（TOML外のてこ用。�
 | `overrun_lock` | array | 着点より先の過走防護区間として予約・鎖錠する軌道回路リスト |
 | `overrun_lock_time` | number | 着点の在線中に減算する過走防護タイマーの初期値（秒）。0でも解錠全体が即時完了するという意味ではない。条件は表の前の説明を参照 |
 | `signal_track` | array | 信号制御欄。在線で停止現示を強制する軌道回路リスト。通常は route_lock + destination を含める |
-| `approach_track` | array | 接近鎖錠の区間とする軌道回路リスト |
-| `approach_lock_time` | number | 接近・保留鎖錠の時素（秒）。時素を設けない場合は0を指定する（項目省略とは異なる）。保留鎖錠は未実装で、`approach_track` を空にすると時素なしで解錠する |
+| `approach_track` | array | 接近鎖錠の区間とする軌道回路リスト。空で `approach_lock_time` が0より大きければ、保留鎖錠にする（列車等の接近に関係なく、列車等が進入するか時素が切れるまで解錠しない）。空で0なら、時素なしで解錠する |
+| `approach_lock_time` | number | 接近・保留鎖錠の時素（秒）。時素を設けない場合は0を指定する（項目省略とは異なる）。0なら、接近区間の在線に関係なく、即時に解錠する。それより細かい動き（何周期で解けるかなど）は決めていない。`approach_track` が空で、この値が0より大きければ、保留鎖錠になる |
+| `closing_track` | array | 省略時は空。閉路鎖錠の区間とする軌道回路リスト。在線がある間は、この進路を新しく構成しない。現示したあとに在線しても、停止にはしない（停止にしたい区間は `signal_track` にも入れる） |
 | `overrun_lock_fallback` | boolean | 省略時false。**trueなら過走防護区間を予約できない場合も、進路自体の鎖錠などが成立すればHyRのみが扛上する**。falseならばHyRはHRと同じ値となる。HyRを利用するには、現状では `update_callback` での定義が必須 |
 | `update_callback` | string | 信号現示を返すLua式。[コールバック一覧](#コールバック関数)を参照 |
 | `controlled_by` | array | このてこを総括制御する上位信号IDリスト（省略可）。[→総括制御](#総括制御) |
@@ -119,6 +121,22 @@ switches  = [{ sw = "転てつ器ID", t = "normal" }]  # 転てつ器開通方�
 ```
 
 `auto = true` のエントリは進路鎖錠を持たず、`signal_track` の在線と `switches` の位置のみで HR（信号制御リレー）の扛上・落下を決定します。`switches` は運転方向リレー（仮想転てつ器として実装されている）の参照に使用できます。
+
+## 開通てこ
+
+過走余裕区間の開通方向を、手で決めておくためのてこです。信号は現示しません。仕様は仮のもので、[Core の要求](../requirements/CoreRequirements.tla)の D-12 と Q-06 にあります。
+
+```toml
+[LEVER_ID]
+opening_lever = true
+direction     = "right"                # 必須: "left" | "right"
+overrun_lock  = ["軌道回路ID", ...]     # 必須: 予約する区間
+switches      = [{ sw = "転てつ器ID", t = "normal" }]  # 開通させる転てつ器
+```
+
+- てこを反位にすると、転てつ器を転換し、すべて開通したら区間を予約します。予約している間、`HR` が扛上し、区間にかかる転てつ器は鎖錠されます。
+- 同じ方向の進路は、予約を重ねて通れます。逆の方向の進路は予約できません。
+- てこを定位に戻しても、その区間を過走余裕に使う同じ方向の信号てこが反位の間は、予約が残ります。
 
 ## コールバック関数
 

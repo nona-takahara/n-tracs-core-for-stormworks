@@ -283,8 +283,11 @@ local function resource_busy(self, station, res, lever)
         if t:is_short() then return true end
         ---@diagnostic disable-next-line: invisible
         if t.book ~= BookType.NoBook and t.relatedLever ~= lever then return true end
+        -- 着点の予約は、誘導信号で重なることがある
         ---@diagnostic disable-next-line: invisible
-        if t.bookDest ~= BookType.NoBook and t.destRelatedLever ~= lever then return true end
+        for other in pairs(t.dests) do
+            if other ~= lever then return true end
+        end
         if overrun_in_way(self, t, lever) then return true end
     end
     return false

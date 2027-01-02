@@ -83,10 +83,11 @@ end
 
 function Ntracs:create_signal(signal_id, startTrack, destination, switches, routeLock, overrunLock,
                               signalTrack, direction, approachTrack, lockTime, overrunTime, overrunLockFallback,
-                              controls, updateCallback)
+                              controls, updateCallback, stickLock, closingTrack)
     if self.signal[signal_id] then error(signal_id .. " is defined") end
     self.signal[signal_id] = Signal.new(signal_id, startTrack, destination, switches, routeLock, overrunLock,
-        signalTrack, direction, approachTrack, lockTime, overrunTime, overrunLockFallback, controls, updateCallback)
+        signalTrack, direction, approachTrack, lockTime, overrunTime, overrunLockFallback, controls, updateCallback,
+        stickLock, closingTrack)
 end
 
 ---@param switches SwitchRoute[]
@@ -105,11 +106,12 @@ function Ntracs:create_traffic_direction_lever(signal_id, my_direction, my_switc
 end
 
 ---@param signal_id string
----@param direction RouteDirection 既定の開通方向
----@param overrunLock string[] 開通(過走防護)を既定で認める対象区間
-function Ntracs:create_opening_lever(signal_id, direction, overrunLock)
+---@param direction RouteDirection 開通させる方向
+---@param overrunLock string[] 予約する区間
+---@param switches SwitchRoute[]|nil 開通させる転てつ器と向き
+function Ntracs:create_opening_lever(signal_id, direction, overrunLock, switches)
     if self.signal[signal_id] then error(signal_id .. " is defined") end
-    self.signal[signal_id] = OpeningLever.new(signal_id, direction, overrunLock)
+    self.signal[signal_id] = OpeningLever.new(signal_id, direction, overrunLock, switches)
 end
 
 ---@param track_id string

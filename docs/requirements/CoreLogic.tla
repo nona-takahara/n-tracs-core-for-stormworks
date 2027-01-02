@@ -12,7 +12,8 @@
 (*    CoreLogicCallOnBack.cfg、CoreLogicCallOnBoth.cfg、                *)
 (*    CoreLogicCaution.cfg、CoreLogicOpening.cfg、                       *)
 (*    CoreLogicOpeningFollow.cfg、CoreLogicOpeningRival.cfg、               *)
-(*    CoreLogicOpeningPair.cfg、CoreLogicOutside.cfg も実行する)              *)
+(*    CoreLogicOpeningPair.cfg、CoreLogicOutside.cfg、                    *)
+(*    CoreLogicSite.cfg (現場扱いの転てつ器) も実行する)                      *)
 (*   java -cp tla2tools.jar tlc2.TLC -deadlock -lncheck final -config CoreLogicLive.cfg CoreLogicCheck  *)
 (*   (同じ形で CoreLogicCautionLive.cfg、CoreLogicOpeningLive.cfg、          *)
 (*    CoreLogicCallOnLive.cfg、CoreLogicCautionAlone.cfg、               *)
@@ -21,7 +22,7 @@
 EXTENDS CoreRequirements
 
 \* 進路を求めているか
-Wants(r) == lever'[r] /\ (SwitchesSet(r)' \/ (Fallback[r] /\ SwitchesSetCaution(r)'))
+Wants(r) == LeverRelay(r)' /\ (SwitchesSet(r)' \/ (Fallback[r] /\ SwitchesSetCaution(r)'))
 
 \* 1. 接近鎖錠を解く。解けるようになったら、すぐに解く。
 KeepApproach(r) == approach[r] /\ (Wants(r) \/ ~Settled(r))

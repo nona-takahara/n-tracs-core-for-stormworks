@@ -497,6 +497,15 @@ test("本番の連動表に、方向てこ・総括・過走・2動を書く", (
     assert.match(figures[1].html, /<h3 class="table-title">北港駅（NHB）連動表</);
 });
 
+test("保留鎖錠(approach_track が空で時素あり)は、連動表に時素だけを書く", () => {
+    const { source, signals, config, facts } = production();
+    Object.assign(signals.NHB11R, { approach_track: [], approach_lock_time: 20 });
+    const { figures } = render.generateDiagram(source, signals, { config, facts });
+    const approach = (number) => figures.find((f) => f.id === "NHB").rows.find((r) => r.number === number).approach;
+    assert.equal(approach("11R"), "((20秒))");
+    assert.equal(approach("12R"), "");
+});
+
 test("現示は update_callback から求め、設定にないコードは止める", () => {
     const { source, signals, config, facts } = production();
     assert.deepEqual(facts.aspects.get("TKM1R"), { all: [1, 2, 4], fallback: [1] });

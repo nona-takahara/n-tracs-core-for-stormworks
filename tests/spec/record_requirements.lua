@@ -52,9 +52,9 @@ local function load_layout(sw)
     for _, g in ipairs(LAYOUT.levers) do
         if g.kind == "signal" then
             nt:create_signal(g.id, g.start, g.dest, needs(g.switches), g.route, g.overrun, g.signalTrack, g.dir,
-                g.approach, g.lock, g.over * 3, g.fallback, g.controls, stop)
+                g.approach, g.lock, g.over * 3, g.fallback, g.controls, stop, g.stick, g.closing)
         elseif g.kind == "direction" then nt:create_traffic_direction_lever(g.id, g.myDir, g.mySw, g.otherSw)
-        elseif g.kind == "opening" then nt:create_opening_lever(g.id, g.dir, g.overrun)
+        elseif g.kind == "opening" then nt:create_opening_lever(g.id, g.dir, g.overrun, needs(g.switches or {}))
         else nt:create_auto_signal(g.id, g.signalTrack, g.dir, needs(g.switches), stop) end
     end
     return sw
@@ -125,6 +125,8 @@ local config = table.concat({
     "cPath == " .. rec(routes, function(r) return tseq(R[r].path) end),
     "cOverrun == " .. rec(routes, function(r) return tset(R[r].s.overrunLock) end),
     "cControl == " .. rec(signals, function(r) return tset(base.signal[r].signalTrack) end),
+    "cStickLocking == " .. rec(routes, function(r) return R[r].s.stickLock and "TRUE" or "FALSE" end),
+    "cClosing == " .. rec(routes, function(r) return tset(R[r].s.closingTrack or {}) end), -- 以前の Lua にはない
     "cApproach == " .. rec(routes, function(r) return tset(R[r].s.approachTrack) end),
     "cEntry == " .. rec(routes, function(r) return tset(R[r].entry) end),
     "cDir == " .. rec(routes, function(r) return string.format("%d", R[r].s.direction) end),
@@ -145,8 +147,11 @@ local config = table.concat({
     "cDelta == " .. DELTA, "cOpenings == " .. tset(openings),
     "cOpenZone == " .. rec(openings, function(k) return tset(base.signal[k].overrunLock) end),
     "cOpenDir == " .. rec(openings, function(k) return string.format("%d", base.signal[k].direction) end),
-    -- 今の開通てこは、開通させる向き(OpenNeeds)を持たない
-    "cOpenNeeds == " .. rec(openings, function() return rec(switches, function() return q("any") end) end),
+    "cOpenNeeds == " .. rec(openings, function(k)
+        local need = {}
+        for _, x in ipairs(base.signal[k].switches or {}) do need[x.switch] = assert(P[x.target]) end
+        return rec(switches, function(w) return q(need[w] or "any") end)
+    end),
 }, "\n")
 
 -- 記録の置き場 --------------------------------------------------------------
@@ -221,9 +226,8 @@ function Sim:record()
         local t = nt.track[id]
         if t.book == BookType.Start or t.book == BookType.RouteLock then add(t.relatedLever, id)
         else assert(t.book == BookType.NoBook or t.book == BookType.Temporary, "知らない予約種別") end
-        if t.bookDest == BookType.DestinationActive or t.bookDest == BookType.DestinationExpired
-            or (BookType.RouteOver and t.bookDest == BookType.RouteOver) then add(t.destRelatedLever, id)
-        else assert(t.bookDest == BookType.NoBook, "知らない予約種別") end
+        if t.dests then for owner in pairs(t.dests) do add(owner, id) end
+        elseif t.bookDest ~= BookType.NoBook then add(t.destRelatedLever, id) end -- 以前の Lua には dests がなく、着点の予約は一つだけ
         for owner in pairs(t.overRuns or {}) do add(owner, id) end -- 以前の Lua には overRuns がなく、RouteOver で持つ
     end
     local function pick(keys, f)
@@ -263,6 +267,7 @@ function Sim:record()
             end
             return out
         end)()),
+        pick(openings, function(s) return s.input == nil or s.input end), -- 以前の開通てこは入力を持たず、いつも反位である
     }, ",") .. ">>"
     if not index[text] then states[#states + 1] = text; index[text] = #states end
     self.seq[#self.seq + 1] = index[text]
@@ -328,7 +333,9 @@ function Sim:settle(max)
         end
         for _, t in ipairs(tracks) do
             local x = self.nt.track[t]
-            out[#out + 1] = x.book .. "/" .. tostring(x.relatedLever) .. "/" .. x.bookDest .. "/" .. x.destTimer
+            local dests = {}
+            for _, k in ipairs(sorted_keys(x.dests or {})) do dests[#dests + 1] = k .. ":" .. x.dests[k].state .. ":" .. x.dests[k].timer end
+            out[#out + 1] = x.book .. "/" .. tostring(x.relatedLever) .. "/" .. x.bookDest .. "/" .. tostring(x.destTimer) .. "/" .. table.concat(dests, "+")
         end
         return table.concat(out, ",")
     end
@@ -512,6 +519,10 @@ for _, a in ipairs(targets) do
                 s.occ[dest] = nil; s:run(8); s:settle(30)
             end)
             if a ~= b then
+                -- 列車等が来ないまま、先の進路が予約し続ける。必要以上に鎖錠していれば、後の進路の転てつ器や現示が進まない (G-01、G-03)
+                each_mode("先の進路を現示したまま " .. a .. " に対して " .. b, ONE, function(s)
+                    s:lever(a, true); s:until_hr(a); s:lever(b, true); s:run(8); s:settle(30)
+                end)
                 each_mode("先のてこを定位に戻して後へ替える " .. a .. " から " .. b, ONE, function(s)
                     s:lever(a, true); s:until_hr(a); s:lever(b, true); s:run(4)
                     s:lever(a, false); s:run(6); s:settle(30)
@@ -561,6 +572,38 @@ for _, r in ipairs(targets) do
     end
 end
 
+-- 開通てこ: 予約の前後と、区間を過走余裕に使う進路との組合せ
+for _, k in ipairs(openings) do
+    each_mode("開通てこを反位にして戻す " .. k, ALL, function(s)
+        s:lever(k, true); s:run(8); s:lever(k, false); s:run(4)
+        s:lever(k, true); s:settle()
+    end)
+    for _, r in ipairs(targets) do
+        local x = R[r]
+        for _, first in ipairs({ true, false }) do
+            each_mode(string.format("開通てこ %s を%s反位にして走行 %s", k, first and "先に" or "後から", r), ALL, function(s)
+                s.occ[x.start] = true
+                if first then s:lever(k, true); s:run(8) end
+                s:lever(r, true); s:run(8)
+                if not first then s:lever(k, true); s:run(4) end
+                s:lever(k, false); s:run(4)
+                if s:hr(r) then s:travel(r, 1); s:run(5); s.occ[x.path[#x.path]] = nil end
+                s:settle()
+            end)
+        end
+    end
+end
+
+-- 閉路鎖錠: 区間に列車等がいるまま反位にし、あとから空ける。現示のあとに在線しても、停止にはならない
+for _, r in ipairs(targets) do
+    for _, t in ipairs(R[r].s.closingTrack or {}) do
+        each_mode("閉路鎖錠の区間 " .. t .. " に在線 " .. r, ALL, function(s)
+            s.occ[t] = true; s:lever(r, true); s:run(8)
+            s.occ[t] = nil; s:run(8); s.occ[t] = true; s:run(3); s.occ[t] = nil; s:settle()
+        end)
+    end
+end
+
 -- 乱数。sane は、列車等が現示に従って1区間ずつ動く。free は、在線が脈絡なく変わる(要求は在線の動き方を限っていない)
 local function random_scene(kind, seed, cycles)
     local only = SCENE and SCENE:match("種=(%d+)")
@@ -582,6 +625,7 @@ local function random_scene(kind, seed, cycles)
         local dice = math.random(12)
         if dice <= 3 then s:lever(any(near), true)
         elseif dice == 4 then s:lever(any(near), false)
+        elseif dice == 5 and #openings > 0 then s:lever(any(openings), math.random(2) == 1)
         elseif dice == 5 and math.random(3) == 1 then if #directions > 0 then s:lever(any(directions), math.random(2) == 1) end
         elseif dice == 6 and math.random(4) == 1 then
             local w = #switches > 0 and any(switches)
