@@ -114,15 +114,14 @@ function detectControlsCycle(controlsMap) {
     // Build-time check guarantees setInput propagation cannot loop infinitely at runtime.
     const WHITE = 0, GRAY = 1, BLACK = 2;
     const color = {};
+    const cycles = [];
     Object.keys(controlsMap).forEach(k => color[k] = WHITE);
 
     function dfs(node, path) {
         color[node] = GRAY;
         for (const neighbor of (controlsMap[node] || [])) {
             if (color[neighbor] === GRAY) {
-                throw new Error(
-                    `controls に循環が検出されました: ${[...path, node, neighbor].join(" -> ")}`
-                );
+                cycles.push(`controls に循環が検出されました: ${[...path, node, neighbor].join(" -> ")}`);
             }
             if (color[neighbor] === WHITE) {
                 dfs(neighbor, [...path, node]);
@@ -134,6 +133,10 @@ function detectControlsCycle(controlsMap) {
     Object.keys(controlsMap).forEach(k => {
         if (color[k] === WHITE) dfs(k, []);
     });
+
+    if (cycles.length > 0) {
+        throw new Error(cycles.join("\n"));
+    }
 }
 
 function buildControlsMap(obj) {

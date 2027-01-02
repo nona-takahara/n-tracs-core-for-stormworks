@@ -15,8 +15,8 @@ pnpm build
 `node index.js` が実行され、次のことを行います。
 
 1. `res/area_track.json` から `res/area_track.lua` を再生成する（古い場合のみ）
-2. `res/signal.toml` から `res/signal.lua` を再生成する（古い場合のみ）。`controlled_by` のグラフを DFS で調べ、循環があればビルドエラーにする
-3. 手作業のデータを検査する。相互参照、経路の連続性、転てつ器の設定、ARC の設定（`build/check_arc.lua`）を調べ、誤りがあればビルドを止める
+2. `res/signal.toml` から `res/signal.lua` を再生成する（古い場合のみ）。`controlled_by` のグラフを DFS で調べ、循環があれば誤りにする
+3. 手作業のデータを検査する。相互参照、経路の連続性、転てつ器の設定、ARC の設定（`build/check_arc.lua`）を調べ、誤りがあってもビルドは止めない。出力と配置まで進めてから全部を列挙し、終了コードを 1 にする(下の 2 の循環と、`res/ctc_layout.json` の値のずれも同じ扱い)
 4. `storm-lua-minify` で `script.lua` を `dist/script.min.lua` に minify し、131,071 字の上限を超えていれば警告する
 5. `.env` に `NTRACS_SW_DIR` があれば、出力を Stormworks のミッションディレクトリへコピーする
 

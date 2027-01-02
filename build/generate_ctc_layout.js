@@ -54,11 +54,19 @@ function kindOf(f) {
     return f.type + "." + f.field;
 }
 
-function generateCtcLayout(json) {
+/** bit と version の書き間違いを、説明の行と合わせて返す。なければ空 */
+function checkCtcLayout(json) {
+    const errors = staleValues(JSON.parse(json));
+    if (errors.length === 0) return errors;
+    return [`${SOURCE} の値が並び順と合いません(${errors.join("、")})。node build/generate_ctc_layout.js --fix で直せます`];
+}
+
+// ignoreStale は、値が合わなくても生成する指定。ビルドは誤りを checkCtcLayout で別に数える
+function generateCtcLayout(json, { ignoreStale = false } = {}) {
     const layout = JSON.parse(json);
-    const errors = staleValues(layout);
+    const errors = ignoreStale ? [] : checkCtcLayout(json);
     if (errors.length > 0) {
-        throw new Error(`${SOURCE} の値が並び順と合いません。node build/generate_ctc_layout.js --fix で直せます\n` + errors.join("\n"));
+        throw new Error(errors.join("\n"));
     }
     // 字数を抑えるため、チャンネルは「種類の番号:ID」の並びで書き出し、読み込むときに展開する
     const typeNames = Object.keys(layout.types);
@@ -121,4 +129,4 @@ if (require.main === module) {
     console.log("version", versionOf(JSON.parse(fs.readFileSync(SOURCE, "utf8"))));
 }
 
-module.exports = { generateCtcLayout };
+module.exports = { generateCtcLayout, checkCtcLayout };
