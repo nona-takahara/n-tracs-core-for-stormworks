@@ -6,7 +6,7 @@
 
 [index.js](../../index.js) が、ビルドの中で [build/check_arc.lua](../../build/check_arc.lua) をデスクトップ Lua で実行する。check_arc.lua は、生成済みの `res/area_track.lua`・`res/signal.lua` と、`res/switch.lua`・`res/signal_alias.lua` を読み込む。`res/arc.lua` は `create_arc` を差し替えて呼び、渡された設定だけを取り出す。ARC 本体のインスタンスは作らない。`res/arc.lua` が `create_arc` を呼ばなかったときは、エラーにする。
 
-取り出した設定は、[ArcCheck.check(config, nt)](../../src/n_tracs_arc/arc_check.lua) が検査し、誤りを文字列の一覧で返す。check_arc.lua はその一覧を標準エラー出力に書いて終了コード1で終わり、index.js がビルドを止める。検査モジュールはアドオンに同梱しない。
+取り出した設定は、[ArcCheck.check(config, nt)](../../src/n_tracs_arc/arc_check.lua) が検査し、誤りを文字列の一覧で返す。check_arc.lua はその一覧を標準エラー出力に書いて終了コード1で終わり、index.js はそれをビルドの誤りに数える（ビルドは最後まで進み、終了コードが 1 になる）。検査モジュールはアドオンに同梱しない。
 
 index.js は、`lua53`・`lua5.3`・`lua` の順に、`-v` の出力に「Lua 5.3」を含む最初のコマンドを使う。見つからないときは警告を出し、ARC 設定検査を省略する。ビルドが完了しても、検査が行われたとは限らない。
 

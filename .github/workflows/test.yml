@@ -36,8 +36,12 @@ jobs:
           npm install --global pnpm@9
           pnpm install --frozen-lockfile --ignore-scripts
       - name: ビルド
+        id: build
         run: pnpm build --no-deploy
+      # ビルドは res の誤りがあっても最後まで進んで失敗するので、テストも続けて動かす
       - name: 軽いテスト
+        if: ${{ !cancelled() && steps.build.conclusion != 'skipped' }}
         run: pnpm test
       - name: 図面のテスト
+        if: ${{ !cancelled() && steps.build.conclusion != 'skipped' }}
         run: pnpm test:diagram
