@@ -7,19 +7,11 @@ name: 適合検査
 
 on:
   # マージ先を限定しない。ほかの PR に重ねた PR でも動かすため。
-  # paths は、検査の結果を変えうるもの。文書だけの PR では動かさない
+  # どの検査を走らせるかは、select ジョブが変えたファイルを見て決める(tests/spec/select.js)。文書だけの PR では何も動かさない
   pull_request:
-    paths:
-      - .github/workflows/spec.yml
-      - build/generate_signal.js
-      - docs/implementation/CoreModel.tla
-      - docs/requirements/CoreRequirements.tla
-      - package.json
-      - pnpm-lock.yaml
-      - res/**
-      - src/**
-      - tests/spec/**
-  workflow_dispatch:
+    paths-ignore:
+      - "**/*.md"
+  workflow_dispatch: # 手で動かすときは、全部を走らせる
 
 permissions:
   contents: read
@@ -29,8 +21,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 変えたファイル(PR 全体の差分)から、走らせる検査を選ぶ。対応は tests/spec/select.js
+  select:
+    name: 走らせる検査を選ぶ
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      spec: ${{ steps.select.outputs.spec }}
+      requirements: ${{ steps.select.outputs.requirements }}
+    steps:
+      # 取り出すのは、PR をマージ先に取り込んだ結果。その一つ目の親がマージ先
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: 変えたファイルから選ぶ
+        id: select
+        run: node tests/spec/select.js ${{ github.event_name == 'workflow_dispatch' && '--all' || '' }}
+
   spec:
     name: test:spec (Lua の写しとの照合)
+    needs: select
+    if: needs.select.outputs.spec == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -61,17 +73,14 @@ jobs:
   # 本番の配線は時間がかかるので、場面を4組に分け、並べて動かす。4組を合わせると、分けないときと同じ場面になる。
   requirements:
     name: test:requirements (${{ matrix.name }})
+    needs: select
+    if: needs.select.outputs.requirements != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: 本番の配線 1/4, args: --quick --shard=1/4 }
-          - { name: 本番の配線 2/4, args: --quick --shard=2/4 }
-          - { name: 本番の配線 3/4, args: --quick --shard=3/4 }
-          - { name: 本番の配線 4/4, args: --quick --shard=4/4 }
-          - { name: 小さな配線, args: --layouts }
+        include: ${{ fromJSON(needs.select.outputs.requirements) }}
     env:
       TLA2TOOLS_JAR: ${{ github.workspace }}/temp/tla2tools.jar
     defaults:
