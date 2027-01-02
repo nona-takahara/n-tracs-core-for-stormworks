@@ -110,7 +110,7 @@ pnpm test
 
 方針: 目的別に `test:何々` を作り、`test:full` はそれらを呼ぶ階層にする。今は `test:minify-diff` と `test:spec` がこの形で、他の工程(軽いテスト、ビルド、スモーク、ARC の総当たり)は、まだ `tests/heavy/run_full.js` に直接書いてある。
 
-PR では、CI(`.github/workflows/spec.yml`)が `test:spec` と `test:requirements` を実行する。結果は参考で、マージの必須条件にはしない。`src`、`res`、`tests/spec`、TLA+ の式など、検査の結果を変えうるものを変えない PR では動かない。軽いテストとビルドは `.github/workflows/test.yml` が、座標が架空の代理を使って動かす。
+PR では、CI(`.github/workflows/spec.yml`)が `test:spec` と `test:requirements` を実行する。結果は参考で、マージの必須条件にはしない。どれを走らせるかは、PR 全体で変えたファイルから `tests/spec/select.js` が選ぶ。表のどの行にも当たらないファイルがあれば、全部を走らせる。手で動かすときも全部を走らせる。Core の開発中は、配線と現示(`res/signal.toml` など)だけの変更でも本番の配線を調べる。Core の完成後は、`select.js` の `CORE_IN_DEVELOPMENT` を `false` にして外す(時期は Nona が決める)。軽いテストとビルドは `.github/workflows/test.yml` が、座標が架空の代理を使って動かす。
 
 時間のかかるテストは、たいてい疑い深すぎるので、`tests/heavy/` に分けて、本当に必要なときだけ実行する。外部ツールの検証を自動で実行するのは、フルテストのときと、CI だけである。`tests/heavy/sim_ats.lua` と `tests/heavy/measure_start_points.lua` は合否を出さない道具で、フルテストにも含めない。
 
