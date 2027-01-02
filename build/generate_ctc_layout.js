@@ -58,7 +58,7 @@ function kindOf(f) {
 function checkCtcLayout(json) {
     const errors = staleValues(JSON.parse(json));
     if (errors.length === 0) return errors;
-    return [`${SOURCE} の値が並び順と合いません。node build/generate_ctc_layout.js --fix で直せます`, ...errors];
+    return [`${SOURCE} の値が並び順と合いません(${errors.join("、")})。node build/generate_ctc_layout.js --fix で直せます`];
 }
 
 // ignoreStale は、値が合わなくても生成する指定。ビルドは誤りを checkCtcLayout で別に数える

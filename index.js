@@ -55,7 +55,7 @@ function checkArcConfig() {
         return;
     }
     const proc = spawnSync(lua, ["build/check_arc.lua"], { encoding: "utf8" });
-    const errors = proc.status === 0 ? [] : [(proc.stderr || String(proc.error)).trimEnd()];
+    const errors = proc.status === 0 ? [] : (proc.stderr || String(proc.error)).trimEnd().split("\n");
     report("ARC config check", errors);
 }
 
