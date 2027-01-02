@@ -160,4 +160,38 @@ c:check("方向てこの仮想転てつ機は受け付けない", sw.switch_requ
 chat("switch", "TKM21", "sideways")
 c:check("向きの誤りは受け付けない", sw.switch_requests["TKM21"], nil)
 
+-- ARC の状態と窓。ゲーム内CTC卓と同じ値を送る
+do
+    local sw2 = h.new_production_sw()
+    require("res.arc")(sw2)
+    sw2.ctc = require("src.n_tracs_soyabridge.game_ctc").new(sw2, require("res.ctc_layout"))
+    local web2 = WebCtc.new(sw2, CTC_VERSION, function() end)
+    g_savedata = { webCtc = true }
+    sw2.arc_readings = function() return {} end
+    local values = {}
+    local function pump()
+        for _ = 1, MAX_TICKS do
+            web2:tick(6)
+            for k, v in last().req:gmatch("&([%w_.]+)=(%d+)") do values[k] = tonumber(v) end
+            web2:on_reply(last().port, last().req, MARKER)
+            if web2.cycle >= 2 then break end
+        end
+    end
+    sw2.arc:set_running("NHB", true)
+    sw2.arc:set_running("TKM", false)
+    sw2.arc.window_request = function(_, levers)
+        if levers["HLT1L"] then return 12, 2 end
+        return 0, 0
+    end
+    sw2.arc.stations.NHB.alerts = { "x" }
+    pump()
+    c:check("運転中の駅", values["arc.NHB.running"], 1)
+    c:check("停止中の駅", values["arc.TKM.running"], 0)
+    c:check("デッドロック", values["arc.NHB.deadlock"], 1)
+    c:check("進路の支障なし", values["arc.NHB.stalled"], 0)
+    c:check("窓の運行番号", values["arc.window.1.train"], 12)
+    c:check("窓の状態", values["arc.window.1.state"], 2)
+    c:check("要求のない窓", values["arc.window.24.state"], 0)
+end
+
 c:report()
