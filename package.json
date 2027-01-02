@@ -8,6 +8,7 @@
     "build": "node index.js",
     "pretest": "node tests/gen_res.js",
     "diagram": "node diagram.js",
+    "web-ctc": "node tools/web_ctc/generate.js",
     "test": "node tests/run_all.js",
     "pretest:covered": "node tests/gen_res.js",
     "test:covered": "node tests/run_all.js tests/covered",
