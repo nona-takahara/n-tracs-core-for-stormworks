@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@fontpkg/jf-dot-k6x8':
+        specifier: 1.0.20150527
+        version: 1.0.20150527
       '@fontpkg/misaki-gothic':
         specifier: 2021.505.0
         version: 2021.505.0
@@ -25,6 +28,9 @@ importers:
         version: 5.0.1
 
 packages:
+
+  '@fontpkg/jf-dot-k6x8@1.0.20150527':
+    resolution: {integrity: sha512-tpb9u6JixTy+uWKdA+5B8rxuhf1WONX53uiFWkpjDsC/i7mhZRWDYsbsKl2G1E5bRVm/g1nFbiqKHQZ8kNO36w==}
 
   '@fontpkg/misaki-gothic@2021.505.0':
     resolution: {integrity: sha512-yg5KV/EfT14lLlF41x+f9SnwneRMYvArEHRG4s3xU7NTHbqCe0i+t3jSmYqNCIgnXKbE+QDS5PAT9nLEzUKsuA==}
@@ -483,6 +489,8 @@ packages:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
 snapshots:
+
+  '@fontpkg/jf-dot-k6x8@1.0.20150527': {}
 
   '@fontpkg/misaki-gothic@2021.505.0': {}
 

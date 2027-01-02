@@ -101,6 +101,8 @@ node tools/ctc_panel/export.js --segments=<セグメントDB> > panel.json
 python3 tools/ctc_panel/lights.py panel.json res/ctc_panel.json
 ```
 
+字体は門真なむさんのビットマップフォントで、`pnpm install` で入ります。駅名の日本語は美咲ゴシック、駅名の3レターコードは k6x8 の全角アルファベット（自家製フォント工房が TrueType に変換した「JFドットk6x8」）です。フォントのファイルはリポジトリに置かず、描いた画素だけを `res/ctc_panel.json` に入れています。
+
 ## ゲーム内で確かめること
 
 - 画面の色の見え方と、1画面あたり最大550回ほどの矩形の描画が重くないこと。

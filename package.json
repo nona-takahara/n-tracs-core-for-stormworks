@@ -30,6 +30,7 @@
   },
   "homepage": "https://github.com/nona-takahara/n-tracs-soya-express#readme",
   "devDependencies": {
+    "@fontpkg/jf-dot-k6x8": "1.0.20150527",
     "@fontpkg/misaki-gothic": "2021.505.0",
     "dotenv": "^16.4.5",
     "storm-lua-minify": "^0.11.0",

@@ -6,7 +6,10 @@ WHITE, GRAY, GREEN, ORANGE = (255, 255, 255), (89, 89, 89), (0, 255, 0), (255, 1
 # 字体は美咲ゴシック(8px)。pnpm install で入る
 FONT = os.environ.get("CTC_FONT", os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                                "../../node_modules/@fontpkg/misaki-gothic/misaki_gothic.ttf"))
-FONT_SIZE = 8
+# 駅名の3レターコードだけは、k6x8 の全角アルファベット(6x8px)で描く(Nonaの指定)
+CODE_FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "../../node_modules/@fontpkg/jf-dot-k6x8/JF-Dot-k6x8.ttf")
+FONT_SIZE = 8           # どちらの字体も、この大きさで1ドットが1画素になる
 HEIGHT = 96                 # 原稿の高さ。前の原稿と同じ
 LANE_Y = [22, 41, 51, 66, 71, 78]   # 上から順の、線の高さ。並走する本線の間は、前の原稿と同じ10画素
 WIDTH = 1120                 # 原稿の幅。160 の倍数
@@ -445,6 +448,7 @@ image = Image.new("RGB", (width, HEIGHT), (0, 0, 0))
 d = ImageDraw.Draw(image)
 d.fontmode = "1"
 font = ImageFont.truetype(FONT, FONT_SIZE)
+code_font = ImageFont.truetype(CODE_FONT, FONT_SIZE)
 
 
 def label(x, y, text):
@@ -848,22 +852,24 @@ for n in kinds("stationName"):
     else:
         x0, x1, left, right = min(placed, key=lambda q: abs((q[0] + q[1]) / 2 - n["x"]))
         cx = (left + right) // 2
-    text = f"{name} {code}"
-    w = round(d.textlength(text, font=font))
+    wide = "".join(chr(ord(c) + 0xFEE0) for c in code)       # 全角にする
+    name_w = round(d.textlength(name + " ", font=font))
+    w = name_w + round(d.textlength(wide, font=code_font))
     arc = any(q["station"] == code for q in data["windows"])       # ARCがある駅
-    titles.append((cx, text, w + (len(ARC_MARK[0]) + 3 if arc else 0), arc))
+    titles.append((cx, name, code, wide, name_w, w + (len(ARC_MARK[0]) + 3 if arc else 0), arc))
 titles.sort()
 starts = []
 arc_marks = []      # (駅, 記号の左端の x)。lights.py が使う
-for cx, text, w, _ in titles:          # 左から順に、重ならず、画面の区切りをまたがない位置にする
-    after = starts[-1] + titles[len(starts) - 1][2] + 7 if starts else 3
+for cx, *_, w, _ in titles:          # 左から順に、重ならず、画面の区切りをまたがない位置にする
+    after = starts[-1] + titles[len(starts) - 1][5] + 7 if starts else 3
     spots = [x for x in range(after, width - w - 2) if whole(x - 2, x + w + 1)]
     starts.append(min(spots, key=lambda x: (x + w // 2) // SCREEN != cx // SCREEN and 1000 + abs(x + w // 2 - cx)
                                             or abs(x + w // 2 - cx)))
-for x, (_, text, w, arc) in zip(starts, titles):
-    d.text((x, 1), text, font=font, fill=WHITE, anchor="la")
+for x, (_, name, code, wide, name_w, w, arc) in zip(starts, titles):
+    d.text((x, 1), name, font=font, fill=WHITE, anchor="la")
+    d.text((x + name_w, 1), wide, font=code_font, fill=WHITE, anchor="la")
     if arc:
-        arc_marks.append((text.split()[-1], x + w - len(ARC_MARK[0])))
+        arc_marks.append((code, x + w - len(ARC_MARK[0])))
         for j, row in enumerate(ARC_MARK):
             for i, c in enumerate(row):
                 if c == "#":
