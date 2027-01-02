@@ -32,8 +32,9 @@ apply_arc(sw)
 
 local crossing = crossing_factory(sw)
 local command_module = apply_command(sw)
-sw.web = WebCtc.new(sw, CTC_VERSION, command_module.run_remote)
 sw.ctc = GameCtc.new(sw, require("res.ctc_layout"))
+-- Web CTC は ARC の状態と窓を GameCtc から読むので、後に作る
+sw.web = WebCtc.new(sw, CTC_VERSION, command_module.run_remote)
 
 dofile("res.maplabel")
 

@@ -12,6 +12,7 @@ local BUDGET_CHARS = 2000      -- 仮置き。1 回のリクエストの URL の
 local BACKOFF_MIN_TICKS = 60   -- 仮置き。失敗が続いたときの間隔の初期値（倍々に延ばす）
 local BACKOFF_MAX_TICKS = 1800 -- 仮置き。間隔の上限
 local CYCLIC_RATIO = 0.25      -- 仮置き。巡回の分の最低割合
+local WINDOWS_PER_SEND = 3     -- 1回で調べ直すARCの窓の数。24窓を8回(約0.8秒)で一巡する
 
 local WRAP = 1000000
 local MARKER = "N-TRACS for Stormworks/1"
@@ -44,6 +45,8 @@ function WebCtc.new(sw, version, run_line)
     self.run_line = run_line
     self.area_track = sw:area_to_tracks()
     self.arc_of = {}
+    self.window_of = {} -- 窓の番号 -> {運行番号, 状態}
+    self.window = 0     -- 最後に調べた窓
     self.last = {}  -- キー -> 前回送った値
     self.since = {} -- キー -> 前回送った値と違うと最初に見た時刻
     self.cursor = 1
@@ -69,6 +72,21 @@ function WebCtc.new(sw, version, run_line)
         add("signal." .. id .. ".aspect", function() return g.aspect or 0 end)
         if g.getInput then
             add("signal." .. id .. ".input", function() return bit(g:getInput()) end)
+        end
+    end
+    -- 駅のARCの状態と窓は、ゲーム内CTC卓と同じ値を送る
+    if sw.arc then
+        for id in pairs(sw.arc.stations) do
+            for _, k in ipairs({ "running", "deadlock", "stalled" }) do
+                local kind = "arc." .. k
+                add("arc." .. id .. "." .. k, function() return sw.ctc:value(kind, id) end)
+            end
+        end
+        for i in ipairs(sw.ctc.windows) do
+            local w = { 0, 0 }
+            self.window_of[i] = w
+            add("arc.window." .. i .. ".train", function() return w[1] end)
+            add("arc.window." .. i .. ".state", function() return w[2] end)
         end
     end
     table.sort(facts, function(a, b) return a.key < b.key end)
@@ -144,6 +162,15 @@ function WebCtc:pick(budget)
     for k in pairs(arc_of) do arc_of[k] = nil end
     for _, r in ipairs(self.sw:arc_readings(self.area_track)) do
         arc_of[r[1]] = math.max(arc_of[r[1]] or 0, r[2])
+    end
+
+    -- 窓を調べるのは重いので、数個ずつ順に調べ直す
+    local windows = self.window_of
+    for _ = 1, #windows > 0 and WINDOWS_PER_SEND or 0 do
+        local i = self.window % #windows + 1
+        local w = windows[i]
+        w[1], w[2] = self.sw.arc:window_request(self.sw.ctc.windows[i])
+        self.window = i
     end
 
     local facts, last, since = self.facts, self.last, self.since
