@@ -45,3 +45,5 @@ jobs:
       - name: 図面のテスト
         if: ${{ !cancelled() && steps.build.conclusion != 'skipped' }}
         run: pnpm test:diagram
+      - name: 信号ビークル生成のテスト
+        run: pnpm test:signal-vehicles
