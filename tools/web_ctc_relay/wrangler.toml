@@ -1,0 +1,16 @@
+name = "ntracs-web-ctc-relay"
+main = "worker.js"
+compatibility_date = "2026-09-01"
+
+# 配る画面のファイル
+[assets]
+directory = "./screen"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+# 無料枠で使える、SQLite の Durable Object にする
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
