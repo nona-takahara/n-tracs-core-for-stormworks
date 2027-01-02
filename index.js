@@ -2,7 +2,7 @@ const { execSync, spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const toml = require("toml");
-const { generateCtcLayout } = require("./build/generate_ctc_layout");
+const { generateCtcLayout, checkCtcLayout } = require("./build/generate_ctc_layout");
 const generateAreaTrack = require("./build/generate_area_track");
 const { readAreaTrack } = require("./build/area_track_source");
 const { generateSignal, buildControlsMap, detectControlsCycle } = require("./build/generate_signal");
@@ -16,6 +16,28 @@ process.chdir(__dirname);
 
 // 検証用ビルドでは dist への出力だけ行い、ゲームへの自動配置を省く。
 const noDeploy = process.argv.slice(2).includes("--no-deploy");
+
+// res の誤りは、見つけてもビルドを止めない。成果物の出力と配置まで進めてから全部を並べ直し、終了コードだけを 1 にする
+const problems = [];
+
+function report(label, errors) {
+    if (errors.length === 0) {
+        console.log(`${label}: OK`);
+        return;
+    }
+    console.error(`${label} failed:\n${errors.join("\n")}`);
+    problems.push({ label, errors });
+}
+
+function printProblems() {
+    if (problems.length === 0) return;
+    const count = problems.reduce((n, p) => n + p.errors.length, 0);
+    console.error(`\nres の誤り: ${count} 件`);
+    for (const { label, errors } of problems) {
+        console.error(`[${label}]\n${errors.join("\n")}`);
+    }
+    process.exitCode = 1;
+}
 
 function checkLuaSyntax(filePath, lua) {
     try {
@@ -33,10 +55,8 @@ function checkArcConfig() {
         return;
     }
     const proc = spawnSync(lua, ["build/check_arc.lua"], { encoding: "utf8" });
-    if (proc.status !== 0) {
-        throw new Error("ARC config check failed:\n" + proc.stderr);
-    }
-    console.log("ARC config check: OK");
+    const errors = proc.status === 0 ? [] : [(proc.stderr || String(proc.error)).trimEnd()];
+    report("ARC config check", errors);
 }
 
 // script.lua の ADDON_VERSION と storm-lua-minify のバージョンを、保存されるコメントとして
@@ -91,11 +111,7 @@ function checkCrossReferences(signalObj, areaTrackObj) {
         });
     });
 
-    if (errors.length > 0) {
-        console.error("Cross-reference check failed:\n" + errors.join("\n"));
-    } else {
-        console.log("Cross-reference check: OK");
-    }
+    return errors;
 }
 
 function detectOpeningLeverConflicts(signalObj) {
@@ -111,9 +127,7 @@ function detectOpeningLeverConflicts(signalObj) {
             }
         });
     });
-    if (errors.length > 0) {
-        throw new Error(errors.join("\n"));
-    }
+    return errors;
 }
 
 async function main() {
@@ -130,23 +144,28 @@ async function main() {
         ...checkInlineTableDuplicateKeys(signalSrc),
         ...checkSwitchReferences(signalObj, switchSrc, areaTrackObj),
     ];
-    if (switchErrors.length > 0) {
-        throw new Error("Switch config check failed:\n" + switchErrors.join("\n"));
+    report("Switch config check", switchErrors);
+    report("Cross-reference check", checkCrossReferences(signalObj, areaTrackObj));
+    const continuityErrors = checkRouteTrackContinuity(signalObj, areaTrackObj);
+    if (continuityErrors.length > 0) {
+        problems.push({ label: "Route track continuity check", errors: continuityErrors });
     }
-    console.log("Switch config check: OK");
-    checkCrossReferences(signalObj, areaTrackObj);
-    checkRouteTrackContinuity(signalObj, areaTrackObj);
-    detectOpeningLeverConflicts(signalObj);
+    report("Opening lever check", detectOpeningLeverConflicts(signalObj));
 
-    if (isStale("res/signal.lua", "res/signal.toml")) {
+    // 生成を省くときも調べる。誤りがあっても生成物は残るので、次のビルドで黙って通らないようにする
+    let cycleErrors = [];
+    try {
         detectControlsCycle(buildControlsMap(signalObj));
-        console.log("Controls cycle check: OK");
+    } catch (e) {
+        cycleErrors = [e.message];
     }
+    report("Controls cycle check", cycleErrors);
+    report("CTC layout check", checkCtcLayout(await fs.promises.readFile("res/ctc_layout.json", "utf8")));
 
     await Promise.all([
         writeAreaTrackIfStale(areaTrack),
         generateIfStale("res/signal.lua", "res/signal.toml", "utf8", (val) => generateSignal(toml.parse(val))),
-        generateIfStale("res/ctc_layout.lua", "res/ctc_layout.json", "utf8", generateCtcLayout)
+        generateIfStale("res/ctc_layout.lua", "res/ctc_layout.json", "utf8", (val) => generateCtcLayout(val, { ignoreStale: true }))
     ]);
 
     checkArcConfig();
@@ -208,7 +227,9 @@ async function generateIfStale(dstPath, srcPath, readOption, thenBuild) {
     }
 }
 
-main().catch((err) => {
+main().then(printProblems, (err) => {
+    // 続けられない失敗でも、それまでに見つけた誤りは並べる
+    printProblems();
     console.error(err);
     process.exit(1);
 });

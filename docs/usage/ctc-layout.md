@@ -35,4 +35,4 @@
 node build/generate_ctc_layout.js --fix
 ```
 
-値が並び順と合わないと、`pnpm build` と `pnpm test` が失敗します。版を上げる時期は、卓の側の準備に合わせて決めます。
+値が並び順と合わないと、`pnpm build` は出力まで進んでから終了コード 1 で終わり、`pnpm test` は失敗します。版を上げる時期は、卓の側の準備に合わせて決めます。
