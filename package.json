@@ -12,6 +12,7 @@
     "pretest:covered": "node tests/gen_res.js",
     "test:covered": "node tests/run_all.js tests/covered",
     "test:diagram": "node --test tests/diagram.test.js",
+    "test:web-ctc": "node --test tests/web_ctc_server.test.js",
     "test:minify-diff": "node tests/heavy/diff_minified.js",
     "test:spec": "node tests/spec/run.js",
     "test:requirements": "node tests/spec/run_requirements.js",
